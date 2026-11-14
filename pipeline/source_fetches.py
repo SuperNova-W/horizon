@@ -40,6 +40,48 @@ def _checked_counts(source_key, counts):
     return dict(counts)
 
 
+def lock_source_fetch_scope(
+    connection, *, source_key: str, season_type: str, season_year: int,
+    retrieved_at: datetime, dagster_run_id: str,
+) -> SourceFetch | None:
+    """Serialize a season fetch and reject a first-time stale retrieval.
+
+    The caller must invoke this inside the same transaction that reconciles
+    source rows and records proof. A completed run ID is returned unchanged so
+    callers can take their immutable retry path without rewriting source rows.
+    """
+    _validate_scope(source_key, season_type, season_year)
+    if not isinstance(retrieved_at, datetime) or retrieved_at.utcoffset() is None:
+        raise ValueError("Optional source retrieval timestamp must be timezone-aware.")
+    if not isinstance(dagster_run_id, str) or not dagster_run_id.strip():
+        raise ValueError("Optional source fetch needs its Dagster run ID.")
+    connection.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        (f"source-fetch:{source_key}:{season_type}:{season_year}",),
+    )
+    row = connection.execute(
+        f"""SELECT {_COLUMNS} FROM horizon_gt_features.source_fetch_runs
+             WHERE dagster_run_id=%s AND source_key=%s""",
+        (dagster_run_id, source_key),
+    ).fetchone()
+    if row is not None:
+        completed = SourceFetch(*row)
+        if (completed.season_type, completed.season_year, completed.retrieved_at) != (
+            season_type, season_year, retrieved_at
+        ):
+            raise ValueError("Completed optional-source fetch scope is immutable.")
+        return completed
+    latest = connection.execute(
+        """SELECT retrieved_at FROM horizon_gt_features.source_fetch_runs
+             WHERE source_key=%s AND season_type=%s AND season_year=%s AND status='complete'
+             ORDER BY retrieved_at DESC, completed_at DESC, dagster_run_id DESC LIMIT 1""",
+        (source_key, season_type, season_year),
+    ).fetchone()
+    if latest is not None and retrieved_at < latest[0]:
+        raise ValueError("Stale optional-source retrieval cannot replace newer completed data.")
+    return None
+
+
 def record_complete_source_fetch(
     connection, *, dagster_run_id: str, source_key: str, season_type: str,
     season_year: int, retrieved_at: datetime, expected_counts: Mapping[str, int],
