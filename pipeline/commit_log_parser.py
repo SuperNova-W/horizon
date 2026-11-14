@@ -118,3 +118,12 @@ def parse_commit_log(text: str) -> list[GitCommit]:
             eligible_deleted, tuple(coauthors), malformed, duplicate_coauthors,
         ))
     return commits
+
+
+def require_complete_commit_history(text: str, commits: list[GitCommit], files_captured: int) -> None:
+    """Reject truncated or empty log captures for a nonempty repository."""
+    records = text.count("\x1e")
+    if records != len(commits):
+        raise ValueError(f"commit log record accounting mismatch: {records} records, {len(commits)} parsed")
+    if files_captured > 0 and not commits:
+        raise ValueError("nonempty repository produced no non-merge commit history records")

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from pipeline.commit_log_parser import parse_commit_log
+from pipeline.commit_log_parser import parse_commit_log, require_complete_commit_history
 
 
 def test_parse_numstat_binary_empty_commit_and_coauthor_trailers():
@@ -31,3 +31,10 @@ def test_parse_commit_log_fails_closed_on_malformed_numstat():
     sha = "a" * 40
     with pytest.raises(ValueError, match="malformed numstat"):
         parse_commit_log(f"\x1e{sha}\x1f\x1fA\fa@x\f1\fC\fc@x\f1\fs\f\ninvalid\n".replace("\f", "\x1f"))
+
+
+def test_nonempty_capture_rejects_empty_commit_history_but_empty_parser_stays_pure():
+    assert parse_commit_log("") == []
+    with pytest.raises(ValueError, match="no non-merge commit history"):
+        require_complete_commit_history("", [], files_captured=1)
+    require_complete_commit_history("", [], files_captured=0)

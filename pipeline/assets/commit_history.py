@@ -5,7 +5,7 @@ from datetime import datetime
 
 from dagster import AssetExecutionContext, AssetIn, MetadataValue, asset
 
-from ..commit_log_parser import GitCommit, GitCommitCoauthor, parse_commit_log
+from ..commit_log_parser import GitCommit, GitCommitCoauthor, parse_commit_log, require_complete_commit_history
 from ..identity import IdentityCluster
 from ..resources import Repository
 from ..storage import PostgresResource
@@ -41,9 +41,9 @@ def _resolve(raw_name: str, email: str, identities: list[IdentityCluster]):
        metadata={"schema":"horizon_gt_features", "spec":"T2.6", "grain":"one row per default-branch commit", "null_semantics":"unmatched or ambiguous author identity remains NULL"})
 def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCapture,
                        identity_clusters: list[IdentityCluster]) -> list[ResolvedCommit]:
-    commits = parse_commit_log(blame_capture.commit_log_path.read_text(encoding="utf-8"))
-    if blame_capture.commit_log_records != len(commits):
-        raise ValueError(f"commit log record accounting mismatch: {blame_capture.commit_log_records} records, {len(commits)} parsed")
+    raw_log = blame_capture.commit_log_path.read_text(encoding="utf-8")
+    commits = parse_commit_log(raw_log)
+    require_complete_commit_history(raw_log, commits, blame_capture.files_captured)
     resolved = []
     malformed = sum(c.malformed_trailers for c in commits)
     coauthor_count = 0
