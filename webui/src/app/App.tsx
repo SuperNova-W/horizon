@@ -17,7 +17,7 @@ export interface AppExperience {
   banner?: ReactNode
   PortfolioProvider?: ComponentType<{ children: ReactNode }>
 }
-export function App({ experience, defaultAppearance }: { experience?: AppExperience; defaultAppearance?: import('../theme/types').Appearance } = {}) {
+export function App({ experience, defaultAppearance }: { experience?: AppExperience; defaultAppearance?: import('../theme/appearance').Appearance } = {}) {
   const [queryClient] = useState(createHorizonQueryClient)
   const ReadProvider = experience?.ReadProvider ?? HorizonReadProvider
   const routes = experience?.routes ?? horizonRoutes

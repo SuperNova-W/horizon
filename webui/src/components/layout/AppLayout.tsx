@@ -1,6 +1,14 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, matchPath } from 'react-router-dom'
-import { PanelLeft, ChevronRight, X, Monitor, Moon, Sun } from 'lucide-react'
+import {
+  PanelLeft,
+  ChevronRight,
+  Info,
+  X,
+  Monitor,
+  Moon,
+  Sun,
+} from 'lucide-react'
 import portalLogo from '../../../../../peopleportal/webui/src/assets/logo.svg'
 import { horizonRoutes, type HorizonRoute } from '../../app/routes'
 import { useAppearance } from '../../theme/context'
@@ -49,6 +57,20 @@ function Navigation({
     </nav>
   )
 }
+function SidebarBrand() {
+  return (
+    <Link className="portfolio-brand" to="/dashboard" aria-label="Horizon dashboard">
+      <span className="portfolio-logo" aria-hidden="true">
+        <img src={portalLogo} width={32} height={32} alt="" />
+      </span>
+      <span className="portal-brand-label">
+        <strong>App Dev Club</strong>
+        <span>Horizon</span>
+      </span>
+    </Link>
+  )
+}
+
 export function AppLayout({
   routes = horizonRoutes,
   banner,
@@ -64,6 +86,7 @@ export function AppLayout({
   const { appearance, resolved } = useAppearance()
   const AppearanceIcon = appearance === 'system' ? Monitor : resolved === 'dark' ? Moon : Sun
   const [collapsed, setCollapsed] = useState(false)
+  const [showPreview, setShowPreview] = useState(true)
   useEffect(() => {
     const sync = () => {
       document.documentElement.dataset.paused = String(document.hidden)
@@ -85,21 +108,12 @@ export function AppLayout({
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
-      <aside className="portal-sidebar">
-        <Link className="portfolio-brand" to="/dashboard" aria-label="Horizon dashboard">
-          <span className="portfolio-logo" aria-hidden="true">
-            <img src={portalLogo} width={32} height={32} alt="" />
-          </span>
-          <span className="portal-brand-label">
-            <strong>App Dev Club</strong>
-            <span>Horizon</span>
-          </span>
-        </Link>
+      <aside className="portal-sidebar" aria-label="Workspace sidebar">
+        <SidebarBrand />
         <p className="portal-nav-label">Workspace</p>
         <Navigation routes={routes} />
       </aside>
       <div className="portal-inset">
-        {banner}
         <header className="portal-toolbar">
           <button
             type="button"
@@ -125,45 +139,76 @@ export function AppLayout({
             <span aria-current="page">{title}</span>
           </nav>
           <div className="portfolio-header-actions">
-          {(banner || ['/dashboard', '/insights', '/project-health'].includes(location.pathname)) && <SnapshotControl />}
-          <Link
-            to="/settings"
-            className="icon-button"
-            aria-label="Appearance settings"
-            title={'Appearance: ' + appearance}
-          >
-            <AppearanceIcon size={18} />
-          </Link>
-        </div>
-      </header>
-      <dialog
-        ref={dialogRef}
-        className="mobile-drawer"
-        aria-label="Workspace navigation"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) dialogRef.current?.close()
-        }}
-      >
-        <button
-          className="icon-button drawer-close"
-          aria-label="Close navigation"
-          onClick={() => dialogRef.current?.close()}
+            {(banner ||
+              ['/dashboard', '/insights', '/project-health'].includes(location.pathname)) && (
+              <SnapshotControl />
+            )}
+            <Link
+              to="/settings"
+              className="icon-button"
+              aria-label="Appearance settings"
+              title={'Appearance: ' + appearance}
+            >
+              <AppearanceIcon size={18} />
+            </Link>
+          </div>
+        </header>
+        <dialog
+          ref={dialogRef}
+          className="mobile-drawer"
+          aria-label="Workspace navigation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) dialogRef.current?.close()
+          }}
         >
-          <X size={20} />
-        </button>
-        <h2>Horizon workspace</h2>
-        <Navigation routes={routes} onNavigate={() => dialogRef.current?.close()} />
-      </dialog>
-      <main id="main-content" className="portfolio-main" ref={mainRef} tabIndex={-1}>
-        <Suspense fallback={<LoadingState />}>
-          <Outlet />
-        </Suspense>
-      </main>
-      <footer className="portfolio-footer">
-        <span>App Dev Horizon</span>
-        <Link to="/settings">Settings</Link>
-      </footer>
+          <button
+            className="icon-button drawer-close"
+            aria-label="Close navigation"
+            onClick={() => dialogRef.current?.close()}
+          >
+            <X size={20} />
+          </button>
+          <h2 className="sr-only">Horizon workspace</h2>
+          <SidebarBrand />
+          <p className="portal-nav-label">Workspace</p>
+          <Navigation routes={routes} onNavigate={() => dialogRef.current?.close()} />
+          <SidebarAccount
+            key={location.pathname}
+            signOut={exitAccount}
+            onNavigate={() => dialogRef.current?.close()}
+          />
+        </dialog>
+        <main id="main-content" className="portfolio-main" ref={mainRef} tabIndex={-1}>
+          <Suspense fallback={<LoadingState />}>
+            <Outlet />
+          </Suspense>
+        </main>
+        <footer className="portfolio-footer">
+          <span>App Dev Horizon</span>
+          <Link to="/settings">Settings</Link>
+        </footer>
       </div>
+      {banner && showPreview && (
+        <aside className="portal-preview-notice" aria-label="Local preview">
+          {banner ?? (
+            <>
+              <Info size={17} aria-hidden="true" />
+              <div>
+                <strong>Demo data</strong>
+                <p>This preview uses fictional projects and members.</p>
+              </div>
+            </>
+          )}
+          <button
+            className="icon-button"
+            type="button"
+            onClick={() => setShowPreview(false)}
+            aria-label="Dismiss preview notice"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </aside>
+      )}
     </div>
   )
 }

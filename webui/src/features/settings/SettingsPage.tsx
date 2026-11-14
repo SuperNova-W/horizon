@@ -6,7 +6,7 @@ import { isAppearance } from '../../theme/appearance'
 export function SettingsPage() {
   const { appearance, resolved, setAppearance, storageAvailable } = useAppearance()
   return (
-    <>
+    <div className="settings-page">
       <div className="page-intro">
         <div>
           <p className="eyebrow">WORKSPACE PREFERENCES</p>
@@ -68,6 +68,6 @@ export function SettingsPage() {
           integration. Changing appearance does not affect data.
         </p>
       </Card>
-    </>
+    </div>
   )
 }
