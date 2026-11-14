@@ -58,3 +58,11 @@ other target fail closed. Libpq routing environment overrides also fail closed. 
 synthetic contract data only, including two published runs
 and one final run; it is not evidence that Track 4 or Track 5 publishers exist or work. Production
 rows must be retested once the actual publishers are available.
+
+
+## Project reads imported for integration
+
+The existing peer implementation adds project list/detail, SOW timeline and history routes.
+Their source is retained for adaptation to the public asynchronous pool and exact Track 5
+publication contracts. This isolated import is not an acceptance claim: private override reads,
+legacy metadata and UUID-only project run selection must be repaired before integration.

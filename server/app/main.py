@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 from .config import Settings
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
+from .projects import router as project_router
 from .routers import router
 
 
@@ -94,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.add_exception_handler(error_type, unavailable)
 
     application.include_router(router)
+    application.include_router(project_router)
 
     @application.get("/")
     def read_root():
