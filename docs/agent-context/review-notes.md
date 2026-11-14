@@ -451,3 +451,9 @@ T3.2 implements the Root-approved multi-role policy from `integration-contracts.
 - Verification is local only: synthetic Authentik and S3 doubles, valid generated PDF/OOXML bytes,
   task-owned Mongo on loopback 27026, HTTP handlers on loopback 3311, and regenerated SDK client.
   No real People Portal, Authentik, S3 or service endpoint was contacted.
+
+## 2026-11-14 — Combined survey/SOW integration checkpoint
+
+Master integrated corrected T3.1/T3.2 and Arshia's existing T5.2 while retaining both survey and SOW controllers, original peer authorship, shared role adapter and all pinned formatting targets. Conflicted generated routes were regenerated through the normal Nx server build, rather than hand-maintained. Combined unit suite passed 192 tests, zero failures/skips; actual provider/SDK/Dagster, survey HTTP/Mongo/Agenda and SOW HTTP/Mongo/SDK acceptances all passed. Master used its own dedicated Mongo targets. An initial combined survey invocation omitted its required URI and safely failed before connection; the corrected explicit target passed. No live or hosting operations.
+
+T4.2 and the minimal T6.4 reuse cleanup are also approved: separate Master/Boss pipeline suites passed 169 tests and real 38-asset fixtures; separate UI suites passed 116 tests with lint/build/production isolation. The T4.5/T5.3 dedicated PostgreSQL target registration passed 37 no-connect guard tests. Full source-to-project/ranking publication remains open until the missing implementations and final real-dependency gate pass.
