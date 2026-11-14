@@ -199,11 +199,13 @@ Both PRs target `master` and need Ian's approval (see `workflow.md`).
 | #123 | tvworks22 (Taran) | T6.1 + partial T6.2 (original PR) | Superseded by #132/#133 and #140. Close it with a short thank-you comment pointing at those PRs. |
 
 T5.2 reuse/repair is frozen on local branch `t5-2-sow-upload-reuse` from approved base
-`b915e07`. PR134's implementation remains its original Arshia-authored commit; the Yash-authored
-repair commit carries the T3.1 role, immutable storage-key, DOCX, persistence and failure-handling
-fixes. Local Mongo/HTTP acceptance and regenerated SDK acceptance use synthetic fixtures only; no
-peer branch or remote was changed. CUA could not reach the loopback card harness; component tests
-cover upload-card states.
+`b915e07`. PR134's implementation remains its original Arshia-authored commit; the
+Yash-authored repair commits preserve reuse while fixing T3.1 role context, mutable upload-key,
+DOCX validation, persistence and failure handling. Local Mongo/HTTP and regenerated SDK
+acceptance use synthetic fixtures only; no peer branch or remote was changed. Independent Boss
+review passed 185 server tests, 42 UI tests, both builds, and the real card upload/progress/error,
+member download and executive delete flows. The 607-byte PDF download SHA and CUA screenshots are
+recorded in the review evidence and `/Users/supernova/Documents/App Dev/Infra/horizon-land/expanded-scope-2026-11-14/track5/boss-t52-cua`.
 
 ## Staging cleanup still to do (Ian's box, ask first)
 
