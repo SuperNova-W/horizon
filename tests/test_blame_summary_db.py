@@ -14,6 +14,7 @@ from pipeline.blame_parser import BlameRecord
 from pipeline.blame_summary import summarize_blame
 from pipeline.backfill import backfill_blame_commit_summary
 from pipeline.identity import IdentityCluster
+from pipeline.fixture_t25 import run_t25_blame_fixture
 from pipeline.storage import PostgresResource
 from t25_fixture_runner import run_t25_fixture
 
@@ -160,8 +161,14 @@ def test_full_fixture_blame_job_completes_with_summary_and_prunes_line_rows():
     url = _url()
     with connect(url) as connection:
         _cleanup_fixture_runs(connection)
-    result, org, repo = run_t25_fixture(url)
+    result, org, repo = run_t25_blame_fixture(url)
     assert result.success
+    asset_checks = {
+        event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data.passed
+        for event in result.all_events
+        if event.event_type_value == "ASSET_CHECK_EVALUATION"
+    }
+    assert asset_checks.get("summary_matches_blame") is True
     run_id = result.run_id
     with connect(url) as connection:
         row = connection.execute("""
@@ -199,3 +206,30 @@ def test_schema_rejects_incompatible_legacy_constraint_without_dropping_it():
     finally:
         with connect(url) as connection:
             connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT IF EXISTS t2_test_legacy_status")
+
+
+def test_schema_rejects_malformed_constraint_even_with_expected_name_and_literals():
+    url = _url()
+    store = PostgresResource(database_url=url)
+    store.ensure_schema()
+    with connect(url) as connection:
+        connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT pipeline_runs_status_allowed_check")
+        connection.execute("""
+            ALTER TABLE horizon_gt_features.pipeline_runs
+            ADD CONSTRAINT pipeline_runs_status_allowed_check
+            CHECK (status <> 'incomplete' AND status <> 'complete') NOT VALID
+        """)
+    try:
+        with pytest.raises(Exception, match="status constraint.*migration required"):
+            store.ensure_schema()
+        with connect(url) as connection:
+            definition = connection.execute("""
+                SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                WHERE conrelid='horizon_gt_features.pipeline_runs'::regclass
+                  AND conname='pipeline_runs_status_allowed_check'
+            """).fetchone()[0]
+            assert "<> 'incomplete'" in definition and "<> 'complete'" in definition
+    finally:
+        with connect(url) as connection:
+            connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_status_allowed_check")
+        store.ensure_schema()

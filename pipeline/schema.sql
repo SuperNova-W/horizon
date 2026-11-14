@@ -346,6 +346,7 @@ $$;
 DO $$
 DECLARE
     constraint_def TEXT;
+    normalized_constraint TEXT;
 BEGIN
     FOR constraint_def IN
         SELECT pg_get_constraintdef(oid)
@@ -353,18 +354,19 @@ BEGIN
         WHERE conrelid = 'horizon_gt_features.pipeline_runs'::regclass
           AND contype = 'c'
     LOOP
-        IF constraint_def LIKE '%status%' AND (
-             constraint_def NOT LIKE '%complete%'
-             OR constraint_def NOT LIKE '%incomplete%'
-             OR constraint_def LIKE '%running%'
-             OR constraint_def LIKE '%failed%'
-             OR constraint_def LIKE '%pending%'
-           ) THEN
-            RAISE EXCEPTION 'Incompatible legacy pipeline_runs constraint (%); migration required before applying Horizon schema', constraint_def;
-        END IF;
-        IF constraint_def LIKE '%completed_at%' AND
-           (constraint_def NOT LIKE '%complete%' OR constraint_def NOT LIKE '%incomplete%') THEN
+        normalized_constraint := regexp_replace(lower(constraint_def), '[[:space:]()]', '', 'g');
+        IF position('completed_at' IN constraint_def) > 0 AND normalized_constraint <>
+           'checkstatus=''incomplete''::textandcompleted_atisnullorstatus=''complete''::textandcompleted_atisnotnull' THEN
             RAISE EXCEPTION 'Incompatible legacy pipeline_runs completion constraint (%); migration required before applying Horizon schema', constraint_def;
+        END IF;
+        IF position('completed_at' IN constraint_def) = 0
+           AND position('status' IN constraint_def) > 0 AND normalized_constraint NOT IN (
+            'checkstatus=anyarray[''incomplete''::text,''complete''::text]',
+            'checkstatus=anyarray[''complete''::text,''incomplete''::text]',
+            'checkstatusin''incomplete''::text,''complete''::text',
+            'checkstatusin''complete''::text,''incomplete''::text'
+        ) THEN
+            RAISE EXCEPTION 'Incompatible legacy pipeline_runs status constraint (%); migration required before applying Horizon schema', constraint_def;
         END IF;
     END LOOP;
     IF EXISTS (SELECT 1 FROM horizon_gt_features.pipeline_runs WHERE status NOT IN ('incomplete','complete')) THEN
