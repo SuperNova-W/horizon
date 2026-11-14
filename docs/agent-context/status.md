@@ -97,7 +97,13 @@ names with context only for duplicate-name disambiguation. `./nx run horizonui:l
 passed `horizonserver:test` (37 passed); API8054/web5176 CUA confirmed explicit current UUID,
 moving alias and history restoration, final freshness, default latest semester and ordinary named
 project choices. Evidence remains synthetic; no actual Track 4 publisher output is available yet.
-Review rounds one and two are addressed; awaiting independent re-review.
+Round-three test stabilization (2026-11-14) resolves the URL-effect assertion race and models 450
+ranking members across three named projects, with Gamma first appearing on page three. Vitest workers
+are capped at four to avoid concurrent jsdom worker contention. Serial static Nx gates pass:
+`horizonui:lint`, `horizonui:test` (114 passed, 15 files, 0 skipped), and `horizonui:build`.
+Earlier independent stabilization runs recorded 112/114, then 114/114; those failures and the repeat
+are retained in review notes. Awaiting clean independent re-verification; no actual Track 4 publisher
+output is available yet.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
 

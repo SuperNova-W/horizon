@@ -91,8 +91,10 @@ function setup(
     const choices =
       overrides.choiceCount !== undefined
         ? Array.from({ length: overrides.choiceCount }, (_, index) => ({
-            projectPk: `project-${String(index).padStart(3, '0')}`,
-            projectName: `Project ${String(index).padStart(3, '0')}`,
+            projectPk: ['project-alpha', 'project-beta', 'project-gamma'][
+              Math.min(2, Math.floor(index / 200))
+            ]!,
+            projectName: ['Alpha', 'Beta', 'Gamma'][Math.min(2, Math.floor(index / 200))]!,
           }))
         : (seasonProjects ??
           responses.rankings.map((item) => ({
@@ -295,8 +297,14 @@ describe('T6.4 rankings page', () => {
     })
     expect(await screen.findByText('No published rankings')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveValue('SPRING-2027')
-    expect(screen.getByTestId('location')).toHaveTextContent('season=SPRING-2027')
-    expect(requests.some(({ url }) => url.includes('rankings/runs?season=SPRING-2027'))).toBe(true)
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('season=SPRING-2027'),
+    )
+    await waitFor(() =>
+      expect(requests.some(({ url }) => url.includes('rankings/runs?season=SPRING-2027'))).toBe(
+        true,
+      ),
+    )
     expect(requests.some(({ url }) => url.includes('FALL-2026'))).toBe(false)
     expect(requests.some(({ url }) => url.includes('/api/v1/rankings?'))).toBe(false)
     queryClient.clear()
@@ -306,19 +314,19 @@ describe('T6.4 rankings page', () => {
     const user = userEvent.setup()
     const { requests, queryClient } = setup(undefined, { choiceCount: 450 })
     const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
-    await screen.findByRole('option', { name: 'Project 449' })
-    expect(screen.queryByRole('option', { name: /project-449/ })).not.toBeInTheDocument()
-    expect(projectSelect.querySelectorAll('option')).toHaveLength(451)
+    await screen.findByRole('option', { name: 'Gamma' })
+    expect(screen.queryByRole('option', { name: /project-gamma/ })).not.toBeInTheDocument()
+    expect(projectSelect.querySelectorAll('option')).toHaveLength(4)
     const choicePages = requests
       .map(({ url }) => new URL(url))
       .filter((url) => url.searchParams.get('limit') === '200')
     expect(choicePages.map((url) => url.searchParams.get('offset'))).toEqual(['0', '200', '400'])
     expect(choicePages.every((url) => url.searchParams.get('run') === 'run-current')).toBe(true)
-    await user.selectOptions(projectSelect, 'project-449')
+    await user.selectOptions(projectSelect, 'project-gamma')
     await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent('projectPk=project-449'),
+      expect(screen.getByTestId('location')).toHaveTextContent('projectPk=project-gamma'),
     )
-    expect(projectSelect).toHaveValue('project-449')
+    expect(projectSelect).toHaveValue('project-gamma')
     await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'tech_lead')
     await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('projectPk='))
     expect(screen.queryByRole('combobox', { name: 'Project' })).not.toBeInTheDocument()
@@ -484,7 +492,7 @@ describe('T6.4 rankings page', () => {
   it('shows a retry state when a later project-choice page fails and does not expose a partial list', async () => {
     const user = userEvent.setup()
     const { requests, queryClient, enableChoicePageRetry } = setup(
-      '/rankings?season=FALL-2026&role=engineer&run=current&projectPk=project-001',
+      '/rankings?season=FALL-2026&role=engineer&run=current&projectPk=project-alpha',
       { choiceCount: 450, failChoiceSecondPageOnce: true },
     )
     const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
@@ -500,17 +508,17 @@ describe('T6.4 rankings page', () => {
     const retry = await screen.findByRole('button', { name: 'Try again' })
     expect(screen.getByRole('alert')).toHaveTextContent('complete project list')
     expect(projectSelect).toBeDisabled()
-    expect(projectSelect).toHaveValue('project-001')
+    expect(projectSelect).toHaveValue('project-alpha')
     expect(projectSelect.querySelectorAll('option')).toHaveLength(2)
-    expect(projectSelect.querySelector('option[value="project-001"]')).toHaveTextContent(
+    expect(projectSelect.querySelector('option[value="project-alpha"]')).toHaveTextContent(
       'Selected project',
     )
-    expect(projectSelect.textContent).not.toContain('project-001')
+    expect(projectSelect.textContent).not.toContain('project-alpha')
     enableChoicePageRetry()
     await user.click(retry)
-    await screen.findByRole('option', { name: 'Project 449' })
+    await screen.findByRole('option', { name: 'Gamma' })
     await waitFor(() => expect(projectSelect).toBeEnabled())
-    expect(projectSelect).toHaveValue('project-001')
+    expect(projectSelect).toHaveValue('project-alpha')
     expect(
       requests.filter(
         ({ url }) =>

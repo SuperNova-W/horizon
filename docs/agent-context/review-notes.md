@@ -153,6 +153,20 @@ selection/date and exact-run member links, the `current` alias plus back restora
 and stale notice, omitted-season default to Spring 2027, and named project `Alpha`. Synthetic fixture
 only; real publisher output remains unverified.
 
+Round-three stabilization on 2026-11-14 preserves earlier acceptance evidence: the first Boss and
+Root reruns at d1c6ba0 each recorded 112/114, with the latest-semester URL checked synchronously
+before its navigation effect settled and a demo Mira Solen initial read exceeding the default async
+wait under contention. Boss also recorded one unchanged-code repeat at 114/114; that repeat was not
+considered sufficient acceptance. Fixes now wait for the latest-season URL and associated request,
+retain 450 ranking rows across all three pages while offering only three distinct project options
+(Alpha/Beta/Gamma; Gamma first appears on offset 400), and cap Vitest at four workers after observing
+15 jsdom files fan out in parallel. The existing demo read and pagination assertions already awaited
+the expected visible rows and navigation; reducing competing workers addresses the observed
+contention without changing demo behavior or adding sleeps/timeouts. Serial static gates on the
+stabilized tree: `./nx run horizonui:lint --output-style=static` PASS;
+`./nx run horizonui:test --output-style=static` 114 passed, 15 files, 0 skipped;
+`./nx run horizonui:build --output-style=static` PASS. Awaiting Root and Boss independent reruns.
+
 ## T6.2, published ranking API (2026-11-14)
 
 - Replaced the unavailable store with async parameterized SQL over `horizon_api` only. The
