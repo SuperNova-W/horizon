@@ -6,16 +6,24 @@
   tenure is computed first across every PROJECT root group returned by Authentik, including
   archived roots (`includeArchived: true`). Role titles stay keyed by the membership group pk,
   so a person can have multiple normalized roles without collapsing Leadership and Engineering.
-- Membership retention on archive is not verifiable from the local boundary fixture. The
-  endpoint includes whatever root and subteam memberships Authentik returns for archived groups;
-  if Authentik removes those memberships when a group is archived, historical tenure will be
-  lower than the person's true tenure. Confirm archive behavior on a synthetic Authentik instance
-  before claiming historical membership preservation.
+- The built-in `OrgController.archiveTeam` path archives shared resources, then stamps
+  `archivedAt`/`archivedBy` using `AuthentikClient.archiveGroup`; it does not remove group members.
+  `removeAllTeamMembers` is called by the separate `deleteTeam` path for subteams. The endpoint's
+  archived tenure therefore preserves memberships under the current built-in archive flow. A
+  separately modified/externally removed upstream membership remains a limitation because
+  Authentik does not expose a membership history snapshot here.
+- Memberships with missing/blank role titles produce `unknown` only if no nonblank title maps
+  to a role; a member's actual nonblank unsupported title maps to `unknown`. Supplied blank titles
+  remain in `roleTitles`, and missing titles are not invented.
 - Service-token verification reuses the exact `horizon-service-auth.ts` helper introduced in
   open PR #134 (commit `cc9d889`) and uses the corresponding `horizon` tsoa bearer scheme.
 - Python SDK generation succeeded. The generated Python source tree is ignored by the existing
-  `peopleportal/sdk/python/.gitignore`, so generated artifacts are local build output, while the
-  generated OpenAPI and tsoa routes are tracked.
+  `peopleportal/sdk/python/.gitignore`; OpenAPI output at `peopleportal/server/dist/swagger.json`
+  is also ignored build output. The generated tsoa route at `peopleportal/server/src/routes.ts`
+  is tracked.
+- Iteration 2 adds `pplserver:horizon-acceptance`, a reproducible loopback run over the actual
+  registered route and the real T1.1 Dagster asset; saved passing output is
+  `horizon-land/t3-1-review-acceptance.log`.
 
 ## #140 (merged 2026-11-14): Track 4 integration bugs in the API and web UI
 

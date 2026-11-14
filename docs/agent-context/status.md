@@ -28,11 +28,24 @@ versioned role mapping, tenure calculation, fail-closed service bearer authentic
 tsoa routes/OpenAPI, and Python SDK generation. Verification: `pplserver:test-unit` passed 152
 tests (including real local HTTP requests with and without the token); `pplserver:build` passed;
 `pplsdk-py:generate` passed. The generated Python SDK sources are intentionally ignored by
-`peopleportal/sdk/python/.gitignore`; the operation was run and its output includes `HorizonApi`.
+`peopleportal/sdk/python/.gitignore`; generated OpenAPI at `peopleportal/server/dist/swagger.json`
+is also ignored build output. The tracked tsoa route is `peopleportal/server/src/routes.ts`.
 The generated Python `HorizonApi` and existing T1.1 `PeoplePortalClient` each consumed a seeded
 response over local HTTP on `127.0.0.1:3310`; both parsed project `synthetic-1` and the three
 expected roles. Only the Authentik boundary was synthetic; no external service or staging was used.
 Independent review remains pending.
+
+2026-11-14 review follow-up: `./nx run pplserver:horizon-acceptance` is now a durable acceptance
+target. It starts the real generated People Portal route on loopback with only the Authentik
+boundary replaced by fixtures; checks absent, wrong, and unset-token 401s plus the exact seeded
+response; then exercises generated `HorizonApi`, T1.1 `PeoplePortalClient`, and the real
+`peopleportal_projects` Dagster asset. It chooses an ephemeral loopback port and cleans up its
+server. Use the task-local Python 3.11 shim on `PATH` and `HORIZON_ENV_FILE=''`. Saved successful
+run: `horizon-land/t3-1-review-acceptance.log`.
+Review reruns: `./nx run pplserver:test-unit` (153 passed, 0 failed, 0 skipped),
+`./nx run pplserver:build`, and `./nx run pplserver:prettier-check` with pinned Prettier 3.9.10
+all pass. Logs are saved beside the worktree as `horizon-land/t3-1-review-unit.log`,
+`t3-1-review-build.log`, and `t3-1-review-prettier.log`.
 
 ## On `master`
 
