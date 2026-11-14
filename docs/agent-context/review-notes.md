@@ -129,8 +129,17 @@ The shared public-read flag is enabled for the integrated T6.2 read surface; liv
 same-origin `/api/v1` requests with `credentials: omit`. Vite proxies `/api` to the reserved
 loopback API port 8054 in development. This does not enable the isolated fictional demo path.
 CUA reviewed the local API fixture at `http://127.0.0.1:5176/rankings?season=FALL-2026&role=engineer&run=current`;
-the fixture shows current engineering scores and a club-wide tech-lead view, with honest empty and
-stale metadata on the final run. These are API contract fixtures, not Track 4 publisher results.
+the fixture shows current engineering scores, named project choices, run selection, and the
+final run's stale metadata. These are API contract fixtures, not Track 4 publisher results.
+
+Round-one Boss review findings fixed on 2026-11-14: absent season selects and writes the latest
+API semester (including projects-only empty rankings); project choices use complete pagination
+pinned to the resolved run ID and clear on incompatible filters; bucket columns follow rubric
+order and show unavailable cells for missing values; row keys combine user and project IDs;
+tech-lead weights now sum to 100 with `code_ownership` at 0; and delayed responses plus browser
+back/forward restoration are covered by tests. `horizonui:lint`, `horizonui:test` (110 passed),
+and `horizonui:build` pass. Local CUA observed current rankings, final rankings, and honest empty
+Spring 2027 rankings. Synthetic fixture only; real publisher outputs remain unverified.
 
 ## T6.2, published ranking API (2026-11-14)
 

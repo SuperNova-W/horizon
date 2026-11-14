@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { UsersRound } from 'lucide-react'
@@ -24,6 +24,18 @@ const statusCopy: Record<RankingRow['status'], string> = {
   group_too_small: 'Not ranked: this comparison group is too small to rank fairly.',
 }
 const bucketLabels = Object.fromEntries(RUBRIC_V1.map((bucket) => [bucket.key, bucket.label]))
+const rubricOrder = new Map<string, number>(RUBRIC_V1.map((bucket, index) => [bucket.key, index]))
+function orderedBucketKeys(rows: readonly RankingRow[]) {
+  const keys = new Set(rows.flatMap((row) => Object.keys(row.bucketScores)))
+  return [...keys].sort((a, b) => {
+    const ai = rubricOrder.get(a)
+    const bi = rubricOrder.get(b)
+    if (ai !== undefined && bi !== undefined) return ai - bi
+    if (ai !== undefined) return -1
+    if (bi !== undefined) return 1
+    return a.localeCompare(b)
+  })
+}
 const dateLabel = (date: string) => {
   const parsed = new Date(date)
   return Number.isFinite(parsed.getTime())
@@ -34,21 +46,23 @@ const dateLabel = (date: string) => {
 export function RankingsPage() {
   const client = useHorizonReadClient()
   const [search, setSearch] = useSearchParams()
-  const season = search.get('season') ?? 'FALL-2026'
+  const season = search.get('season') ?? ''
   const role = search.get('role') === 'tech_lead' ? 'tech_lead' : 'engineer'
   const run = search.get('run') || 'current'
   const projectPk = search.get('projectPk') ?? ''
   const offset = Math.max(0, Number.parseInt(search.get('offset') ?? '0', 10) || 0)
-  const queryParams = Object.fromEntries(search.entries())
-  const update = (patch: Record<string, string | null>, resetPage = true) => {
-    const next = new URLSearchParams(search)
-    for (const [key, value] of Object.entries(patch)) {
-      if (value) next.set(key, value)
-      else next.delete(key)
-    }
-    if (resetPage) next.delete('offset')
-    setSearch(next)
-  }
+  const update = useCallback(
+    (patch: Record<string, string | null>, resetPage = true) => {
+      const next = new URLSearchParams(search)
+      for (const [key, value] of Object.entries(patch)) {
+        if (value) next.set(key, value)
+        else next.delete(key)
+      }
+      if (resetPage) next.delete('offset')
+      setSearch(next)
+    },
+    [search, setSearch],
+  )
 
   const semesters = useQuery({
     queryKey: horizonQueryKeys.read(client.scope, 't64-semesters', {}),
@@ -58,7 +72,7 @@ export function RankingsPage() {
   const availableSeasons = semesters.data ?? NO_SEASONS
   const effectiveSeason = availableSeasons.some((item) => item.season === season)
     ? season
-    : (availableSeasons[0]?.season ?? season)
+    : (availableSeasons[0]?.season ?? '')
   const runs = useQuery({
     queryKey: horizonQueryKeys.read(client.scope, 't64-runs', { season: effectiveSeason }),
     queryFn: ({ signal }) => client.get(runsOperation(effectiveSeason), signal),
@@ -66,21 +80,80 @@ export function RankingsPage() {
   })
   const rankingFilters = {
     season: effectiveSeason,
-    run,
     role,
     projectPk: role === 'engineer' ? projectPk : '',
     limit: PAGE_SIZE,
     offset,
   }
+  const selectedRun =
+    run === 'final'
+      ? runs.data?.find((item) => item.isFinal)
+      : run === 'current'
+        ? runs.data?.find((item) => item.isCurrent)
+        : runs.data?.find((item) => item.runId === run)
+  const resolvedRunId = selectedRun?.runId ?? ''
   const rankings = useQuery({
     queryKey: horizonQueryKeys.read(client.scope, 't64-rankings', {
-      ...queryParams,
       season: effectiveSeason,
+      runId: resolvedRunId,
       role,
+      projectPk: role === 'engineer' ? projectPk : '',
+      limit: String(PAGE_SIZE),
       offset: String(offset),
     }),
-    queryFn: ({ signal }) => client.get(rankingsOperation(rankingFilters), signal),
-    enabled: client.isAvailable() && availableSeasons.length > 0 && Boolean(runs.data?.length),
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      client.get(rankingsOperation({ ...rankingFilters, run: resolvedRunId }), signal),
+    enabled: client.isAvailable() && Boolean(resolvedRunId),
+  })
+  const projectChoices = useQuery({
+    queryKey: horizonQueryKeys.read(client.scope, 't64-project-choices', {
+      season: effectiveSeason,
+      runId: resolvedRunId,
+    }),
+    enabled: client.isAvailable() && role === 'engineer' && Boolean(resolvedRunId),
+    staleTime: 0,
+    queryFn: async ({ signal }) => {
+      const first = await client.get(
+        rankingsOperation({
+          season: effectiveSeason,
+          run: resolvedRunId,
+          role: 'engineer',
+          projectPk: '',
+          limit: 200,
+          offset: 0,
+        }),
+        signal,
+      )
+      const rows = [...first.data]
+      for (
+        let pageOffset = first.page.limit;
+        pageOffset < first.page.total;
+        pageOffset += first.page.limit
+      ) {
+        const page = await client.get(
+          rankingsOperation({
+            season: effectiveSeason,
+            run: first.meta.runId,
+            role: 'engineer',
+            projectPk: '',
+            limit: first.page.limit,
+            offset: pageOffset,
+          }),
+          signal,
+        )
+        if (page.meta.runId !== first.meta.runId)
+          throw new Error('The published run changed while loading project choices. Please retry.')
+        rows.push(...page.data)
+      }
+      const byProject = new Map<string, { projectPk: string; projectName: string }>()
+      for (const row of rows)
+        byProject.set(row.projectPk, { projectPk: row.projectPk, projectName: row.projectName })
+      return [...byProject.values()].sort(
+        (a, b) =>
+          a.projectName.localeCompare(b.projectName) || a.projectPk.localeCompare(b.projectPk),
+      )
+    },
   })
   const groups = useMemo(() => {
     const map = new Map<string, { label: string; rows: RankingRow[] }>()
@@ -105,7 +178,7 @@ export function RankingsPage() {
     }))
   }, [rankings.data, role])
 
-  // Keep the URL's chosen season explicit once the API has supplied its authoritative list.
+  // Normalize omitted or invalid seasons to the API's newest available semester.
   useEffect(() => {
     if (
       availableSeasons.length &&
@@ -116,6 +189,24 @@ export function RankingsPage() {
       setSearch(next)
     }
   }, [availableSeasons, effectiveSeason, search, season, setSearch])
+  useEffect(() => {
+    if (runs.isSuccess && run !== 'current' && run !== 'final' && !selectedRun) {
+      update({ run: 'current', projectPk: null })
+    }
+    if (runs.isSuccess && run === 'final' && !selectedRun) {
+      update({ run: 'current', projectPk: null })
+    }
+  }, [run, runs.isSuccess, selectedRun, update])
+  useEffect(() => {
+    if (
+      role === 'engineer' &&
+      projectPk &&
+      projectChoices.isSuccess &&
+      !projectChoices.data.some((project) => project.projectPk === projectPk)
+    ) {
+      update({ projectPk: null })
+    }
+  }, [projectChoices.data, projectChoices.isSuccess, projectPk, role, update])
   const runOptions = runs.data ?? []
   const hasFinal = runOptions.some((option) => option.isFinal)
   const errorMessage = (error: unknown) =>
@@ -143,7 +234,9 @@ export function RankingsPage() {
             <select
               aria-label="Semester"
               value={effectiveSeason}
-              onChange={(event) => update({ season: event.target.value, run: 'current' })}
+              onChange={(event) =>
+                update({ season: event.target.value, run: 'current', projectPk: null })
+              }
               disabled={!availableSeasons.length}
             >
               {availableSeasons.map((item) => (
@@ -166,13 +259,24 @@ export function RankingsPage() {
           </label>
           {role === 'engineer' && (
             <label>
-              Project ID
-              <input
-                aria-label="Project ID"
+              Project
+              <select
+                aria-label="Project"
                 value={projectPk}
-                placeholder="Filter by project ID"
+                disabled={projectChoices.isLoading}
                 onChange={(event) => update({ projectPk: event.target.value || null })}
-              />
+              >
+                <option value="">All projects</option>
+                {projectPk &&
+                  !projectChoices.data?.some((project) => project.projectPk === projectPk) && (
+                    <option value={projectPk}>Loading selected project…</option>
+                  )}
+                {projectChoices.data?.map((project) => (
+                  <option key={project.projectPk} value={project.projectPk}>
+                    {project.projectName} · {project.projectPk}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           <label>
@@ -180,17 +284,19 @@ export function RankingsPage() {
             <select
               aria-label="Published run"
               value={run}
-              onChange={(event) => update({ run: event.target.value })}
+              onChange={(event) => update({ run: event.target.value, projectPk: null })}
               disabled={!runOptions.length}
             >
               <option value="current">Current run</option>
               {hasFinal && <option value="final">Final run</option>}
-              {runOptions.map((item) => (
-                <option key={item.runId} value={item.runId}>
-                  {dateLabel(item.asOf)}
-                  {item.isFinal ? ' · Final' : ''}
-                </option>
-              ))}
+              {runOptions
+                .filter((item) => !item.isCurrent)
+                .map((item) => (
+                  <option key={item.runId} value={item.runId}>
+                    {dateLabel(item.asOf)}
+                    {item.isFinal ? ' · Final' : ''}
+                  </option>
+                ))}
             </select>
           </label>
         </div>
@@ -260,7 +366,7 @@ export function RankingsPage() {
                           <th>Overall score</th>
                           <th>Coverage</th>
                           <th>Status</th>
-                          {Object.keys(group.rows[0]?.bucketScores ?? {}).map((key) => (
+                          {orderedBucketKeys(group.rows).map((key) => (
                             <th key={key}>{bucketLabels[key] ?? key}</th>
                           ))}
                         </tr>
@@ -268,7 +374,7 @@ export function RankingsPage() {
                       <tbody>
                         {group.rows.map((row) => (
                           <tr
-                            key={row.userPk}
+                            key={JSON.stringify([row.userPk, row.projectPk])}
                             className={row.status === 'ranked' ? '' : 'ranking-unranked'}
                           >
                             <td>{row.rankInGroup ?? '—'}</td>
@@ -306,18 +412,21 @@ export function RankingsPage() {
                                     : 'Group too small'}
                               </span>
                             </td>
-                            {Object.entries(row.bucketScores).map(([key, score]) => (
-                              <td
-                                key={key}
-                                title={`${bucketLabels[key] ?? key}: ${score === null ? 'not available' : `${score} / 100`}`}
-                              >
-                                <ScoreBar
-                                  value={score}
-                                  maximum={100}
-                                  label={bucketLabels[key] ?? key}
-                                />
-                              </td>
-                            ))}
+                            {orderedBucketKeys(group.rows).map((key) => {
+                              const score = row.bucketScores[key] ?? null
+                              return (
+                                <td
+                                  key={key}
+                                  title={`${bucketLabels[key] ?? key}: ${score === null ? 'not available' : `${score} / 100`}`}
+                                >
+                                  <ScoreBar
+                                    value={score}
+                                    maximum={100}
+                                    label={bucketLabels[key] ?? key}
+                                  />
+                                </td>
+                              )
+                            })}
                           </tr>
                         ))}
                       </tbody>

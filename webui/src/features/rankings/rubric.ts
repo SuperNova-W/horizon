@@ -1,6 +1,6 @@
 /** Public display labels and bucket weights for the approved deterministic rubric v1. */
 export const RUBRIC_V1 = [
-  { key: 'code_ownership', label: 'Code ownership', engineerWeight: 30, techLeadWeight: 5 },
+  { key: 'code_ownership', label: 'Code ownership', engineerWeight: 30, techLeadWeight: 0 },
   { key: 'delivery', label: 'Delivery', engineerWeight: 20, techLeadWeight: 0 },
   { key: 'consistency', label: 'Consistency', engineerWeight: 15, techLeadWeight: 0 },
   {
@@ -17,3 +17,14 @@ export const RUBRIC_V1 = [
   { key: 'team_consistency', label: 'Team consistency', engineerWeight: 0, techLeadWeight: 10 },
   { key: 'own_code', label: 'Own code', engineerWeight: 0, techLeadWeight: 5 },
 ] as const
+
+export type RankingRole = 'engineer' | 'tech_lead'
+
+export function rubricWeights(role: RankingRole) {
+  return Object.fromEntries(
+    RUBRIC_V1.map((bucket) => [
+      bucket.key,
+      role === 'engineer' ? bucket.engineerWeight : bucket.techLeadWeight,
+    ]),
+  )
+}

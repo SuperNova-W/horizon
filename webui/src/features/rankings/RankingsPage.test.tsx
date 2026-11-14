@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { createHorizonReadClient } from '../../api/client'
@@ -33,14 +33,25 @@ function setup(
     rows?: unknown[]
     metadata?: Partial<{ isFinal: boolean; stale: boolean }>
     total?: number
+    semesters?: {
+      season: string
+      seasonType: 'FALL' | 'SPRING'
+      seasonYear: number
+      domains: string[]
+    }[]
+    runs?: { runId: string; asOf: string; isFinal: boolean; isCurrent: boolean }[]
+    choiceCount?: number
+    projectsBySeason?: Record<string, { projectPk: string; projectName: string }[]>
+    rowsBySeason?: Record<string, unknown[]>
+    deferSeason?: string
   } = {},
 ) {
   const requests: { url: string; init?: RequestInit }[] = []
   const responses = {
-    semesters: [
+    semesters: overrides.semesters ?? [
       { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['rankings'] },
     ],
-    runs: [
+    runs: overrides.runs ?? [
       { runId: 'run-current', asOf: '2026-11-08T00:00:00Z', isFinal: false, isCurrent: true },
       { runId: 'run-old', asOf: '2026-11-01T00:00:00Z', isFinal: false, isCurrent: false },
     ],
@@ -65,25 +76,83 @@ function setup(
       }),
     ],
   }
+  const pendingResponses: { url: string; signal?: AbortSignal; release: () => void }[] = []
+  const makeResponse = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  const bodyForUrl = (url: string) => {
+    const params = new URL(url).searchParams
+    const isProjectChoicePage = params.get('limit') === '200' && !params.has('projectPk')
+    const seasonProjects = overrides.projectsBySeason?.[params.get('season') ?? '']
+    const choices =
+      overrides.choiceCount !== undefined
+        ? Array.from({ length: overrides.choiceCount }, (_, index) => ({
+            projectPk: `project-${String(index).padStart(3, '0')}`,
+            projectName: `Project ${String(index).padStart(3, '0')}`,
+          }))
+        : (seasonProjects ??
+          responses.rankings.map((item) => ({
+            projectPk: String(item.projectPk),
+            projectName: String(item.projectName),
+          })))
+    const choiceRows = choices.map((project, index) =>
+      row({
+        userPk: `choice-user-${index}`,
+        name: `Choice User ${index}`,
+        projectPk: project.projectPk,
+        projectName: project.projectName,
+      }),
+    )
+    const rows =
+      overrides.rowsBySeason?.[params.get('season') ?? ''] ?? overrides.rows ?? responses.rankings
+    if (url.includes('/semesters')) return { data: overrides.semesters ?? responses.semesters }
+    if (url.includes('/rankings/runs')) return { data: overrides.runs ?? responses.runs }
+    if (isProjectChoicePage) {
+      const offset = Number(params.get('offset') ?? 0)
+      const limit = Number(params.get('limit') ?? 200)
+      return {
+        data: choiceRows.slice(offset, offset + limit),
+        meta: {
+          runId: params.get('run') ?? 'run-current',
+          asOf: '2026-11-08T00:00:00Z',
+          publishedAt: '2026-11-08T01:00:00Z',
+          isFinal: false,
+          stale: false,
+        },
+        page: { limit, offset, total: choiceRows.length },
+      }
+    }
+    const offset = Number(params.get('offset') ?? 0)
+    return {
+      data: rows,
+      meta: {
+        runId: params.get('run') === 'run-old' ? 'run-old' : 'run-current',
+        asOf: '2026-11-08T00:00:00Z',
+        publishedAt: '2026-11-08T01:00:00Z',
+        isFinal: overrides.metadata?.isFinal ?? false,
+        stale: overrides.metadata?.stale ?? false,
+      },
+      page: { limit: 50, offset, total: overrides.total ?? rows.length },
+    }
+  }
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     requests.push({ url, init })
-    const body = url.includes('/semesters')
-      ? { data: responses.semesters }
-      : url.includes('/rankings/runs')
-        ? { data: responses.runs }
-        : {
-            data: overrides.rows ?? responses.rankings,
-            meta: {
-              runId: url.includes('run=run-old') ? 'run-old' : 'run-current',
-              asOf: '2026-11-08T00:00:00Z',
-              publishedAt: '2026-11-08T01:00:00Z',
-              isFinal: overrides.metadata?.isFinal ?? false,
-              stale: overrides.metadata?.stale ?? false,
-            },
-            page: { limit: 50, offset: 0, total: overrides.total ?? responses.rankings.length },
-          }
-    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+    const params = new URL(url).searchParams
+    const isRankingResponse = !url.includes('/semesters') && !url.includes('/rankings/runs')
+    if (
+      overrides.deferSeason &&
+      isRankingResponse &&
+      params.get('season') === overrides.deferSeason
+    ) {
+      return new Promise<Response>((resolve) => {
+        pendingResponses.push({
+          url,
+          signal: init?.signal ?? undefined,
+          release: () => resolve(makeResponse(bodyForUrl(url))),
+        })
+      })
+    }
+    return makeResponse(bodyForUrl(url))
   })
   const queryClient = createHorizonQueryClient()
   const client = createHorizonReadClient({
@@ -93,7 +162,14 @@ function setup(
   })
   function LocationProbe() {
     const location = useLocation()
-    return <output data-testid="location">{location.search}</output>
+    const navigate = useNavigate()
+    return (
+      <>
+        <output data-testid="location">{location.search}</output>
+        <button onClick={() => navigate(-1)}>Test back</button>
+        <button onClick={() => navigate(1)}>Test forward</button>
+      </>
+    )
   }
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -106,7 +182,7 @@ function setup(
     </QueryClientProvider>
   )
   render(<RankingsPage />, { wrapper })
-  return { requests, fetcher, queryClient }
+  return { requests, fetcher, queryClient, pendingResponses }
 }
 
 describe('T6.4 rankings page', () => {
@@ -181,6 +257,236 @@ describe('T6.4 rankings page', () => {
         requests.some(({ url }) => url.includes('projectPk=proj-a') && url.includes('offset=50')),
       ).toBe(true),
     )
+    queryClient.clear()
+  })
+
+  it('defaults to the latest semester returned by the API when the URL omits season', async () => {
+    const { requests, queryClient } = setup('/rankings', {
+      semesters: [
+        { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['projects'] },
+        { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['rankings'] },
+      ],
+      runs: [],
+    })
+    expect(await screen.findByText('No published rankings')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveValue('SPRING-2027')
+    expect(screen.getByTestId('location')).toHaveTextContent('season=SPRING-2027')
+    expect(requests.some(({ url }) => url.includes('rankings/runs?season=SPRING-2027'))).toBe(true)
+    expect(requests.some(({ url }) => url.includes('FALL-2026'))).toBe(false)
+    expect(requests.some(({ url }) => url.includes('/api/v1/rankings?'))).toBe(false)
+    queryClient.clear()
+  })
+
+  it('loads named project choices across all pages, pins them to the run and resets them on role change', async () => {
+    const user = userEvent.setup()
+    const { requests, queryClient } = setup(undefined, { choiceCount: 450 })
+    const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
+    await screen.findByRole('option', { name: 'Project 449 · project-449' })
+    expect(projectSelect.querySelectorAll('option')).toHaveLength(451)
+    const choicePages = requests
+      .map(({ url }) => new URL(url))
+      .filter((url) => url.searchParams.get('limit') === '200')
+    expect(choicePages.map((url) => url.searchParams.get('offset'))).toEqual(['0', '200', '400'])
+    expect(choicePages.every((url) => url.searchParams.get('run') === 'run-current')).toBe(true)
+    await user.selectOptions(projectSelect, 'project-449')
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('projectPk=project-449'),
+    )
+    expect(projectSelect).toHaveValue('project-449')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'tech_lead')
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('projectPk='))
+    expect(screen.queryByRole('combobox', { name: 'Project' })).not.toBeInTheDocument()
+    queryClient.clear()
+  })
+
+  it('clears project and page selections when the semester or run changes', async () => {
+    const user = userEvent.setup()
+    const { queryClient } = setup(
+      '/rankings?season=FALL-2026&role=engineer&run=current&projectPk=proj-a&offset=50',
+      {
+        semesters: [
+          { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['rankings'] },
+          { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+        ],
+        total: 51,
+      },
+    )
+    const project = await screen.findByRole('combobox', { name: 'Project' })
+    await screen.findByRole('option', { name: 'Oct 31, 2026' })
+    await waitFor(() => expect(project).toHaveValue('proj-a'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Published run' }), 'run-old')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=run-old'))
+    expect(screen.getByTestId('location')).not.toHaveTextContent('projectPk=')
+    expect(screen.getByTestId('location')).not.toHaveTextContent('offset=')
+    await user.selectOptions(project, 'proj-a')
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('projectPk=proj-a'),
+    )
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Semester' }), 'SPRING-2027')
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('season=SPRING-2027'),
+    )
+    expect(screen.getByTestId('location')).toHaveTextContent('run=current')
+    expect(screen.getByTestId('location')).not.toHaveTextContent('projectPk=')
+    queryClient.clear()
+  })
+
+  it('aligns bucket scores to rubric-ordered columns when row key order or presence differs', async () => {
+    const rows = [
+      row({ bucketScores: { delivery: 72, code_ownership: 91 } }),
+      row({
+        userPk: 'u-missing',
+        name: 'Missing bucket',
+        rankInGroup: 2,
+        bucketScores: { delivery: null },
+      }),
+    ]
+    const { queryClient } = setup(undefined, { rows })
+    const table = await screen.findByRole('region', { name: 'Project A engineers rankings' })
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent),
+    ).toEqual([
+      'Rank',
+      'Name',
+      'Project',
+      'Role',
+      'Overall score',
+      'Coverage',
+      'Status',
+      'Code ownership',
+      'Delivery',
+    ])
+    const rowsInTable = within(table).getAllByRole('row')
+    expect(within(rowsInTable[1]!).getByLabelText('Code ownership')).toHaveAttribute('value', '91')
+    expect(within(rowsInTable[1]!).getByLabelText('Delivery')).toHaveAttribute('value', '72')
+    expect(
+      within(rowsInTable[2]!).getByLabelText('Code ownership: not available'),
+    ).toBeInTheDocument()
+    expect(within(rowsInTable[2]!).getByLabelText('Delivery: not available')).toBeInTheDocument()
+    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(9)
+    queryClient.clear()
+  })
+
+  it('keeps two project contexts for the same tech lead as distinct rows', async () => {
+    const rows = [
+      row({
+        userPk: 'lead-1',
+        name: 'Taylor Lead',
+        role: 'tech_lead',
+        projectPk: 'proj-a',
+        projectName: 'Alpha',
+      }),
+      row({
+        userPk: 'lead-1',
+        name: 'Taylor Lead',
+        role: 'tech_lead',
+        projectPk: 'proj-b',
+        projectName: 'Beta',
+      }),
+    ]
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { queryClient } = setup('/rankings?season=FALL-2026&role=tech_lead&run=current', { rows })
+    const region = await screen.findByRole('region', { name: 'All tech leads rankings' })
+    expect(within(region).getAllByRole('link', { name: 'Taylor Lead' })).toHaveLength(2)
+    expect(within(region).getAllByRole('row')).toHaveLength(3)
+    expect(consoleError.mock.calls.flat().join(' ')).not.toContain('same key')
+    consoleError.mockRestore()
+    queryClient.clear()
+  })
+
+  it('restores run selection with browser back and forward and refetches each run', async () => {
+    const user = userEvent.setup()
+    const { requests, queryClient } = setup()
+    await screen.findByRole('region', { name: 'Project A engineers rankings' })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'tech_lead')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('role=tech_lead'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Published run' }), 'run-old')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=run-old'))
+    await user.click(screen.getByRole('button', { name: 'Test back' }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('role=tech_lead'))
+    expect(screen.getByRole('combobox', { name: 'Published run' })).toHaveValue('current')
+    await waitFor(() =>
+      expect(
+        requests.some(
+          ({ url }) =>
+            new URL(url).searchParams.get('run') === 'run-current' &&
+            new URL(url).searchParams.get('role') === 'tech_lead',
+        ),
+      ).toBe(true),
+    )
+    await user.click(screen.getByRole('button', { name: 'Test forward' }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=run-old'))
+    expect(screen.getByRole('combobox', { name: 'Published run' })).toHaveValue('run-old')
+    await waitFor(() =>
+      expect(
+        requests.some(
+          ({ url }) =>
+            new URL(url).searchParams.get('run') === 'run-old' &&
+            new URL(url).searchParams.get('role') === 'tech_lead',
+        ),
+      ).toBe(true),
+    )
+    queryClient.clear()
+  })
+
+  it('cancels stale ranking and choice queries across filters and ignores late responses', async () => {
+    const user = userEvent.setup()
+    const { pendingResponses, queryClient } = setup(
+      '/rankings?season=FALL-2026&role=engineer&run=current',
+      {
+        semesters: [
+          { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['rankings'] },
+          { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+        ],
+        projectsBySeason: {
+          'FALL-2026': [{ projectPk: 'fall-proj', projectName: 'Fall Project' }],
+          'SPRING-2027': [{ projectPk: 'spring-proj', projectName: 'Spring Project' }],
+        },
+        rowsBySeason: {
+          'FALL-2026': [
+            row({
+              userPk: 'fall-user',
+              name: 'Fall member',
+              projectPk: 'fall-proj',
+              projectName: 'Fall Project',
+            }),
+          ],
+          'SPRING-2027': [
+            row({
+              userPk: 'spring-user',
+              name: 'Spring member',
+              projectPk: 'spring-proj',
+              projectName: 'Spring Project',
+            }),
+          ],
+        },
+        deferSeason: 'FALL-2026',
+      },
+    )
+    await waitFor(() => expect(pendingResponses).toHaveLength(2))
+    expect(pendingResponses.every(({ signal }) => signal instanceof AbortSignal)).toBe(true)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'tech_lead')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('role=tech_lead'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Published run' }), 'run-old')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=run-old'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Semester' }), 'SPRING-2027')
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('season=SPRING-2027'),
+    )
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'engineer')
+    expect(await screen.findByRole('link', { name: 'Spring member' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('option', { name: 'Spring Project · spring-proj' }),
+    ).toBeInTheDocument()
+    expect(pendingResponses.every(({ signal }) => signal?.aborted)).toBe(true)
+    for (const pending of pendingResponses) pending.release()
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Spring member' })).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('link', { name: 'Fall member' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('')
     queryClient.clear()
   })
 })

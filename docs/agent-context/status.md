@@ -85,12 +85,16 @@ deployment was performed.
 
 ## T6.4 rankings page — feature branch `t6-4-rankings-page`
 
-2026-11-14: Implemented URL-backed semester, role, engineer project-PK, run and offset filters;
+2026-11-14: Implemented URL-backed semester, role, engineer project, run and offset filters;
 strict T6.2 response parsing; grouped ranking tables; null/unranked handling; freshness and
-publication badges; and exact-run member links. `./nx run horizonui:lint`, `test` (102 passed), and
-`build` pass. The approved disposable API fixture also passed `horizonserver:test` (37 passed), and
-the local API8054/web5176 page was reviewed in CUA. This proves the API/UI contract against
-synthetic rows only; no actual Track 4 publisher output is available yet. Boss review is pending.
+publication badges; and exact-run member links. Round-one review fixes add API-latest semester
+defaulting, complete paginated project choices pinned to a resolved run, stable rubric columns,
+composite user/project row keys, corrected tech-lead weights and delayed-response/history tests.
+`./nx run horizonui:lint`, `test` (110 passed across 15 files), and `build` pass. The approved
+disposable API fixture also passed `horizonserver:test` (37 passed), and API8054/web5176 were
+reviewed in CUA for current, final and rankings-empty semesters. Evidence remains synthetic; no
+actual Track 4 publisher output is available yet. Round-one Boss findings are addressed; awaiting
+independent re-review.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
 
