@@ -74,7 +74,7 @@ def summary_matches_blame(
                    coalesce(sum(line_count) FILTER (WHERE eligible AND authentik_user_pk IS NOT NULL), 0),
                    coalesce(sum(line_count) FILTER (WHERE eligible AND NOT reaches_history_boundary AND authentik_user_pk IS NOT NULL), 0)
             FROM horizon_gt_features.blame_commit_summary WHERE run_id = %s
-        """, (context.run_id,)).fetchone()
+        """, (context.run.run_id,)).fetchone()
         persisted_by_pk = connection.execute("""
             SELECT authentik_user_pk,
                    coalesce(sum(line_count) FILTER (WHERE eligible), 0),
@@ -82,7 +82,7 @@ def summary_matches_blame(
             FROM horizon_gt_features.blame_commit_summary
             WHERE run_id = %s AND authentik_user_pk IS NOT NULL
             GROUP BY authentik_user_pk
-        """, (context.run_id,)).fetchall()
+        """, (context.run.run_id,)).fetchall()
     persisted_eligible = {r[0]: r[1] for r in persisted_by_pk}
     persisted_non_boundary = {r[0]: r[2] for r in persisted_by_pk}
     mismatches = {

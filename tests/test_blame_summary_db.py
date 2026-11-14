@@ -6,13 +6,16 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 from uuid import uuid4
 
+from dagster import DagsterInstance
 import pytest
 from psycopg import connect
 
 from pipeline.blame_parser import BlameRecord
 from pipeline.blame_summary import summarize_blame
+from pipeline.backfill import backfill_blame_commit_summary
 from pipeline.identity import IdentityCluster
 from pipeline.storage import PostgresResource
+from t25_fixture_runner import run_t25_fixture
 
 
 def _url():
@@ -44,13 +47,31 @@ def _new_run(connection, org, repo, run_id):
         (run_id, org, repo, run_id))
 
 
+def _cleanup_fixture_runs(connection):
+    connection.execute("""
+        DELETE FROM horizon_gt_features.blame_commit_summary
+        WHERE run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
+    """)
+    connection.execute("""
+        DELETE FROM horizon_gt_features.blame_records
+        WHERE run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
+    """)
+    connection.execute("""
+        DELETE FROM horizon_gt_features.git_identity_mapping
+        WHERE run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
+    """)
+    connection.execute("DELETE FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%'")
+
+
 def test_retention_keeps_latest_summary_and_never_prunes_unindexed_run():
     url = _url()
     store = PostgresResource(database_url=url)
     store.ensure_schema()
     store.ensure_schema()
+    with connect(url) as connection:
+        _cleanup_fixture_runs(connection)
     org, repo = f"fixture-{uuid4().hex[:8]}", "repo"
-    first, second, no_summary = (str(uuid4()) for _ in range(3))
+    first, second, no_summary, third, incomplete, other_run = (str(uuid4()) for _ in range(6))
     with connect(url) as connection:
         for run_id in (first, second):
             _new_run(connection, org, repo, run_id)
@@ -72,6 +93,29 @@ def test_retention_keeps_latest_summary_and_never_prunes_unindexed_run():
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (first,)).fetchone()[0] == 0
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (second,)).fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_commit_summary WHERE run_id IN (%s,%s)", (first, second)).fetchone()[0] == 2
+        _new_run(connection, org, repo, incomplete)
+    incomplete_record = _record(org, repo)
+    store.write_blame_records(incomplete, [incomplete_record], [_identity()])
+    store.write_blame_commit_summary(incomplete, summarize_blame([incomplete_record], [_identity()]))
+    with connect(url) as connection:
+        _new_run(connection, org, repo, third)
+    third_record = _record(org, repo)
+    store.write_blame_records(third, [third_record], [_identity()])
+    store.write_blame_commit_summary(third, summarize_blame([third_record], [_identity()]))
+    with connect(url) as connection:
+        connection.execute("UPDATE horizon_gt_features.pipeline_runs SET status='complete',completed_at=now() + interval '2 seconds' WHERE run_id=%s", (third,))
+        _new_run(connection, org, "other-repo", other_run)
+    other_record = _record(org, "other-repo")
+    store.write_blame_records(other_run, [other_record], [_identity()])
+    store.write_blame_commit_summary(other_run, summarize_blame([other_record], [_identity()]))
+    with connect(url) as connection:
+        connection.execute("UPDATE horizon_gt_features.pipeline_runs SET status='complete',completed_at=now() + interval '2 seconds' WHERE run_id=%s", (other_run,))
+    assert store.prune_blame_lines(third, 2) == 0
+    assert store.prune_blame_lines(third, 1) == 1
+    with connect(url) as connection:
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (incomplete,)).fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (third,)).fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (other_run,)).fetchone()[0] == 1
         _new_run(connection, org, repo, no_summary)
     store.write_blame_records(no_summary, [_record(org, repo)], [_identity()])
     with connect(url) as connection:
@@ -82,10 +126,63 @@ def test_retention_keeps_latest_summary_and_never_prunes_unindexed_run():
     assert store.prune_blame_lines(no_summary, 1) == 0
     with connect(url) as connection:
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (no_summary,)).fetchone()[0] == 1
-        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (second,)).fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (second,)).fetchone()[0] == 0
     store.write_identity_clusters(no_summary, [_identity()])
     assert store.backfill_blame_commit_summaries(run_ids=[no_summary]) == 1
     assert store.backfill_blame_commit_summaries(run_ids=[no_summary]) == 0
+
+
+def test_backfill_dagster_job_is_idempotent_and_leaves_complete_manifest():
+    url = _url()
+    store = PostgresResource(database_url=url)
+    store.ensure_schema()
+    with connect(url) as connection:
+        _cleanup_fixture_runs(connection)
+    org, repo, run_id = f"fixture-{uuid4().hex[:8]}", "repo", str(uuid4())
+    with connect(url) as connection:
+        _new_run(connection, org, repo, run_id)
+    store.write_blame_records(run_id, [_record(org, repo)], [_identity()])
+    store.write_identity_clusters(run_id, [_identity()])
+    with connect(url) as connection:
+        connection.execute("UPDATE horizon_gt_features.pipeline_runs SET status='complete',completed_at=now() WHERE run_id=%s", (run_id,))
+    first = backfill_blame_commit_summary.execute_in_process(resources={"postgres": store}, instance=DagsterInstance.ephemeral())
+    second = backfill_blame_commit_summary.execute_in_process(resources={"postgres": store}, instance=DagsterInstance.ephemeral())
+    assert first.success and second.success
+    assert first.output_for_node("backfill_blame_commit_summaries_op") == 1
+    assert second.output_for_node("backfill_blame_commit_summaries_op") == 0
+    with connect(url) as connection:
+        row = connection.execute("SELECT status, persisted_counts FROM horizon_gt_features.pipeline_runs WHERE run_id=%s", (run_id,)).fetchone()
+        assert row[0] == "complete"
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_commit_summary WHERE run_id=%s", (run_id,)).fetchone()[0] == 1
+
+
+def test_full_fixture_blame_job_completes_with_summary_and_prunes_line_rows():
+    url = _url()
+    with connect(url) as connection:
+        _cleanup_fixture_runs(connection)
+    result, org, repo = run_t25_fixture(url)
+    assert result.success
+    run_id = result.run_id
+    with connect(url) as connection:
+        row = connection.execute("""
+            SELECT status, persisted_counts->>'blame_commit_summary'
+            FROM horizon_gt_features.pipeline_runs WHERE run_id=%s
+        """, (run_id,)).fetchone()
+        assert row == ("complete", "1")
+        assert connection.execute("SELECT sum(line_count) FROM horizon_gt_features.blame_commit_summary WHERE run_id=%s", (run_id,)).fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.blame_records WHERE run_id=%s", (run_id,)).fetchone()[0] == 1
+        assert connection.execute("SELECT organization, repository FROM horizon_gt_features.pipeline_runs WHERE run_id=%s", (run_id,)).fetchone() == (org, repo)
+
+
+def test_corrupted_persisted_summary_fails_blocking_gate_before_completion():
+    url = _url()
+    result, _org, _repo = run_t25_fixture(url, corrupt_summary=True)
+    assert not result.success
+    checks = result.get_asset_check_evaluations()
+    assert checks and all(not check.passed for check in checks)
+    with connect(url) as connection:
+        status = connection.execute("SELECT status FROM horizon_gt_features.pipeline_runs WHERE run_id=%s", (result.run_id,)).fetchone()[0]
+        assert status == "incomplete"
 
 
 def test_schema_rejects_incompatible_legacy_constraint_without_dropping_it():
