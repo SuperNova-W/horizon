@@ -1,5 +1,22 @@
 # Review notes: what was tested, what was found, what drifted from the spec
 
+## T3.1 local implementation (2026-11-14)
+
+- Implements the exact sheet response, including only projects matching the requested season;
+  tenure is computed first across every PROJECT root group returned by Authentik, including
+  archived roots (`includeArchived: true`). Role titles stay keyed by the membership group pk,
+  so a person can have multiple normalized roles without collapsing Leadership and Engineering.
+- Membership retention on archive is not verifiable from the local boundary fixture. The
+  endpoint includes whatever root and subteam memberships Authentik returns for archived groups;
+  if Authentik removes those memberships when a group is archived, historical tenure will be
+  lower than the person's true tenure. Confirm archive behavior on a synthetic Authentik instance
+  before claiming historical membership preservation.
+- Service-token verification reuses the exact `horizon-service-auth.ts` helper introduced in
+  open PR #134 (commit `cc9d889`) and uses the corresponding `horizon` tsoa bearer scheme.
+- Python SDK generation succeeded. The generated Python source tree is ignored by the existing
+  `peopleportal/sdk/python/.gitignore`, so generated artifacts are local build output, while the
+  generated OpenAPI and tsoa routes are tracked.
+
 ## #140 (merged 2026-11-14): Track 4 integration bugs in the API and web UI
 
 Found by running Taran's API and web UI against a local Postgres seeded with Track 4 shaped data.

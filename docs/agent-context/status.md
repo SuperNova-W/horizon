@@ -21,6 +21,19 @@ verification below is updated on each feature branch; older next-action lists ar
 
 Update this file whenever something below changes. Dates are absolute.
 
+## Track 3.1 local delivery (2026-11-14)
+
+Branch `t3-1-role-service-api` implements the People Portal Horizon project roster endpoint,
+versioned role mapping, tenure calculation, fail-closed service bearer authentication, generated
+tsoa routes/OpenAPI, and Python SDK generation. Verification: `pplserver:test-unit` passed 152
+tests (including real local HTTP requests with and without the token); `pplserver:build` passed;
+`pplsdk-py:generate` passed. The generated Python SDK sources are intentionally ignored by
+`peopleportal/sdk/python/.gitignore`; the operation was run and its output includes `HorizonApi`.
+The generated Python `HorizonApi` and existing T1.1 `PeoplePortalClient` each consumed a seeded
+response over local HTTP on `127.0.0.1:3310`; both parsed project `synthetic-1` and the three
+expected roles. Only the Authentik boundary was synthetic; no external service or staging was used.
+Independent review remains pending.
+
 ## On `master`
 
 | PR | What | Merged |
