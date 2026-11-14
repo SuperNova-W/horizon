@@ -222,12 +222,14 @@ ingest_project_sources = define_asset_job(
 weekly_sources = define_asset_job(
     "weekly_sources",
     selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS),
-    description="Weekly project and repository source ingestion (T7.3).",
+    description="T7.3: Weekly project and PR sources; survey and SOW ingestion remain unavailable until their owning tracks land.",
 )
 horizon_weekly = define_asset_job(
     "horizon_weekly",
     selection=AssetSelection.all(),
-    description="Reviewable graph of every currently implemented asset; per-repository assets require org/repo config.",
+    description=("T7.3: Available source and repository graph for one configured org/repo; "
+                 "all-club execution uses weekly_sources and repository fan-out, and "
+                 "project/ranking publication stages remain unavailable."),
 )
 @schedule(job=weekly_sources, cron_schedule="59 23 * * 0",
           execution_timezone="America/New_York", name="weekly_sources_schedule")
