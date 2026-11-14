@@ -92,20 +92,30 @@ def select_ranked_members(
     mid-semester run never measures days that have not happened yet.
     """
 
-    if as_of.tzinfo is None:
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise ValueError("as_of must be timezone-aware")
     as_of_date = as_of.astimezone(CLUB_TIMEZONE).date()
     live_projects = {
         project.project_pk: project for project in projects if not project.archived
     }
 
-    ranked: list[RankedMember] = []
+    tech_lead_projects: dict[str, list[str]] = {}
     for member in members:
+        if "tech_lead" in member.roles and member.project_pk in live_projects:
+            tech_lead_projects.setdefault(member.authentik_user_pk, []).append(member.project_pk)
+    primary_tech_lead_project = {
+        user_pk: min(project_pks) for user_pk, project_pks in tech_lead_projects.items()
+    }
+
+    ranked: list[RankedMember] = []
+    for member in sorted(members, key=lambda row: (row.project_pk, row.authentik_user_pk)):
         project = live_projects.get(member.project_pk)
         if project is None:
             continue
         role = ranked_role(member.roles)
         if role is None:
+            continue
+        if role == "tech_lead" and primary_tech_lead_project[member.authentik_user_pk] != member.project_pk:
             continue
         ranked.append(
             RankedMember(
@@ -122,6 +132,27 @@ def select_ranked_members(
             )
         )
     return sorted(ranked, key=lambda row: (row.project_pk, row.authentik_user_pk))
+
+
+def tech_lead_selection_evidence(
+    projects: Sequence[ProjectRow], members: Sequence[ProjectMemberRow]
+) -> dict[str, dict[str, object]]:
+    """Private audit trail for club-wide tech leads and omitted project contexts."""
+    live = {project.project_pk for project in projects if not project.archived}
+    contexts: dict[str, set[str]] = {}
+    for member in members:
+        if "tech_lead" in member.roles and member.project_pk in live:
+            contexts.setdefault(member.authentik_user_pk, set()).add(member.project_pk)
+    return {
+        user_pk: {
+            "selected_project_pk": ordered[0],
+            "omitted_project_pks": ordered[1:],
+            "selection_rule": "lexicographically_first_project_pk; memberships_preserved",
+        }
+        for user_pk, ordered in sorted(
+            (user_pk, sorted(project_pks)) for user_pk, project_pks in contexts.items()
+        )
+    }
 
 
 def resolve_role_mapping_version(

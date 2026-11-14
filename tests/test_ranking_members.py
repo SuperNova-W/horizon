@@ -8,6 +8,7 @@ from pipeline.ranking.members import (
     RoleMappingError,
     resolve_role_mapping_version,
     select_ranked_members,
+    tech_lead_selection_evidence,
 )
 
 AS_OF = datetime(2026, 11, 9, 15, 0, tzinfo=timezone.utc)
@@ -67,6 +68,31 @@ def test_engineers_are_grouped_by_project():
     assert {row.comparison_group for row in rows} == {
         "project:p1:engineer",
         "project:p2:engineer",
+    }
+
+
+def test_multi_project_tech_lead_has_one_order_independent_context_and_keeps_engineer_rows():
+    projects = [_project("p2"), _project("p1"), _project("p3")]
+    members = [
+        _member("lead", ["tech_lead"], "p2"),
+        _member("lead", ["tech_lead"], "p1"),
+        _member("lead", ["tech_lead", "engineer"], "p3"),
+        _member("lead", ["engineer"], "p2"),
+        _member("other", ["tech_lead"], "p3"),
+    ]
+    expected = select_ranked_members(projects, members, AS_OF)
+    reversed_result = select_ranked_members(list(reversed(projects)), list(reversed(members)), AS_OF)
+
+    assert expected == reversed_result
+    assert [(row.authentik_user_pk, row.project_pk, row.role) for row in expected] == [
+        ("lead", "p1", "tech_lead"),
+        ("lead", "p2", "engineer"),
+        ("other", "p3", "tech_lead"),
+    ]
+    assert tech_lead_selection_evidence(projects, members)["lead"] == {
+        "selected_project_pk": "p1",
+        "omitted_project_pks": ["p2", "p3"],
+        "selection_rule": "lexicographically_first_project_pk; memberships_preserved",
     }
 
 

@@ -58,6 +58,7 @@ from .project_sources import (
     project_repositories,
 )
 from .source import RepositoryConfig, authentik_users, gitea_repository
+from .ranking import RankingRun, RankingRunConfig, ranked_members, ranking_run
 
 __all__ = [
     "BlameCapture",
@@ -101,4 +102,8 @@ __all__ = [
     "persist_member_repository_ownership",
     "persist_pr_linked_commit_messages",
     "pr_linked_commit_messages",
+    "RankingRun",
+    "RankingRunConfig",
+    "ranking_run",
+    "ranked_members",
 ]

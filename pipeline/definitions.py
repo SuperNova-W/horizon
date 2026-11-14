@@ -44,6 +44,8 @@ from .assets import (
     peopleportal_projects,
     persist_project_sources,
     project_repositories,
+    ranking_run,
+    ranked_members,
 )
 from .checks import (
     capture_is_non_empty,
@@ -66,7 +68,10 @@ from .checks import (
 from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
 from .sensors import horizon_run_failure_sensor, horizon_logical_failure_sensor
-from .sensors import weekly_repository_fanout_sensor, weekly_projects_sensor, weekly_ranking_sensor
+from .sensors import (
+    weekly_repository_fanout_sensor, weekly_projects_sensor,
+    make_weekly_ranking_sensor,
+)
 
 from .graph_layout import normalize_assets, normalize_checks
 
@@ -106,6 +111,8 @@ _ORIGINAL_ASSETS = [
         persist_pr_linked_commit_messages,
         pipeline_run_completed,
         prune_blame_lines,
+        ranking_run,
+        ranked_members,
     ]
 (
     peopleportal_projects,
@@ -143,6 +150,8 @@ _ORIGINAL_ASSETS = [
     persist_pr_linked_commit_messages,
     pipeline_run_completed,
     prune_blame_lines,
+    ranking_run,
+    ranked_members,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -180,6 +189,8 @@ ALL_ASSETS = [
     persist_pr_linked_commit_messages,
     pipeline_run_completed,
     prune_blame_lines,
+    ranking_run,
+    ranked_members,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -216,6 +227,13 @@ ingest_project_sources = define_asset_job(
     description="Projects, members, repositories and every PR/review/review request (T1.1).",
 )
 
+weekly_ranking = define_asset_job(
+    "weekly_ranking",
+    selection=AssetSelection.assets(ranking_run, ranked_members),
+    description="T4.1: Open one semester ranking run and snapshot the source roster using its configured freshness check.",
+)
+weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
+
 # Scheduled source graph and explicit manually reviewable shared graph.  The
 # latter contains only registered implementations; project/ranking publishers
 # are intentionally absent until their owning tracks land.
@@ -227,9 +245,9 @@ weekly_sources = define_asset_job(
 horizon_weekly = define_asset_job(
     "horizon_weekly",
     selection=AssetSelection.all(),
-    description=("T7.3: Available source and repository graph for one configured org/repo; "
-                 "all-club execution uses weekly_sources and repository fan-out, and "
-                 "project/ranking publication stages remain unavailable."),
+    description=("T7.3: Available source, repository and T4.1 ranking snapshot graph for one configured org/repo; "
+                 "all-club execution uses weekly_sources and repository fan-out. Project scoring and publication "
+                 "remain unavailable until their owning features land."),
 )
 @schedule(job=weekly_sources, cron_schedule="59 23 * * 0",
           execution_timezone="America/New_York", name="weekly_sources_schedule")
@@ -246,12 +264,13 @@ def weekly_sources_schedule(context):
 # The per-repository blame/ownership graph; blame_run_requests() targets it.
 blame_ownership = define_asset_job(
     "blame_ownership",
-    selection=AssetSelection.assets(*ALL_ASSETS) - AssetSelection.assets(*PROJECT_SOURCE_ASSETS),
+    selection=AssetSelection.assets(*ALL_ASSETS)
+    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, ranking_run, ranked_members),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 
 defs = Definitions(
-    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
+    jobs=[ingest_project_sources, weekly_ranking, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
     assets=ALL_ASSETS,
     asset_checks=ALL_CHECKS,
     resources=build_resources(),

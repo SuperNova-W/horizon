@@ -330,7 +330,10 @@ def make_weekly_ranking_sensor(target_job=None):
                                 "horizon/phase": "ranking",
                                 "horizon/project_run_id": previous_projects_run_id or "none",
                                 "horizon/project_trigger_run_id": project_run.run_id,
-                                "horizon/project_fallback": "true" if failed else "false"})
+                                "horizon/project_fallback": "true" if failed else "false"},
+                          run_config={"ops": {"horizon_ranking__ranking_run": {"config": {
+                              "season_type": season_type, "season_year": season_year,
+                          }}}})
     return evaluate
 
 

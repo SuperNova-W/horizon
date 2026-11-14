@@ -48,6 +48,8 @@ ASSET_KEYS = {
     AssetKey(["horizon_gt_features", "project_repositories"]),
     AssetKey(["horizon_gt_features", "gitea_pull_requests"]),
     AssetKey(["horizon_gt_features", "persist_project_sources"]),
+    AssetKey(["horizon_ranking", "ranking_run"]),
+    AssetKey(["horizon_ranking", "ranked_members"]),
 }
 
 
@@ -77,6 +79,11 @@ def test_the_layers_depend_on_each_other_in_order():
     assert AssetKey(["horizon_gt_features", "blame_records"]) in deps_of("member_ownership")
     assert AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]) in deps_of("identity_clusters")
     assert AssetKey(["horizon_gt_features", "identity_clusters"]) in deps_of("pr_linked_commit_messages")
+    ranking_deps = assets_by_key[AssetKey(["horizon_ranking", "ranking_run"])].asset_deps[
+        AssetKey(["horizon_ranking", "ranking_run"])
+    ]
+    assert AssetKey(["horizon_gt_features", "persist_project_sources"]) in ranking_deps
+    assert AssetKey(["horizon_gt_features", "pipeline_run_completed"]) in ranking_deps
 
 
 def test_each_layer_has_readable_schema_and_stage_metadata():
@@ -88,7 +95,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     groups = {}
     for key, definition in assets.items():
         spec = definition.get_asset_spec(key)
-        assert key.path[0] == "horizon_gt_features" and len(key.path) == 2
+        assert key.path[0] in {"horizon_gt_features", "horizon_ranking"} and len(key.path) == 2
         assert spec.owners == ["yash.ponnaganti@gmail.com"]
         assert spec.tags["spec"].startswith("T")
         assert spec.description.startswith(spec.tags["spec"] + ": ")
@@ -98,6 +105,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert max(counts.values()) <= 12
     assert groups["identity_clusters"] < groups["engineering_contribution"]
     assert groups["feature_store_schema"] < groups["peopleportal_projects"]
+    assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
     weekly = repository.get_job("horizon_weekly")
     assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
     assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"

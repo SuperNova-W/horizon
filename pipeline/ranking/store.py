@@ -124,7 +124,7 @@ def latest_complete_runs(
                organization, repository, run_id, completed_at
         FROM horizon_gt_features.pipeline_runs
         WHERE status = 'complete' AND completed_at <= %s
-        ORDER BY organization, repository, completed_at DESC
+        ORDER BY organization, repository, completed_at DESC, run_id DESC
         """,
         (as_of,),
     ).fetchall()
@@ -164,16 +164,7 @@ def start_ranking_run(
             dagster_run_id, season_type, season_year, as_of, rubric_version,
             role_mapping_version, project_run_id, source_runs, status
         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'running')
-        ON CONFLICT (dagster_run_id) DO UPDATE SET
-            season_type = EXCLUDED.season_type,
-            season_year = EXCLUDED.season_year,
-            as_of = EXCLUDED.as_of,
-            rubric_version = EXCLUDED.rubric_version,
-            role_mapping_version = EXCLUDED.role_mapping_version,
-            project_run_id = EXCLUDED.project_run_id,
-            source_runs = EXCLUDED.source_runs,
-            status = 'running',
-            failure_reason = NULL
+        ON CONFLICT (dagster_run_id) DO NOTHING
         RETURNING ranking_run_id::text
         """,
         (
@@ -181,7 +172,24 @@ def start_ranking_run(
             role_mapping_version, project_run_id, Jsonb(source_runs),
         ),
     ).fetchone()
-    return row[0]
+    if row is not None:
+        return row[0]
+    existing = connection.execute(
+        "SELECT ranking_run_id::text FROM horizon_ranking.ranking_runs WHERE dagster_run_id = %s",
+        (dagster_run_id,),
+    ).fetchone()
+    if existing is None:
+        raise RuntimeError("Ranking run insert conflicted but the existing row was not found.")
+    return existing[0]
+
+
+def record_selection_evidence(connection, ranking_run_id: str, evidence: dict) -> None:
+    """Persist private primary and omitted tech-lead contexts while the run is open."""
+    connection.execute(
+        """UPDATE horizon_ranking.ranking_runs SET selection_evidence = %s
+           WHERE ranking_run_id = %s AND status = 'running'""",
+        (Jsonb(evidence), ranking_run_id),
+    )
 
 
 def fail_ranking_run(
@@ -191,7 +199,7 @@ def fail_ranking_run(
         """
         UPDATE horizon_ranking.ranking_runs
         SET status = 'failed', failure_reason = %s
-        WHERE ranking_run_id = %s
+        WHERE ranking_run_id = %s AND status = 'running'
         """,
         (reason, ranking_run_id),
     )

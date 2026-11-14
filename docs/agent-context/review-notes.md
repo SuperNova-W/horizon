@@ -56,14 +56,23 @@ regenerated.
 - Deliberate drift: the API is served under `/api/...` as Taran built it, not `/api/v1/...` as in
   T6.2. Moving to `/api/v1` is still open.
 
-## T4.1, Michael (PR #135, auto-closed; to be re-opened)
+## T4.1, Michael (PR #135, auto-closed; locally reused on 2026-11-14)
 
 - Tested in a container on top of T1.1: schema applies twice cleanly, ranking runs work on T1.1
   data, 81 tests pass with both branches stacked.
-- **Bug:** a tech lead on two projects gets two `ranked_members` rows and is counted twice in the
-  club-wide tech-lead comparison group (group size and percentiles are off). Decide whether a
-  person appears once in `club:tech_lead` (for example their primary project) or whether group
-  size counts distinct people; then fix and add a test.
+- Local repair selects the lexicographically first `project_pk` among a person's active tech-lead
+  memberships as their single `club:tech_lead` context. Other tech-lead contexts are omitted from
+  that ranking snapshot; source `project_members` rows and separate engineer rows remain intact.
+  Private `ranking_runs.selection_evidence` records selected and omitted contexts. Selection is
+  order-independent and covered by a reversed-input fixture.
+- Same-Dagster-ID retries now leave existing run provenance and state unchanged. Latest complete
+  source-run ties are ordered by `run_id` descending. T4.1 scope tables are created additively and
+  the shared publication table exists before the T7.2 permissions block runs.
+- Verification on 2026-11-14: `./nx run horizon-dag:check` passed 131 tests with zero skips;
+  the isolated `fixture-t73` applied the schema twice, materialized 37/37 assets, selected the real
+  fixture repository completion, persisted one engineer snapshot, and committed a stale-source
+  ranking row as failed. Run IDs and exact commands are in the feature handoff. No live database,
+  external service, or real member data was used.
 
 ## #134, Arshia: T5.2 SOW upload (approved 2026-11-14, not merged)
 

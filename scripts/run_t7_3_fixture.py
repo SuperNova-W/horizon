@@ -5,7 +5,7 @@ import ipaddress
 import os
 import subprocess
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,8 +21,10 @@ from pipeline.resources import (
     AuthentikRoster, AuthentikUser, PullRequestReviewSnapshot, Repository,
     OrgRepository, RepositoryPullRequests, PostgresResource, PullRequestCommit,
 )
+from pipeline.ranking.store import fail_ranking_run, start_ranking_run
 
 NOW = datetime.now(timezone.utc)
+RANKING_AS_OF = NOW + timedelta(minutes=10)
 
 
 class FakePeoplePortal:
@@ -77,6 +79,10 @@ def main() -> int:
     if not database_url or not local:
         raise SystemExit("Set HORIZON_TEST_DATABASE_URL to loopback-only throwaway Postgres.")
 
+    disposable_postgres = PostgresResource(database_url=database_url)
+    disposable_postgres.ensure_schema()
+    disposable_postgres.ensure_schema()
+
     with tempfile.TemporaryDirectory(prefix="horizon-weekly-fixture-") as temp:
         repo_path = Path(temp) / "repo"
         repo_path.mkdir()
@@ -93,6 +99,10 @@ def main() -> int:
             run_config={"ops": {
                 "horizon_gt_features__peopleportal_projects": {"config": {"season_type": "FALL", "season_year": 2026}},
                 "gitea_repository": {"config": {"org": "fixture-weekly", "repo": "demo"}},
+                "horizon_ranking__ranking_run": {"config": {
+                    "season_type": "FALL", "season_year": 2026,
+                    "as_of": RANKING_AS_OF.isoformat(), "rubric_version": "v1",
+                }},
             }},
             resources={"peopleportal": FakePeoplePortal(), "authentik": FakeAuthentik(),
                        "gitea": FakeGitea(str(repo_path)), "postgres": PostgresResource(database_url=database_url)},
@@ -126,9 +136,72 @@ def main() -> int:
             raise SystemExit(f"Required source/repository checks did not pass: {failed_required}")
         print(f"source_checks={{{', '.join(f'{name}={value}' for name, value in sorted(checks.items()))}}}")
         print(f"actual_asset_materializations={len(materialized)}/{len(expected_assets)}")
-        print("downstream_limitations=project and ranking publishers are intentionally unavailable; false source contract checks are reported above")
+        with connect(database_url) as connection:
+            run_row = connection.execute(
+                "SELECT ranking_run_id::text,status,source_runs,selection_evidence FROM horizon_ranking.ranking_runs WHERE dagster_run_id=%s",
+                (result.run_id,),
+            ).fetchone()
+            snapshot = connection.execute(
+                "SELECT authentik_user_pk,project_pk,role,comparison_group,window_end FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s",
+                (run_row[0],),
+            ).fetchall() if run_row else []
+            print(f"ranking_run={run_row}")
+            print(f"ranked_member_rows={snapshot}")
         if source is None or source[0] != "complete" or pipeline != ("complete", "fixture-weekly", "demo"):
             raise SystemExit("The actual shared graph did not persist complete source/repository manifests.")
+        if not run_row or run_row[1] != "running" or run_row[2] != {"fixture-weekly/demo": result.run_id}:
+            raise SystemExit("Ranking provenance did not select the real complete fixture repository run.")
+        if len(snapshot) != 1 or snapshot[0][0:4] != (
+            "fixture-user", "fixture-weekly", "engineer", "project:fixture-weekly:engineer"
+        ):
+            raise SystemExit("Ranking member snapshot did not match the real fixture roster.")
+        # Replay the same Dagster ID with changed inputs after making its row
+        # immutable, proving the retry cannot reset published/final provenance.
+        with connect(database_url) as connection:
+            connection.execute(
+                "UPDATE horizon_ranking.ranking_runs SET status='published',is_final=true,published_at=now() WHERE ranking_run_id=%s",
+                (run_row[0],),
+            )
+            reused = start_ranking_run(
+                connection, dagster_run_id=result.run_id, season_type="SPRING",
+                season_year=2027, as_of=NOW, rubric_version="v1",
+                role_mapping_version="changed", project_run_id="changed",
+                source_runs={"changed/repo": "changed"},
+            )
+            fail_ranking_run(connection, reused, "later retry failure")
+            immutable = connection.execute(
+                "SELECT ranking_run_id::text,status,is_final,season_type,season_year,source_runs FROM horizon_ranking.ranking_runs WHERE ranking_run_id=%s",
+                (reused,),
+            ).fetchone()
+            if immutable != (run_row[0], "published", True, "FALL", 2026, {"fixture-weekly/demo": result.run_id}):
+                raise SystemExit(f"Same-run retry changed immutable provenance: {immutable}")
+
+        # Add a real, active source repository with no completion manifest and
+        # execute the actual ranking asset in a second Dagster run.
+        with connect(database_url) as connection:
+            connection.execute(
+                "INSERT INTO horizon_gt_features.project_repositories (project_pk,organization,repository,default_branch,retrieved_at) VALUES ('fixture-weekly','fixture-weekly','stale-demo','main',%s)",
+                (NOW,),
+            )
+        stale_job = defs.resolve_job_def("weekly_ranking")
+        stale_result = stale_job.execute_in_process(
+            run_config={"ops": {"horizon_ranking__ranking_run": {"config": {
+                "season_type": "FALL", "season_year": 2026,
+                "as_of": RANKING_AS_OF.isoformat(), "rubric_version": "v1",
+            }}}},
+            resources={"postgres": PostgresResource(database_url=database_url)},
+            instance=DagsterInstance.get(), raise_on_error=False,
+        )
+        if stale_result.success:
+            raise SystemExit("Ranking asset unexpectedly accepted a repository with no completed source run.")
+        with connect(database_url) as connection:
+            stale_run = connection.execute(
+                "SELECT status,failure_reason,source_runs FROM horizon_ranking.ranking_runs WHERE dagster_run_id=%s",
+                (stale_result.run_id,),
+            ).fetchone()
+        print(f"stale_ranking_run_id={stale_result.run_id} persisted={stale_run}")
+        if not stale_run or stale_run[0] != "failed" or "fixture-weekly/stale-demo" not in stale_run[1]:
+            raise SystemExit("Stale source failure was not committed with its failure reason.")
     return 0
 
 

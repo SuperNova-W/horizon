@@ -45,7 +45,7 @@ def check_source_freshness(
     completed after ``as_of`` is never used.
     """
 
-    if as_of.tzinfo is None:
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise ValueError("as_of must be timezone-aware")
     oldest_allowed = as_of - FRESHNESS_WINDOW
     source_runs: dict[str, str] = {}

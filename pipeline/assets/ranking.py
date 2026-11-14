@@ -15,13 +15,14 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import psycopg
-from dagster import AssetExecutionContext, Config, Failure, MetadataValue, asset
+from dagster import AssetExecutionContext, AssetKey, Config, Failure, MetadataValue, asset
 
 from ..ranking import store
 from ..ranking.members import (
     RoleMappingError,
     resolve_role_mapping_version,
     select_ranked_members,
+    tech_lead_selection_evidence,
 )
 from ..ranking.rubric import load_rubric
 from ..ranking.sources import check_source_freshness
@@ -63,10 +64,17 @@ def _resolve_as_of(value: Optional[str]) -> datetime:
 
 
 @asset(
-    group_name="08_ranking",
+    key=AssetKey(["horizon_ranking", "ranking_run"]),
+    deps=[
+        AssetKey(["horizon_gt_features", "persist_project_sources"]),
+        AssetKey(["horizon_gt_features", "pipeline_run_completed"]),
+    ],
+    group_name="20_ranking_setup",
     kinds={"postgres"},
+    owners=["yash.ponnaganti@gmail.com"],
+    tags={"spec": "T4.1"},
     description=(
-        "Opens a ranking run for one semester: stores the rubric version, the "
+        "T4.1: Opens a ranking run for one semester: stores the rubric version, the "
         "latest complete feature run per project repository and the published "
         "projects run. Fails the run when a repository has no complete run in "
         "the 8 days before as_of."
@@ -137,17 +145,23 @@ def ranking_run(
             "rubric_version": MetadataValue.text(loaded.version),
             "role_mapping_version": MetadataValue.text(role_mapping_version),
             "source_runs": MetadataValue.int(len(freshness.source_runs)),
+            "source_run_ids": MetadataValue.json(freshness.source_runs),
             "project_run_id": MetadataValue.text(project_run_id or "none published"),
+            "persisted_rows": MetadataValue.int(1),
+            "null_rows": MetadataValue.int(0),
         }
     )
     return RankingRun(ranking_run_id, config.season_type, config.season_year, as_of)
 
 
 @asset(
-    group_name="08_ranking",
+    key=AssetKey(["horizon_ranking", "ranked_members"]),
+    group_name="20_ranking_setup",
     kinds={"postgres"},
+    owners=["yash.ponnaganti@gmail.com"],
+    tags={"spec": "T4.1"},
     description=(
-        "Snapshots who is ranked in which role for the run: tech leads in one "
+        "T4.1: Snapshots who is ranked in which role for the run: tech leads in one "
         "club-wide group, engineers per project. PMs, designers and project "
         "leads are not ranked in the pilot; archived projects are skipped."
     ),
@@ -163,6 +177,8 @@ def ranked_members(
         projects = store.read_season_projects(connection, *season)
         members = store.read_season_members(connection, *season)
         ranked = select_ranked_members(projects, members, ranking_run.as_of)
+        evidence = tech_lead_selection_evidence(projects, members)
+        store.record_selection_evidence(connection, ranking_run.ranking_run_id, evidence)
         rows = store.replace_ranked_members(connection, ranking_run.ranking_run_id, ranked)
 
     roles = Counter(member.role for member in ranked)
@@ -172,6 +188,10 @@ def ranked_members(
             "persisted_rows": MetadataValue.int(rows),
             "engineers": MetadataValue.int(roles["engineer"]),
             "tech_leads": MetadataValue.int(roles["tech_lead"]),
+            "null_rows": MetadataValue.int(0),
+            "private_selected_tech_lead_contexts": MetadataValue.int(
+                len(evidence)
+            ),
         }
     )
     return rows

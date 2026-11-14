@@ -43,15 +43,15 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
             conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
         conn.execute("DROP ROLE IF EXISTS anon")
 
-        # Missing role and read-model tables are safe: only an empty namespace is prepared.
+        # Missing role is safe. T4.1 owns publications; screen read models land later.
         conn.execute(_schema_sql())
         assert not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='anon'").fetchone()
-        assert conn.execute("SELECT to_regclass('horizon_api.publications')").fetchone()[0] is None
+        assert conn.execute("SELECT to_regclass('horizon_api.publications')").fetchone()[0] is not None
         assert conn.execute("SELECT to_regclass('horizon_api.publication_runs')").fetchone()[0] is not None
         conn.execute("CREATE ROLE anon NOLOGIN")
         conn.execute(_schema_sql())
         assert conn.execute("SELECT has_schema_privilege('anon','horizon_api','USAGE')").fetchone()[0]
-        assert conn.execute("SELECT to_regclass('horizon_api.publications')").fetchone()[0] is None
+        assert conn.execute("SELECT to_regclass('horizon_api.publications')").fetchone()[0] is not None
 
         # Contract fixture tables use the named read-model columns, with one synthetic row each.
         conn.execute("CREATE SCHEMA IF NOT EXISTS horizon_gt_features")
@@ -60,9 +60,8 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
         conn.execute("CREATE TABLE horizon_api.unpublished_calculation_fixture (run_id text PRIMARY KEY, score double precision)")
         conn.execute("INSERT INTO horizon_api.unpublished_calculation_fixture VALUES ('unpublished-run',99)")
         for table, columns in READ_MODELS.items():
-            if table == "publication_runs":
-                continue  # additive production ledger is created by schema.sql
-            conn.execute(f"CREATE TABLE horizon_api.{table} ({columns})")
+            if table not in {"publications", "publication_runs"}:
+                conn.execute(f"CREATE TABLE horizon_api.{table} ({columns})")
             conn.execute(f"ALTER TABLE horizon_api.{table} ENABLE ROW LEVEL SECURITY")
             conn.execute(f"GRANT ALL PRIVILEGES ON TABLE horizon_api.{table} TO anon")
         conn.execute("""INSERT INTO horizon_api.publications
@@ -225,6 +224,9 @@ def test_database_gate_and_logical_sensor_use_exact_future_contracts(monkeypatch
             ON CONFLICT(run_id) DO UPDATE SET status='running',failure_reason=NULL""",
             (AS_OF, AS_OF, AS_OF, AS_OF, AS_OF, AS_OF, AS_OF, AS_OF))
         ranking_dagster_run_id = str(uuid4())
+        conn.execute("""INSERT INTO horizon_ranking.rubric_versions
+            (rubric_version,definition,definition_sha256)
+            VALUES ('rubric-fixture','{}'::jsonb,'fixture') ON CONFLICT DO NOTHING""")
         conn.execute("""INSERT INTO horizon_ranking.ranking_runs
             (dagster_run_id,season_type,season_year,as_of,rubric_version,role_mapping_version,
              source_runs,status,failure_reason,created_at)
