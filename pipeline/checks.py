@@ -13,6 +13,7 @@ data.
 from datetime import datetime, timezone
 
 from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, AssetIn, asset_check
+from psycopg import sql
 
 from .assets import (
     BlameCapture,
@@ -24,6 +25,7 @@ from .assets import (
     blame_records,
     identity_clusters,
     member_pr_review_counts,
+    persist_project_sources,
 )
 from .assets.persistence import persist_blame_commit_summary
 from .blame_parser import BlameRecord
@@ -34,7 +36,13 @@ from .pull_requests import PullRequestReviewCounts
 from .project_sources import ProjectRepositoryRow, ProjectSources, PullRequestSources
 from .resources import AuthentikRoster
 from .storage import PostgresResource
-from .monitoring import is_fresh
+from .monitoring import (
+    complete_pipeline_run_manifest,
+    is_fresh,
+    pr_manifest_is_complete,
+    sow_source_timestamp,
+    survey_source_timestamp,
+)
 
 
 @asset_check(
@@ -460,12 +468,15 @@ def pull_request_pages_are_complete(
     )
 
 
-def _check_as_of(context: AssetCheckExecutionContext) -> datetime:
-    """Honor the caller's reporting instant; latest-state runs use evaluation time."""
+def _check_as_of(context: AssetCheckExecutionContext) -> datetime | None:
+    """Use an explicit zoned instant; reject malformed or timezone-naive tags."""
     value = context.run.tags.get("horizon/as_of")
     if value:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo and parsed.utcoffset() is not None else None
     return datetime.now(timezone.utc)
 
 
@@ -480,12 +491,15 @@ def project_source_freshness(
 ) -> AssetCheckResult:
     retrieved_at = peopleportal_projects.retrieved_at
     as_of = _check_as_of(context)
-    passed = is_fresh(retrieved_at, as_of)
+    passed = as_of is not None and is_fresh(retrieved_at, as_of)
     return AssetCheckResult(
         passed=passed,
         severity=AssetCheckSeverity.ERROR,
         description="Project source is fresh." if passed else "Project source is missing, stale, or future-dated.",
-        metadata={"as_of": as_of.isoformat(), "retrieved_at": retrieved_at.isoformat()},
+        metadata={
+            "as_of": as_of.isoformat() if as_of else "invalid or timezone-naive",
+            "retrieved_at": retrieved_at.isoformat() if retrieved_at else "unavailable",
+        },
     )
 
 
@@ -493,18 +507,20 @@ def project_source_freshness(
     asset=gitea_pull_requests,
     blocking=True,
     description="Gitea pull request fetch is complete and fresh within eight days of horizon/as_of.",
+    additional_ins={
+        "project_repositories": AssetIn(["horizon_gt_features", "project_repositories"]),
+    },
 )
 def pull_request_source_freshness(
     context: AssetCheckExecutionContext,
     gitea_pull_requests: PullRequestSources,
+    project_repositories: list[ProjectRepositoryRow],
 ) -> AssetCheckResult:
     retrieved_at = gitea_pull_requests.retrieved_at
     as_of = _check_as_of(context)
-    pages_complete = all(
-        reported == fetched
-        for reported, fetched in gitea_pull_requests.pull_request_totals.values()
-    )
-    passed = is_fresh(retrieved_at, as_of) and pages_complete
+    expected = {(r.organization, r.repository) for r in project_repositories}
+    pages_complete = pr_manifest_is_complete(expected, gitea_pull_requests.pull_request_totals)
+    passed = as_of is not None and is_fresh(retrieved_at, as_of) and pages_complete
     return AssetCheckResult(
         passed=passed,
         severity=AssetCheckSeverity.ERROR,
@@ -513,9 +529,166 @@ def pull_request_source_freshness(
             if passed else "Pull request source is missing, stale, future-dated, or incomplete."
         ),
         metadata={
-            "as_of": as_of.isoformat(),
+            "as_of": as_of.isoformat() if as_of else "invalid or timezone-naive",
             "retrieved_at": retrieved_at.isoformat() if retrieved_at else "unavailable",
             "complete_repository_manifests": pages_complete,
             "repositories": len(gitea_pull_requests.pull_request_totals),
         },
+    )
+
+
+def _unavailable_check(reason: str) -> AssetCheckResult:
+    return AssetCheckResult(
+        passed=False, severity=AssetCheckSeverity.ERROR,
+        description=reason, metadata={"contract_available": False},
+    )
+
+
+@asset_check(
+    asset=persist_project_sources,
+    blocking=False,
+    description="Checks every expected repository has a complete fresh pipeline run.",
+    additional_ins={
+        "peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"]),
+        "project_repositories": AssetIn(["horizon_gt_features", "project_repositories"]),
+    },
+)
+def expected_repository_pipeline_freshness(
+    context: AssetCheckExecutionContext,
+    persist_project_sources: dict[str, int],
+    peopleportal_projects: ProjectSources,
+    project_repositories: list[ProjectRepositoryRow],
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    del persist_project_sources
+    as_of = _check_as_of(context)
+    expected = {(row.organization, row.repository) for row in project_repositories}
+    if as_of is None:
+        return _unavailable_check("Repository freshness check rejected invalid or timezone-naive horizon/as_of.")
+    if not expected or not peopleportal_projects.projects:
+        return AssetCheckResult(
+            passed=False, severity=AssetCheckSeverity.ERROR,
+            description="Repository freshness unavailable: project or repository manifest is empty.",
+            metadata={"expected_repositories": len(expected)},
+        )
+    with postgres.connect() as connection:
+        exists = connection.execute(
+            "SELECT to_regclass('horizon_gt_features.pipeline_runs') IS NOT NULL"
+        ).fetchone()[0]
+        if not exists:
+            return _unavailable_check("Repository freshness unavailable: pipeline_runs contract missing.")
+        rows = connection.execute(
+            "SELECT organization, repository, status, completed_at "
+            "FROM horizon_gt_features.pipeline_runs WHERE completed_at <= %s",
+            (as_of,),
+        ).fetchall()
+    completed = complete_pipeline_run_manifest(
+        expected,
+        [{"organization": row[0], "repository": row[1], "status": row[2], "completed_at": row[3]}
+         for row in rows],
+        as_of,
+    )
+    invalid = sorted(
+        repo for repo in expected
+        if repo not in completed or not is_fresh(completed[repo], as_of)
+    )
+    fresh_count = sum(is_fresh(value, as_of) for value in completed.values())
+    return AssetCheckResult(
+        passed=not invalid,
+        severity=AssetCheckSeverity.ERROR,
+        description=("Every expected repository has a fresh complete run."
+                     if not invalid else f"{len(invalid)} expected repository pipeline run(s) are missing or stale."),
+        metadata={"as_of": as_of.isoformat(), "expected_repositories": len(expected),
+                  "fresh_complete_runs": fresh_count, "invalid_repositories": len(invalid)},
+    )
+
+
+@asset_check(
+    asset=persist_project_sources,
+    blocking=False,
+    description="Checks the exact T3.4 survey source contracts when available.",
+    additional_ins={"peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"])},
+)
+def survey_source_contract_freshness(
+    context: AssetCheckExecutionContext,
+    persist_project_sources: dict[str, int],
+    peopleportal_projects: ProjectSources,
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    del persist_project_sources
+    as_of = _check_as_of(context)
+    if as_of is None:
+        return _unavailable_check("Survey freshness rejected invalid or timezone-naive horizon/as_of.")
+    season_type, season_year = peopleportal_projects.season_type, peopleportal_projects.season_year
+    with postgres.connect() as connection:
+        if not all(connection.execute("SELECT to_regclass(%s) IS NOT NULL", (table,)).fetchone()[0]
+                   for table in ("horizon_gt_features.survey_rounds", "horizon_gt_features.survey_answers")):
+            return _unavailable_check("Survey source unavailable: T3.4 survey_rounds/survey_answers tables missing.")
+        rounds = connection.execute(
+            "SELECT round_id, season_type, season_year, retrieved_at "
+            "FROM horizon_gt_features.survey_rounds WHERE season_type=%s AND season_year=%s",
+            (season_type, season_year),
+        ).fetchall()
+        answers = connection.execute(
+            "SELECT a.round_id, a.retrieved_at FROM horizon_gt_features.survey_answers a "
+            "JOIN horizon_gt_features.survey_rounds r USING(round_id) "
+            "WHERE r.season_type=%s AND r.season_year=%s",
+            (season_type, season_year),
+        ).fetchall()
+    timestamp = survey_source_timestamp(
+        [{"round_id": r[0], "season_type": r[1], "season_year": r[2], "retrieved_at": r[3]} for r in rounds],
+        [{"round_id": a[0], "retrieved_at": a[1]} for a in answers],
+        season_type=season_type, season_year=season_year, as_of=as_of,
+    )
+    passed = is_fresh(timestamp, as_of)
+    return AssetCheckResult(
+        passed=passed, severity=AssetCheckSeverity.ERROR,
+        description=("Survey source is fresh; zero answers is valid when season rounds prove fetch."
+                     if passed else "Survey source unavailable or stale: season fetch proof/rounds are missing or invalid."),
+        metadata={"as_of": as_of.isoformat(), "season": f"{season_type}-{season_year}",
+                  "rounds": len(rounds), "answers": len(answers)},
+    )
+
+
+@asset_check(
+    asset=persist_project_sources,
+    blocking=False,
+    description="Checks the exact T5.3 sow_documents source contract when available.",
+    additional_ins={
+        "peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"]),
+    },
+)
+def sow_source_contract_freshness(
+    context: AssetCheckExecutionContext,
+    persist_project_sources: dict[str, int],
+    peopleportal_projects: ProjectSources,
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    del persist_project_sources
+    as_of = _check_as_of(context)
+    if as_of is None:
+        return _unavailable_check("SOW freshness rejected invalid or timezone-naive horizon/as_of.")
+    season_type, season_year = peopleportal_projects.season_type, peopleportal_projects.season_year
+    with postgres.connect() as connection:
+        if not connection.execute(
+            "SELECT to_regclass('horizon_projects.sow_documents') IS NOT NULL"
+        ).fetchone()[0]:
+            return _unavailable_check("SOW source unavailable: T5.3 sow_documents table missing.")
+        docs = connection.execute(
+            "SELECT sow_id, project_pk, season_type, season_year, retrieved_at "
+            "FROM horizon_projects.sow_documents WHERE season_type=%s AND season_year=%s",
+            (season_type, season_year),
+        ).fetchall()
+    doc_rows = [{"sow_id": d[0], "project_pk": d[1], "season_type": d[2],
+                 "season_year": d[3], "retrieved_at": d[4]} for d in docs]
+    timestamp = sow_source_timestamp(
+        doc_rows, season_type=season_type, season_year=season_year, as_of=as_of,
+    )
+    passed = is_fresh(timestamp, as_of)
+    return AssetCheckResult(
+        passed=passed, severity=AssetCheckSeverity.ERROR,
+        description=("Season SOW export is fresh; projects without a SOW remain valid."
+                     if passed else "SOW export freshness unavailable or stale; empty exports lack fetch provenance."),
+        metadata={"as_of": as_of.isoformat(), "season": f"{season_type}-{season_year}",
+                  "documents": len(docs), "projects_checked": len(peopleportal_projects.projects)},
     )

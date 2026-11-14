@@ -111,6 +111,23 @@ Implementation choices worth knowing:
   are not granted. No live Supabase connection or schema application was made.
 - Optional integer settings ignore blank values and retain defaults (FALL 2026 and one retained
   blame run); malformed non-empty values still fail validation.
+- Review iteration 1: alert formatting now uses allowlisted exception categories and strict job,
+  step, repository, run-ID and run-URL validation; unknown exception text is discarded. The
+  registered logical sensor polls exact project/ranking run contracts with a stable cursor. Its
+  scratch-PG test covers a Dagster-success / logical-failure state with a stub webhook.
+- Freshness checks and the database gate validate every relevant timestamp, reject future or
+  ambiguous instants, compare the persisted project/repository manifest, and require complete
+  expected-repository pipeline runs. A fresh matching-season survey round proves fetch even with
+  zero answers; a project without a SOW remains valid when season export documents prove the
+  batch. An all-empty SOW export remains unavailable because the contract has no fetch manifest.
+- The `horizon_api` adjunct prepares only the empty schema, grants SELECT on the six named models,
+  and revokes existing anon write privileges on only those models. Local tests seed those exact
+  read-model fixtures, verify anon reads and write denials including TRUNCATE, and preserve the
+  unrelated legacy public RLS fixture. No upstream database or service was contacted.
+- Final feature verification: `HORIZON_ENV_FILE='' HORIZON_TEST_DATABASE_URL=<loopback 55435>
+  ./nx run horizon-dag:check` — 73 passed, 0 skipped; pinned gitleaks 8.30.1 — no leaks. The
+  operations guide now documents `horizon/as_of` (the current tag contract), source limitations,
+  no historical reconstruction from latest-state tables, and no live pruning/VACUUM authorization.
 # 2026-11-14 — T2.5 shared schema application safety
 
 While adding the T2.5 summary table, schema review found existing `schema.sql` normalization

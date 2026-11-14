@@ -5,31 +5,38 @@
 Source assets that call Gitea, Authentik, or People Portal use three retries, starting at
 30 seconds with exponential backoff. There is currently no Claude source asset in this
 branch; future Claude network assets must use the same Dagster `RetryPolicy`.
-`horizon_run_failure_sensor` formats failed runs with job, failed step, first error line,
-run URL, and repository when tagged. Set `HORIZON_SLACK_WEBHOOK_URL` to enable delivery;
-messages redact likely credentials, URLs with embedded credentials, and email addresses.
-The project gate adapter accepts a failed-state writer and a logical failure alert
-callback, for project or ranking status failures without a failed Dagster step. Local
-contract fixtures exercise both callbacks. The real project/ranking run tables and
-publishers are absent from this branch, so there is no production logical-status poller
-to register yet. Tests inject a stub webhook only.
+`horizon_run_failure_sensor` formats failed runs with job, failed step, a safe
+exception category, run URL, and repository when tagged. It reads step-failure records
+from the failed Dagster run. Set `HORIZON_SLACK_WEBHOOK_URL` to enable delivery; message
+context is allowlisted and exception details are discarded. The registered
+`horizon_logical_failure_sensor` polls the exact `horizon_projects.project_runs` and
+`horizon_ranking.ranking_runs` contracts when present, alerting for logical failed states
+even if Dagster reports success. Missing contracts are reported as unavailable, and the
+cursor prevents duplicate alerts. Tests use explicitly named local contract fixtures and
+a stub webhook only.
 
-The project publication gate evaluates source timestamps against the supplied `as_of`:
-projects, pull requests, survey answers and SOW documents must be present, complete and
-no older than eight days. Exactly eight days old is accepted; future timestamps fail.
-Every repository in the complete project manifest needs a complete `pipeline_runs` row
-within the same window. An empty pull-request collection is valid only when its fetch
-manifest is complete. The survey contract is `survey_rounds` joined to
-`survey_answers` by `round_id` and filtered by round season; SOW freshness is from
-`sow_documents` by project and season. Neither contract is implemented in this branch,
-so their fixture adapters report unavailable/missing instead of treating no rows as a
-successful fetch. There is no production `project_runs` table/publisher yet; local tests
-use explicitly named T3.4/T5.3/T4.1 contract fixtures and do not count as real publication.
-On gate failure, persist status `failed` and a reason in the eventual project-run
-contract; consumers must retain the previous good published snapshot.
+The source checks and gate compare timestamps to a timezone-aware `horizon/as_of` Dagster
+run tag (or the gate adapter's explicit argument). There is no project-level historical
+run config yet. Sources must be complete and no older than eight days; exactly eight
+days is accepted and future timestamps fail. Every active project's expected repository
+needs a complete fresh `pipeline_runs` row. An empty pull-request collection is valid
+when its per-repository fetch totals prove a complete fetch. Survey freshness uses
+`survey_rounds` joined to `survey_answers` by `round_id` and filtered by round season;
+a fresh round proves a successful export even when it has zero answers. SOW freshness
+uses the season export in `sow_documents`; a project with no SOW is valid when the export
+has fresh documents for other projects. A completely empty SOW batch has no fetch
+manifest contract yet, so it is reported unavailable instead of inferred as a successful
+empty export. The registered checks surface missing future source contracts explicitly.
 
-For a historical ranking/project recomputation, start a new Dagster run with the same
-source config and an explicit `as_of` in run config. The new Dagster run ID keeps the
+The database gate adapter reads the exact contracts when available and atomically marks
+an existing `project_runs` row failed on missing or stale inputs. It never marks a run
+successful or updates a publication pointer; on failure consumers must retain the last
+good published snapshot. Project/scoring publishers are outside this branch. Local tests
+use exact-named T3.4/T5.3/T4.1 fixtures only; these do not represent production tables or
+published outputs.
+
+For a historical ranking/project recomputation, start a new Dagster run with a new run
+ID and set the `horizon/as_of` tag to a timezone-aware instant. The new run ID keeps the
 result separate; completed historical runs are untouched. To re-run one repository,
 launch `blame_ownership` with `ops.gitea_repository.config.org` and `.repo`; this writes
 a new repository run and does not reconstruct an arbitrary historical roster, PR set,
@@ -45,10 +52,9 @@ never pruned. The `prune_blame_lines`
 step runs after the completion manifest commits, in its own transaction; a prune failure does
 not turn a completed run back into an incomplete run.
 
-The first prune only marks old line rows as free space; ordinary Postgres vacuum can reuse that
-space internally, but the database file does not shrink. To return space to Supabase, run
-`VACUUM (FULL) horizon_gt_features.blame_records` once from the SQL editor at a quiet time.
-`VACUUM FULL` locks the table while it runs. Do not run it as part of the weekly pipeline.
+This feature delivery does not authorize pruning live data or running `VACUUM`/`VACUUM FULL`
+against a live database. Do not perform live retention cleanup or compaction as part of this
+delivery.
 
 Before enabling the first prune on a database with historical complete runs, apply the additive
 schema and run Dagster job `backfill_blame_commit_summary`. It only inserts missing summaries;

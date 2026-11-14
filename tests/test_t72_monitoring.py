@@ -11,9 +11,11 @@ from pipeline.monitoring import (
     survey_source_timestamp,
     sow_source_timestamp,
     complete_pipeline_run_manifest,
+    pr_manifest_is_complete,
 )
+from pipeline.checks import _check_as_of
 from pipeline.definitions import defs
-from pipeline.sensors import horizon_run_failure_sensor, notify_logical_failure
+from pipeline.sensors import horizon_run_failure_sensor, horizon_logical_failure_sensor, notify_logical_failure
 
 
 AS_OF = datetime(2026, 11, 14, tzinfo=timezone.utc)
@@ -40,34 +42,57 @@ def test_failure_sensor_formats_run_and_redacts_identity_and_credentials():
         job="blame_ownership",
         step="gitea_repository",
         error="token=secret Bearer abc foo@example.test https://user:pass@host/path\nmore",
-        run_url="http://localhost:3000/runs/run-1",
+        run_url="http://localhost:3000/runs/550e8400-e29b-41d4-a716-446655440000",
         repository="org/repo",
     )
     assert "Job: blame_ownership" in message
     assert "Failed step: gitea_repository" in message
     assert "Repository: org/repo" in message
-    assert "Error: token: details redacted" in message
+    assert "Error: PipelineError: details redacted" in message
     assert "foo@example.test" not in message
     assert "secret" not in message and "user:pass" not in message
-    assert message.endswith("Run: http://localhost:3000/runs/run-1")
+    assert message.endswith("Run: http://localhost:3000/runs/550e8400-e29b-41d4-a716-446655440000")
+    adversarial = format_failure_message(
+        job="foo@example.test", step="https://private.example/member/Yash",
+        error="Yash Ponnaganti user lookup failed", run_url="https://host/runs/abc?token=secret",
+        repository="token:superprivate",
+    )
+    assert "Yash" not in adversarial and "foo@example.test" not in adversarial
+    assert "superprivate" not in adversarial and "token:" not in adversarial
+    assert "member/Yash" not in adversarial and "?token" not in adversarial
+    assert "PipelineError: details redacted" in adversarial
+    prefixed_asset = format_failure_message(
+        job="weekly_sources", step="horizon_gt_features__gitea_pull_requests",
+        error="ValueError: private detail", run_url="http://localhost:3000/runs/550e8400-e29b-41d4-a716-446655440000",
+    )
+    assert "Failed step: horizon_gt_features__gitea_pull_requests" in prefixed_asset
+    rejected_prefix = format_failure_message(
+        job="weekly_sources", step="arbitrary__gitea_pull_requests",
+        error="ValueError: private detail", run_url="http://localhost:3000/runs/member-name",
+    )
+    assert "Failed step: [redacted]" in rejected_prefix
+    assert "Run: [run URL unavailable]" in rejected_prefix
+    known = format_failure_message(job="source_job", step="project_source", error="ValueError: private member detail", run_url="http://localhost:3000/runs/id")
+    assert "ValueError: invalid source data" in known
+    assert "private member detail" not in known
 
 
 def test_logical_failed_publication_also_formats_an_alert():
     message = format_logical_failure(
-        kind="project", name="proj-a", reason="survey source missing, stale, or future-dated",
-        run_url="http://localhost:3000/runs/run-2", repository="org/repo",
+        kind="project", name="550e8400-e29b-41d4-a716-446655440000", reason="survey source missing, stale, or future-dated",
+        run_url="http://localhost:3000/runs/550e8400-e29b-41d4-a716-446655440001", repository="org/repo",
     )
-    assert "Job: project_failed_proj-a" in message
+    assert "Job: project_failed_550e8400-e29b-41d4-a716-446655440000" in message
     assert "Failed step: publication_gate" in message
     assert "survey source missing, stale, or future-dated" in message
 
 
-@op
+@op(name="gitea_repository")
 def _failed_fixture_step():
     raise RuntimeError("safe category first line\nprivate second line")
 
 
-@job
+@job(name="blame_ownership")
 def _failed_fixture_job():
     _failed_fixture_step()
 
@@ -108,9 +133,9 @@ def test_real_failed_run_sensor_uses_step_event_and_stub_webhook(monkeypatch):
     assert outcome is None
     assert len(seen) == 1
     alert = seen[0][1]["text"]
-    assert "Job: _failed_fixture_job" in alert
-    assert "Failed step: _failed_fixture_step" in alert
-    assert "Error: RuntimeError: details redacted" in alert
+    assert "Job: blame_ownership" in alert
+    assert "Failed step: gitea_repository" in alert
+    assert "Error: RuntimeError: pipeline step failed" in alert
     assert "private second line" not in alert
     assert alert.endswith(f"Run: http://dagster.test/runs/{result.run_id}")
 
@@ -130,11 +155,11 @@ def test_logical_failure_uses_stub_webhook(monkeypatch):
 
     monkeypatch.setattr(sensors.httpx, "post", fake_post)
     assert notify_logical_failure(
-        kind="ranking", name="weekly_ranking", reason="project run failed",
+        kind="ranking", name="550e8400-e29b-41d4-a716-446655440000", reason="project run failed",
         run_url="http://local/runs/3", webhook_url="https://stub.invalid/webhook",
     )
     assert len(seen) == 1
-    assert "Job: ranking_failed_weekly_ranking" in seen[0][1]["text"]
+    assert "Job: ranking_failed_550e8400-e29b-41d4-a716-446655440000" in seen[0][1]["text"]
     assert "project run failed" in seen[0][1]["text"]
 
 
@@ -150,6 +175,9 @@ def test_project_run_gate_uses_exact_window_and_fails_closed_contract_fixtures()
         repositories={("org", "repo")},
         completed_pipeline_runs={("org", "repo"): AS_OF},
         as_of=AS_OF,
+        project_count=1,
+        project_manifest_complete=True,
+        pull_request_manifest_repositories={("org", "repo")},
     )
     # Exact local T3.4/T5.3/T4.1 contracts are opt-in; absent publishers never
     # silently produce a successful production run.
@@ -188,6 +216,12 @@ def test_project_run_gate_uses_exact_window_and_fails_closed_contract_fixtures()
         **{**common, "completed_pipeline_runs": {("org", "repo"): AS_OF + timedelta(seconds=1)}},
         survey_contract_available=True, sow_contract_available=True,
     ).reason == "complete pipeline run stale or future-dated for org/repo"
+    assert project_run_gate(**{**common, "project_count": 0}).reason == "project source manifest is empty"
+    assert project_run_gate(**{**common, "project_manifest_complete": False}).reason == "project source manifest incomplete"
+    assert project_run_gate(**{**common, "pull_request_manifest_repositories": set()}, survey_contract_available=True,
+                            sow_contract_available=True).reason == "pull request repository manifest incomplete"
+    assert pr_manifest_is_complete({("org", "repo")}, {"org/repo": (0, 0)})
+    assert not pr_manifest_is_complete({("org", "repo")}, {})
 
 
 def test_failed_project_gate_updates_only_contract_adapter_and_alerts(monkeypatch):
@@ -197,6 +231,8 @@ def test_failed_project_gate_updates_only_contract_adapter_and_alerts(monkeypatc
         project_source_at=None, pull_requests_source_at=AS_OF,
         survey_source_at=AS_OF, sow_source_at=AS_OF,
         repositories={("org", "repo")}, completed_pipeline_runs={}, as_of=AS_OF,
+        project_count=1, project_manifest_complete=True,
+        pull_request_manifest_repositories={("org", "repo")},
     )
     writes = []
     alerts = []
@@ -235,11 +271,32 @@ def test_exact_t34_t53_and_t2_contract_fixtures_filter_season_project_and_status
         {"response_id": "r2", "round_id": "spring-1", "retrieved_at": AS_OF},
     ]
     assert survey_source_timestamp(
-        rounds, answers, season_type="FALL", season_year=2026,
-    ) == AS_OF
+        rounds, answers, season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) == AS_OF - timedelta(days=1)
     assert survey_source_timestamp(
-        [], [], season_type="FALL", season_year=2026,
+        [rounds[0]], [], season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) == AS_OF - timedelta(days=1)
+    assert survey_source_timestamp(
+        [], [], season_type="FALL", season_year=2026, as_of=AS_OF,
     ) is None
+    assert survey_source_timestamp(
+        [*rounds, {"round_id": "fall-stale", "season_type": "FALL", "season_year": 2026,
+                   "retrieved_at": AS_OF - timedelta(days=9)}],
+        [*answers, {"round_id": "fall-stale", "retrieved_at": AS_OF}],
+        season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) == AS_OF - timedelta(days=9)
+    assert survey_source_timestamp(
+        [*rounds, {"round_id": "fall-null", "season_type": "FALL", "season_year": 2026,
+                   "retrieved_at": None}],
+        [*answers, {"round_id": "fall-null", "retrieved_at": AS_OF}],
+        season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) is None
+    assert survey_source_timestamp(
+        [*rounds, {"round_id": "fall-future", "season_type": "FALL", "season_year": 2026,
+                   "retrieved_at": AS_OF + timedelta(seconds=1)}],
+        [*answers, {"round_id": "fall-future", "retrieved_at": AS_OF}],
+        season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) == AS_OF + timedelta(seconds=1)
 
     sow_docs = [
         {"sow_id": "s1", "project_pk": "project-a", "season_type": "FALL",
@@ -248,10 +305,21 @@ def test_exact_t34_t53_and_t2_contract_fixtures_filter_season_project_and_status
          "season_year": 2026, "retrieved_at": AS_OF},
     ]
     assert sow_source_timestamp(
-        sow_docs, project_pk="project-a", season_type="FALL", season_year=2026,
+        sow_docs, project_pk="project-a", season_type="FALL", season_year=2026, as_of=AS_OF,
     ) == AS_OF - timedelta(days=1)
     assert sow_source_timestamp(
-        sow_docs, project_pk="missing", season_type="FALL", season_year=2026,
+        sow_docs, project_pk="missing", season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) is None
+    assert sow_source_timestamp(
+        sow_docs, season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) == AS_OF - timedelta(days=1)
+    assert sow_source_timestamp(
+        [], season_type="FALL", season_year=2026, as_of=AS_OF,
+    ) is None  # empty season export has no fetch-manifest contract
+    assert sow_source_timestamp(
+        [{"project_pk": "project-a", "season_type": "FALL", "season_year": 2026,
+          "retrieved_at": None}], project_pk="project-a", season_type="FALL",
+        season_year=2026, as_of=AS_OF,
     ) is None
 
     repos = {("org", "repo")}
@@ -264,8 +332,20 @@ def test_exact_t34_t53_and_t2_contract_fixtures_filter_season_project_and_status
          "completed_at": AS_OF - timedelta(days=1)},
     ]
     assert complete_pipeline_run_manifest(repos, runs, AS_OF) == {
-        ("org", "repo"): AS_OF - timedelta(days=1)
+        ("org", "repo"): AS_OF + timedelta(seconds=1)
     }
+    assert complete_pipeline_run_manifest(
+        repos, [{"organization": "org", "repository": "repo", "status": "complete",
+                "completed_at": AS_OF.replace(tzinfo=None)}], AS_OF,
+    ) == {}
+
+
+def test_as_of_tag_rejects_naive_or_malformed_instants():
+    from types import SimpleNamespace
+
+    assert _check_as_of(SimpleNamespace(run=SimpleNamespace(tags={"horizon/as_of": "2026-11-14T12:00:00Z"}))) == datetime(2026, 11, 14, 12, tzinfo=timezone.utc)
+    assert _check_as_of(SimpleNamespace(run=SimpleNamespace(tags={"horizon/as_of": "2026-11-14T12:00:00"}))) is None
+    assert _check_as_of(SimpleNamespace(run=SimpleNamespace(tags={"horizon/as_of": "bad-date"}))) is None
 
 
 def test_sensor_is_registered_without_activating_a_webhook():
@@ -275,3 +355,9 @@ def test_sensor_is_registered_without_activating_a_webhook():
     checks = defs.get_repository_def().asset_checks_defs_by_key
     assert any(key.name == "project_source_freshness" for key in checks)
     assert any(key.name == "pull_request_source_freshness" for key in checks)
+    for name in (
+        "expected_repository_pipeline_freshness", "survey_source_contract_freshness",
+        "sow_source_contract_freshness",
+    ):
+        assert any(key.name == name for key in checks)
+    assert horizon_logical_failure_sensor in repo.sensor_defs

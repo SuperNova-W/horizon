@@ -53,10 +53,13 @@ from .checks import (
     summary_matches_blame,
     project_source_freshness,
     pull_request_source_freshness,
+    expected_repository_pipeline_freshness,
+    survey_source_contract_freshness,
+    sow_source_contract_freshness,
 )
 from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
-from .sensors import horizon_run_failure_sensor
+from .sensors import horizon_run_failure_sensor, horizon_logical_failure_sensor
 
 PROJECT_SOURCE_ASSETS = [
     peopleportal_projects,
@@ -134,7 +137,10 @@ defs = Definitions(
         summary_matches_blame,
         project_source_freshness,
         pull_request_source_freshness,
+        expected_repository_pipeline_freshness,
+        survey_source_contract_freshness,
+        sow_source_contract_freshness,
     ],
     resources=build_resources(),
-    sensors=[horizon_run_failure_sensor],
+    sensors=[horizon_run_failure_sensor, horizon_logical_failure_sensor],
 )

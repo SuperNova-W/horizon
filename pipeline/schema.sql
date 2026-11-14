@@ -484,14 +484,16 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.gitea_pr_review_requests (
     retrieved_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (organization, repository, pr_number, event_id)
 );
 
--- T7.2: anonymous access is limited to the published API read models.  This
--- block intentionally skips schemas/tables/roles that have not landed yet.
+-- T7.2: prepare only an empty namespace; feature publishers own read-model tables.
+CREATE SCHEMA IF NOT EXISTS horizon_api;
+
+-- Anonymous access is limited to the known published API read models. This
+-- block skips missing tables and the anon role rather than fabricating either.
 DO $t72_public_reads$
 DECLARE
     read_table TEXT;
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
-       AND EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'horizon_api') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
         GRANT USAGE ON SCHEMA horizon_api TO anon;
         FOREACH read_table IN ARRAY ARRAY[
             'publications', 'ranking_leaderboard', 'ranking_member_detail',
@@ -502,6 +504,10 @@ BEGIN
                 WHERE n.nspname = 'horizon_api' AND c.relname = read_table
                   AND c.relkind IN ('r', 'p', 'v', 'm')
             ) THEN
+                EXECUTE format(
+                    'REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE horizon_api.%I FROM anon',
+                    read_table
+                );
                 EXECUTE format('GRANT SELECT ON TABLE horizon_api.%I TO anon', read_table);
                 IF EXISTS (
                     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
