@@ -1,23 +1,22 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
 import { UsersRound } from 'lucide-react'
-import { useHorizonReadClient } from '../../api/context'
-import { horizonQueryKeys } from '../../api/use-horizon-query'
 import {
-  rankingsOperation,
-  runsOperation,
-  semestersOperation,
-  type RankingRow,
-} from '../../api/contracts/t64'
+  usePublishedProjectChoices,
+  usePublishedRankingRuns,
+  usePublishedRankings,
+  usePublishedSemesters,
+} from '../../api/contracts/provisional/hooks'
+import type { DraftT62Semester, RankingRow } from '../../api/contracts/provisional/t62'
 import { Card } from '../../components/ui/Card'
 import { EmptyState, ErrorState, LoadingState, StaleState } from '../../components/ui/States'
 import { Pagination } from '../../components/ui/Pagination'
+import { DataTable, type TableColumn } from '../../components/ui/DataTable'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { RUBRIC_V1 } from './rubric'
 
 const PAGE_SIZE = 50
-const NO_SEASONS: never[] = []
+const NO_SEASONS: DraftT62Semester[] = []
 const statusCopy: Record<RankingRow['status'], string> = {
   ranked: 'Ranked',
   insufficient_data: 'Not ranked: there is not enough evidence to calculate a score.',
@@ -44,7 +43,6 @@ const dateLabel = (date: string) => {
 }
 
 export function RankingsPage() {
-  const client = useHorizonReadClient()
   const [search, setSearch] = useSearchParams()
   const season = search.get('season') ?? ''
   const role = search.get('role') === 'tech_lead' ? 'tech_lead' : 'engineer'
@@ -64,130 +62,33 @@ export function RankingsPage() {
     [search, setSearch],
   )
 
-  const semesters = useQuery({
-    queryKey: horizonQueryKeys.read(client.scope, 't64-semesters', {}),
-    queryFn: ({ signal }) => client.get(semestersOperation(), signal),
-    enabled: client.isAvailable(),
-  })
+  const semesters = usePublishedSemesters()
   const availableSeasons = semesters.data ?? NO_SEASONS
   const effectiveSeason = availableSeasons.some((item) => item.season === season)
     ? season
     : (availableSeasons[0]?.season ?? '')
-  const runs = useQuery({
-    queryKey: horizonQueryKeys.read(client.scope, 't64-runs', { season: effectiveSeason }),
-    queryFn: ({ signal }) => client.get(runsOperation(effectiveSeason), signal),
-    enabled: client.isAvailable() && availableSeasons.length > 0,
-  })
-  const rankingFilters = {
+  const runs = usePublishedRankingRuns(effectiveSeason)
+  const runOptions = runs.data ?? []
+  const selectedRun =
+    run === 'final'
+      ? runOptions.find((item) => item.isFinal)
+      : run === 'current'
+        ? runOptions.find((item) => item.isCurrent)
+        : runOptions.find((item) => item.runId === run)
+  const resolvedRunId = selectedRun?.runId ?? ''
+  const rankings = usePublishedRankings({
     season: effectiveSeason,
+    runId: resolvedRunId,
     role,
     projectPk: role === 'engineer' ? projectPk : '',
     limit: PAGE_SIZE,
     offset,
-  }
-  const selectedRun =
-    run === 'final'
-      ? runs.data?.find((item) => item.isFinal)
-      : run === 'current'
-        ? runs.data?.find((item) => item.isCurrent)
-        : runs.data?.find((item) => item.runId === run)
-  const resolvedRunId = selectedRun?.runId ?? ''
-  const rankings = useQuery({
-    queryKey: horizonQueryKeys.read(client.scope, 't64-rankings', {
-      season: effectiveSeason,
-      runId: resolvedRunId,
-      role,
-      projectPk: role === 'engineer' ? projectPk : '',
-      limit: String(PAGE_SIZE),
-      offset: String(offset),
-    }),
-    staleTime: 0,
-    queryFn: ({ signal }) =>
-      client.get(rankingsOperation({ ...rankingFilters, run: resolvedRunId }), signal),
-    enabled: client.isAvailable() && Boolean(resolvedRunId),
   })
-  const projectChoices = useQuery({
-    queryKey: horizonQueryKeys.read(client.scope, 't64-project-choices', {
-      season: effectiveSeason,
-      runId: resolvedRunId,
-    }),
-    enabled: client.isAvailable() && role === 'engineer' && Boolean(resolvedRunId),
-    staleTime: 0,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const first = await client.get(
-        rankingsOperation({
-          season: effectiveSeason,
-          run: resolvedRunId,
-          role: 'engineer',
-          projectPk: '',
-          limit: 200,
-          offset: 0,
-        }),
-        signal,
-      )
-      const rows = [...first.data]
-      for (
-        let pageOffset = first.page.limit;
-        pageOffset < first.page.total;
-        pageOffset += first.page.limit
-      ) {
-        const page = await client.get(
-          rankingsOperation({
-            season: effectiveSeason,
-            run: first.meta.runId,
-            role: 'engineer',
-            projectPk: '',
-            limit: first.page.limit,
-            offset: pageOffset,
-          }),
-          signal,
-        )
-        if (page.meta.runId !== first.meta.runId)
-          throw new Error('The published run changed while loading project choices. Please retry.')
-        rows.push(...page.data)
-      }
-      const byProject = new Map<
-        string,
-        { projectPk: string; projectName: string; contexts: Set<string> }
-      >()
-      for (const row of rows) {
-        const project = byProject.get(row.projectPk) ?? {
-          projectPk: row.projectPk,
-          projectName: row.projectName,
-          contexts: new Set<string>(),
-        }
-        if (row.comparisonGroupLabel) project.contexts.add(row.comparisonGroupLabel)
-        byProject.set(row.projectPk, project)
-      }
-      const projects = [...byProject.values()]
-      const nameCounts = new Map<string, number>()
-      for (const project of projects)
-        nameCounts.set(project.projectName, (nameCounts.get(project.projectName) ?? 0) + 1)
-      const contextCounts = new Map<string, number>()
-      for (const project of projects) {
-        const context = [...project.contexts].sort().join(', ')
-        const key = JSON.stringify([project.projectName, context])
-        contextCounts.set(key, (contextCounts.get(key) ?? 0) + 1)
-      }
-      return projects
-        .map((project) => ({
-          ...project,
-          optionLabel: (() => {
-            if (nameCounts.get(project.projectName) === 1) return project.projectName
-            const context = [...project.contexts].sort().join(', ')
-            const contextKey = JSON.stringify([project.projectName, context])
-            const disambiguator =
-              context && contextCounts.get(contextKey) === 1 ? context : project.projectPk
-            return `${project.projectName} · ${disambiguator}`
-          })(),
-        }))
-        .sort(
-          (a, b) =>
-            a.projectName.localeCompare(b.projectName) || a.projectPk.localeCompare(b.projectPk),
-        )
-    },
-  })
+  const projectChoices = usePublishedProjectChoices(
+    effectiveSeason,
+    resolvedRunId,
+    role === 'engineer',
+  )
   const groups = useMemo(() => {
     const map = new Map<string, { label: string; rows: RankingRow[] }>()
     for (const row of rankings.data?.data ?? []) {
@@ -240,7 +141,6 @@ export function RankingsPage() {
       update({ projectPk: null })
     }
   }, [projectChoices.data, projectChoices.isSuccess, projectPk, role, update])
-  const runOptions = runs.data ?? []
   const hasFinal = runOptions.some((option) => option.isFinal)
   const errorMessage = (error: unknown) =>
     error instanceof Error ? error.message : 'Horizon could not load rankings. Please try again.'
@@ -390,88 +290,86 @@ export function RankingsPage() {
               groups.map((group) => (
                 <section className="ranking-group" key={group.key} aria-label={group.label}>
                   <h3>{group.label}</h3>
-                  <div
-                    className="table-region"
-                    role="region"
-                    aria-label={`${group.label} rankings`}
-                    tabIndex={0}
-                  >
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Rank</th>
-                          <th>Name</th>
-                          <th>Project</th>
-                          <th>Role</th>
-                          <th>Overall score</th>
-                          <th>Coverage</th>
-                          <th>Status</th>
-                          {orderedBucketKeys(group.rows).map((key) => (
-                            <th key={key}>{bucketLabels[key] ?? key}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {group.rows.map((row) => (
-                          <tr
-                            key={JSON.stringify([row.userPk, row.projectPk])}
-                            className={row.status === 'ranked' ? '' : 'ranking-unranked'}
+                  <DataTable<RankingRow>
+                    caption={`${group.label} rankings`}
+                    rows={group.rows}
+                    rowKey={(row) => JSON.stringify([row.userPk, row.projectPk])}
+                    rowClassName={(row) => (row.status === 'ranked' ? '' : 'ranking-unranked')}
+                    columns={[
+                      { id: 'rank', heading: 'Rank', render: (row) => row.rankInGroup ?? '—' },
+                      {
+                        id: 'name',
+                        heading: 'Name',
+                        render: (row) => (
+                          <Link
+                            className="read-link"
+                            to={`/rankings/members/${encodeURIComponent(row.userPk)}?${new URLSearchParams({ season: effectiveSeason, run: rankings.data!.meta.runId })}`}
                           >
-                            <td>{row.rankInGroup ?? '—'}</td>
-                            <td>
-                              <Link
-                                className="read-link"
-                                to={`/rankings/members/${encodeURIComponent(row.userPk)}?${new URLSearchParams({ season: effectiveSeason, run: rankings.data!.meta.runId })}`}
-                              >
-                                {row.name}
-                              </Link>
-                            </td>
-                            <td>{row.projectName}</td>
-                            <td>{row.role === 'tech_lead' ? 'Tech lead' : 'Engineer'}</td>
-                            <td>
-                              {row.status === 'ranked' ? (
-                                <ScoreBar
-                                  value={row.overallScore}
-                                  maximum={100}
-                                  label="Overall score"
-                                />
-                              ) : (
-                                <span title={statusCopy[row.status]}>Not ranked</span>
-                              )}
-                            </td>
-                            <td>{(row.coverage * 100).toFixed(0)}%</td>
-                            <td>
-                              <span
-                                className="pill pill-neutral"
-                                title={row.status === 'ranked' ? undefined : statusCopy[row.status]}
-                              >
-                                {row.status === 'ranked'
-                                  ? 'Ranked'
-                                  : row.status === 'insufficient_data'
-                                    ? 'Insufficient data'
-                                    : 'Group too small'}
-                              </span>
-                            </td>
-                            {orderedBucketKeys(group.rows).map((key) => {
-                              const score = row.bucketScores[key] ?? null
-                              return (
-                                <td
-                                  key={key}
-                                  title={`${bucketLabels[key] ?? key}: ${score === null ? 'not available' : `${score} / 100`}`}
-                                >
-                                  <ScoreBar
-                                    value={score}
-                                    maximum={100}
-                                    label={bucketLabels[key] ?? key}
-                                  />
-                                </td>
-                              )
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                            {row.name}
+                          </Link>
+                        ),
+                      },
+                      { id: 'project', heading: 'Project', render: (row) => row.projectName },
+                      {
+                        id: 'role',
+                        heading: 'Role',
+                        render: (row) => (row.role === 'tech_lead' ? 'Tech lead' : 'Engineer'),
+                      },
+                      {
+                        id: 'overall',
+                        heading: 'Overall score',
+                        render: (row) =>
+                          row.status === 'ranked' ? (
+                            <ScoreBar
+                              value={row.overallScore}
+                              maximum={100}
+                              label="Overall score"
+                            />
+                          ) : (
+                            <span title={statusCopy[row.status]}>Not ranked</span>
+                          ),
+                      },
+                      {
+                        id: 'coverage',
+                        heading: 'Coverage',
+                        render: (row) => `${(row.coverage * 100).toFixed(0)}%`,
+                      },
+                      {
+                        id: 'status',
+                        heading: 'Status',
+                        render: (row) => (
+                          <span
+                            className="pill pill-neutral"
+                            title={row.status === 'ranked' ? undefined : statusCopy[row.status]}
+                          >
+                            {row.status === 'ranked'
+                              ? 'Ranked'
+                              : row.status === 'insufficient_data'
+                                ? 'Insufficient data'
+                                : 'Group too small'}
+                          </span>
+                        ),
+                      },
+                      ...orderedBucketKeys(group.rows).map((key): TableColumn<RankingRow> => ({
+                        id: `bucket-${key}`,
+                        heading: bucketLabels[key] ?? key,
+                        render: (row) => {
+                          const score = row.bucketScores[key] ?? null
+                          return (
+                            <span
+                              title={`${bucketLabels[key] ?? key}: ${score === null ? 'not available' : `${score} / 100`}`}
+                            >
+                              <ScoreBar
+                                value={score}
+                                maximum={100}
+                                label={bucketLabels[key] ?? key}
+                              />
+                            </span>
+                          )
+                        },
+                      })),
+                    ]}
+                  />
                 </section>
               ))
             )}

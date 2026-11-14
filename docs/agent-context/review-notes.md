@@ -232,6 +232,21 @@ stabilized tree: `./nx run horizonui:lint --output-style=static` PASS;
 `./nx run horizonui:test --output-style=static` 114 passed, 15 files, 0 skipped;
 `./nx run horizonui:build --output-style=static` PASS. Awaiting Root and Boss independent reruns.
 
+Reuse cleanup (2026-11-14), requested after the T6 integration audit: `provisional/t62.ts` is now
+one source for the published T6.2 DTOs, runtime parsers and operation builders; original
+`DraftT62*` types and `rankingPublication` remain. The separate `contracts/t64.ts` and test file
+were removed after their logic/tests moved into T6.2. `registry.ts` now exposes only the approved
+`publishedRankings` capability while old cursor-based registry fields remain unset; the isolated
+fictional demo registry/client is untouched. `provisional/hooks.ts` adds the semester/run/offset
+hooks and complete project-choice discovery using the existing shared hook and query client. The
+page no longer owns raw query/operation wiring and reuses `DataTable`; its optional `rowClassName`
+keeps unranked styling. `useHorizonReadQuery` only gained optional `staleTime`/`retry` forwarding.
+Focused registry/offset contract tests were added. Serial final gates: lint PASS; tests 116 passed,
+14 files, 0 skipped; build PASS; `verify-production` PASS (no demo runtime, fixture, reserved API
+path or MSW worker in production). Rendering, routes and URL semantics were preserved, so no CUA
+rerun was needed for this source-only refactor. Synthetic API fixture remains the only end-to-end
+backend evidence; real publisher output remains unverified.
+
 ## T6.2, published ranking API (2026-11-14)
 
 - Replaced the unavailable store with async parameterized SQL over `horizon_api` only. The

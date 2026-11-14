@@ -1,7 +1,14 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
-import { rankingPublication } from './t62'
+import {
+  parseRankings,
+  parseRuns,
+  parseSemesters,
+  rankingPublication,
+  rankingsOperation,
+} from './t62'
+import { canUseReadContracts, horizonReadContracts } from '../registry'
 
 describe('T6.2 HTTP alignment without enabling live reads', () => {
   it('keeps the public client contract aligned with generated backend OpenAPI', () => {
@@ -13,16 +20,14 @@ describe('T6.2 HTTP alignment without enabling live reads', () => {
     expect(schema.paths['/api/v1/rankings/runs']).toBeDefined()
     expect(schema.paths['/api/v1/rankings/members/{userPk}']).toBeDefined()
     expect(Object.keys(schema.components.schemas.RankingResponse.properties)).toEqual(
-      expect.arrayContaining([
-        'data',
-        'meta',
-        'page',
-      ]),
+      expect.arrayContaining(['data', 'meta', 'page']),
     )
     expect(Object.keys(schema.components.schemas.Metadata.properties)).toEqual(
       expect.arrayContaining(['runId', 'asOf', 'publishedAt', 'isFinal', 'stale']),
     )
-    expect(schema.paths['/api/v1/rankings'].get.parameters.map((item: { name: string }) => item.name)).toEqual(
+    expect(
+      schema.paths['/api/v1/rankings'].get.parameters.map((item: { name: string }) => item.name),
+    ).toEqual(
       expect.arrayContaining(['season', 'run', 'role', 'projectPk', 'status', 'limit', 'offset']),
     )
   })
@@ -36,6 +41,150 @@ describe('T6.2 HTTP alignment without enabling live reads', () => {
     }
     expect(rankingPublication(run, Date.parse('2026-11-08T12:00:00Z')).state).toBe('current')
     expect(rankingPublication(run, Date.parse('2026-11-08T12:00:01Z')).state).toBe('stale')
-    expect(rankingPublication({ ...run, stale: true }, Date.parse(run.publishedAt)).state).toBe('stale')
+    expect(rankingPublication({ ...run, stale: true }, Date.parse(run.publishedAt)).state).toBe(
+      'stale',
+    )
+  })
+})
+
+const response = {
+  data: [
+    {
+      userPk: 'person-1',
+      name: 'Example',
+      projectPk: 'project-a',
+      projectName: 'Alpha',
+      role: 'engineer',
+      comparisonGroup: 'project:project-a:engineer',
+      comparisonGroupLabel: 'Alpha engineers',
+      status: 'ranked',
+      overallScore: null,
+      coverage: 0.5,
+      rankInGroup: null,
+      rankedInGroup: 0,
+      tenureSemesters: 1,
+      bucketScores: { delivery: null },
+    },
+  ],
+  meta: {
+    runId: 'run-1',
+    asOf: '2026-11-06T00:00:00Z',
+    publishedAt: '2026-11-07T00:00:00Z',
+    isFinal: false,
+    stale: false,
+  },
+  page: { limit: 50, offset: 0, total: 1 },
+}
+
+describe('T6.4 published contract adapter', () => {
+  it('parses the T6.2 envelope and preserves null overall and bucket scores', () => {
+    expect(parseRankings(response).data[0]).toMatchObject({
+      overallScore: null,
+      bucketScores: { delivery: null },
+      rankInGroup: null,
+    })
+  })
+  it('rejects invalid coverage, scores, pagination and season envelopes', () => {
+    expect(() =>
+      parseRankings({ ...response, data: [{ ...response.data[0], coverage: 1.1 }] }),
+    ).toThrow()
+    expect(() =>
+      parseRankings({
+        ...response,
+        data: [{ ...response.data[0], bucketScores: { delivery: -1 } }],
+      }),
+    ).toThrow()
+    expect(() =>
+      parseRankings({ ...response, page: { limit: 500, offset: 0, total: 1 } }),
+    ).toThrow()
+    expect(() =>
+      parseSemesters({
+        data: [{ season: 'FALL-2025', seasonType: 'FALL', seasonYear: 2026, domains: [] }],
+      }),
+    ).toThrow()
+  })
+  it('accepts published run options and omits non-engineer project filters', () => {
+    expect(
+      parseRuns({
+        data: [{ runId: 'run-1', asOf: '2026-11-06T00:00:00Z', isFinal: false, isCurrent: true }],
+      }),
+    ).toHaveLength(1)
+    expect(
+      rankingsOperation({
+        season: 'FALL-2026',
+        run: 'current',
+        role: 'tech_lead',
+        projectPk: 'ignored',
+        limit: 50,
+        offset: 0,
+      }).path,
+    ).not.toContain('projectPk')
+  })
+})
+
+describe('approved published rankings capability', () => {
+  it('enables only the published offset builders while leaving cursor contracts absent', () => {
+    expect(canUseReadContracts(horizonReadContracts)).toBe(true)
+    expect(horizonReadContracts.publishedRankings).toBeDefined()
+    expect(horizonReadContracts.rankings).toBeUndefined()
+    const operation = horizonReadContracts.publishedRankings!.rankings({
+      season: 'FALL-2026',
+      run: 'run-1',
+      role: 'engineer',
+      projectPk: '',
+      limit: 50,
+      offset: 0,
+    })
+    expect(operation.path).toContain('/api/v1/rankings?')
+    expect(operation.path).toContain('offset=0')
+    expect(operation.path).not.toContain('cursor=')
+  })
+
+  it('parses run selectors separately from published metadata and preserves null metrics', () => {
+    expect(
+      parseRuns({
+        data: [{ runId: 'run-1', asOf: '2026-11-06T00:00:00Z', isFinal: false, isCurrent: true }],
+      }),
+    ).toEqual([{ runId: 'run-1', asOf: '2026-11-06T00:00:00Z', isFinal: false, isCurrent: true }])
+    expect(
+      parseRankings({
+        data: [
+          {
+            userPk: 'person',
+            name: 'Person',
+            projectPk: 'project',
+            projectName: 'Project',
+            role: 'engineer',
+            comparisonGroup: 'group',
+            comparisonGroupLabel: 'Group',
+            status: 'insufficient_data',
+            overallScore: null,
+            coverage: 0,
+            rankInGroup: null,
+            rankedInGroup: 0,
+            tenureSemesters: 0,
+            bucketScores: { delivery: null },
+          },
+        ],
+        meta: {
+          runId: 'run-1',
+          asOf: '2026-11-06T00:00:00Z',
+          publishedAt: '2026-11-06T00:00:00Z',
+          isFinal: false,
+          stale: false,
+        },
+        page: { limit: 50, offset: 0, total: 1 },
+      }).data[0]?.bucketScores,
+    ).toEqual({ delivery: null })
+    expect(
+      rankingsOperation({
+        season: 'FALL-2026',
+        run: 'run-1',
+        role: 'engineer',
+        projectPk: 'project',
+        limit: 50,
+        offset: 0,
+      }).path,
+    ).toContain('projectPk=project')
   })
 })

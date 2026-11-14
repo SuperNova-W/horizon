@@ -14,12 +14,14 @@ export function DataTable<T>({
   rows,
   rowKey,
   emptyState,
+  rowClassName,
 }: {
   caption: string
   columns: readonly TableColumn<T>[]
   rows: readonly T[]
   rowKey: (row: T) => Key
   emptyState?: ReactNode
+  rowClassName?: (row: T) => string | undefined
 }) {
   return (
     <div className="table-region" role="region" aria-label={caption} tabIndex={0}>
@@ -41,7 +43,7 @@ export function DataTable<T>({
         <tbody>
           {rows.length ? (
             rows.map((row) => (
-              <tr key={rowKey(row)}>
+              <tr key={rowKey(row)} className={rowClassName?.(row)}>
                 {columns.map((column) => (
                   <td key={column.id} className={column.align === 'right' ? 'text-right' : ''}>
                     {column.render(row)}

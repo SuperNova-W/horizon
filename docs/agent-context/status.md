@@ -142,11 +142,14 @@ moving alias and history restoration, final freshness, default latest semester a
 project choices. Evidence remains synthetic; no actual Track 4 publisher output is available yet.
 Round-three test stabilization (2026-11-14) resolves the URL-effect assertion race and models 450
 ranking members across three named projects, with Gamma first appearing on page three. Vitest workers
-are capped at four to avoid concurrent jsdom worker contention. Serial static Nx gates pass:
-`horizonui:lint`, `horizonui:test` (114 passed, 15 files, 0 skipped), and `horizonui:build`.
-Earlier independent stabilization runs recorded 112/114, then 114/114; those failures and the repeat
-are retained in review notes. Awaiting clean independent re-verification; no actual Track 4 publisher
-output is available yet.
+are capped at four to avoid concurrent jsdom worker contention. Reuse cleanup on top of `9ecfb18`
+consolidates the T6.4 adapters into the existing T6.2 contract module, extends the existing registry
+and hooks, and renders through Taran's `DataTable` with its optional unranked row class. Serial static
+Nx gates pass: `horizonui:lint`, `horizonui:test` (116 passed, 14 files, 0 skipped),
+`horizonui:build`, and `horizonui:verify-production`. Earlier independent stabilization runs recorded
+112/114, then 114/114; those failures and the repeat are retained in review notes. This was a source-only
+reuse refactor with behavior covered by the existing RankingsPage suite; no CUA rerun was needed. No
+actual Track 4 publisher output is available yet.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
 

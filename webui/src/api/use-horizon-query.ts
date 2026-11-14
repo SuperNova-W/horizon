@@ -14,11 +14,15 @@ export function useHorizonReadQuery<T>({
   parameters = {},
   operation,
   available = true,
+  staleTime,
+  retry,
 }: {
   feature: string
   parameters?: Readonly<Record<string, string>>
   operation?: ReadOperation<T>
   available?: boolean
+  staleTime?: number
+  retry?: boolean | number
 }) {
   const client = useHorizonReadClient()
   const permitted =
@@ -35,6 +39,8 @@ export function useHorizonReadQuery<T>({
       return client.get(operation, signal)
     },
     enabled: permitted,
+    ...(staleTime === undefined ? {} : { staleTime }),
+    ...(retry === undefined ? {} : { retry }),
   })
   // A disabled query can still have cached results; never show them.
   return {
