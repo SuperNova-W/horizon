@@ -1,5 +1,10 @@
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
+Later autonomous-delivery scope and policy changes are recorded in
+[`autonomous-delivery.md`](autonomous-delivery.md). In particular T7.1 is cancelled, aliases are
+deferred, T7.D/hosting are skipped, and the real complete-pipeline gate stays open. Feature-specific
+verification below is updated on each feature branch; older next-action lists are historical.
+
 Update this file whenever something below changes. Dates are absolute.
 
 ## On `master`

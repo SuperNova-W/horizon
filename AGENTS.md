@@ -8,6 +8,11 @@ merges PRs.
 Everything a new agent needs is written down in this repo. Nothing important lives only in a chat
 history or a private tool. Read in this order:
 
+Start with [`docs/agent-context/autonomous-delivery.md`](docs/agent-context/autonomous-delivery.md)
+for Yash's latest 2026-11-14 overrides: public reads, live spreadsheet authority, deferred aliases,
+skipped T7.D/hosting and the explicitly open complete-pipeline gate. These supersede conflicting
+older statements below and in the existing context/spec mirror.
+
 1. [`docs/agent-context/status.md`](docs/agent-context/status.md): what is merged, what is open,
    what is waiting on whom, and the next actions. **Read this first.**
 2. [`features/README.md`](features/README.md): all 41 feature specs (T1.1 to T7.D). This is the

@@ -15,3 +15,6 @@ Plain-Markdown project context for any coding agent or new contributor. Start wi
 | [`session-log.md`](session-log.md) | Dated log of the work so far |
 
 The feature specs themselves are in [`../../features/README.md`](../../features/README.md).
+
+Latest binding overrides: [`autonomous-delivery.md`](autonomous-delivery.md). The live spreadsheet
+is authoritative; the older README mirror's access restrictions are superseded.

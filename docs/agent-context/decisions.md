@@ -1,5 +1,9 @@
 # Horizon Fall 2026 pilot: decisions
 
+**Latest overrides:** read [`autonomous-delivery.md`](autonomous-delivery.md) first. Public reads,
+spreadsheet authority, revised delivery scope, approved missing-data policies and the no-hosting
+instruction supersede conflicting historical decisions below.
+
 Decided by Yash on 2026-11-08 while the specs were rewritten, plus later decisions as dated. The
 specs in `../../features/README.md` implement all of this; this page explains the why.
 
