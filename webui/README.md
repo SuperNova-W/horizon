@@ -85,3 +85,11 @@ Design preserves the prototype-inspired blue identity and existing layout while 
 See [BACKEND_HANDOFF.md](./BACKEND_HANDOFF.md) for the contracts needed to finish live integration.
 
 See [INTEGRATION_READINESS.md](./INTEGRATION_READINESS.md) for the inspected persistence architecture, provisional API contracts, and questions for Yash.
+
+
+## Imported project pages
+
+The peer project list, detail and expandable SOW timeline are retained for integration.
+They use the `/api/v1/projects` route family. `VITE_HORIZON_PEOPLE_PORTAL_URL`
+configures the team-link origin. The imported provisional parsers must be adapted to the
+actual Track 5 publication documents before this branch is accepted. Horizon reads remain public.

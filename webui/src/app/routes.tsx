@@ -9,7 +9,7 @@ import {
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { EmptyState } from '../components/ui/States'
+import { ProjectPage, ProjectsPage } from '../features/projects/ProjectPages'
 
 export interface HorizonRoute {
   path: string
@@ -39,7 +39,7 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   {
     path: '/projects',
     title: 'Projects',
-    element: <PortfolioProjects />,
+    element: <ProjectsPage />,
     navigation: { icon: ChartNoAxesCombined, description: 'Projects & progress' },
   },
   { path: '/project-health', title: 'Projects', element: <PortfolioProjects /> },
@@ -57,12 +57,7 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   {
     path: '/projects/:projectPk',
     title: 'Project detail',
-    element: (
-      <EmptyState
-        title="Project detail pending"
-        description="Project publications are not connected yet."
-      />
-    ),
+    element: <ProjectPage />,
   },
   {
     path: '/settings',
