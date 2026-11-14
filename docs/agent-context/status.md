@@ -153,3 +153,36 @@ public app are claimed. Existing source/legacy row counts and raw privacy were
 preserved. Exact SQL and metadata: `horizon-land/evidence/t72-live-schema.sql` and
 `supabase-schema-t72.json`. Reapply the schema after the real publisher tables land
 to grant those existing tables SELECT only. No default wildcard grants were added.
+
+## Authorized delivery verified — 2026-11-14
+
+Master approved T1.1, T2.5, T2.6, T7.2 and the non-hosting scope of T7.3. The final
+independent pipeline check passed 92 tests, zero failures/skips, with build/Ruff clean.
+The real weekly source job 71233db5-49bf-4391-8175-baade2c7ca96 generated a sensor
+request that executed repository job 87424824-860f-4e8d-9e98-1ca5c9f50ac2; both
+source/repository manifests completed and the repeated sensor tick produced no duplicates.
+Available-graph job 2a945322-e8eb-4c2f-ab2a-6aad8efe5b2c materialized 35/35 real assets
+with 16 current checks passing and only the two absent survey/SOW contracts unavailable.
+API 36 tests and lint, plus web lint/tests/build, passed on the reused open-access baseline.
+
+Master's browser review covered the global graph, all nine groups, weekly job, schedule,
+asset run/row/null metadata and successful 53-step timeline. The local reviewed job remains
+open at http://127.0.0.1:3054/locations/pipeline.definitions/jobs/horizon_weekly. Schedules
+and sensors are registered and stopped; no real upstream source or Slack call was made.
+Live sheet scopes and upstream master/PR heads were rechecked before handoff, unchanged.
+No sheet checkbox, remote branch, PR or teammate message was changed. Bundles/reports are
+in the user's horizon-land delivery directory.
+
+The unified verified schema at 75b0950934db0b8447a173a7b2271a4a9998189b was reapplied
+idempotently through feature_store_schema on 2026-11-14 at 07:06:57 America/New_York
+(12:06:57 UTC), run f823b377-e787-4f49-87f3-7f6f145bb617. SHA-256:
+`a5eca4c5f4a894db9fb90132e2477abbd50da252312e110dd97005e742c3229e`.
+Every preexisting table count was preserved. Exact SQL/metadata are delivered as
+`evidence/final-live-schema.sql` and `evidence/supabase-schema-final.json`. Sources remain
+private; horizon_api is prepared but has no real published read-model tables yet.
+No live source execution, backfill, prune, VACUUM, data migration or hosting occurred.
+
+The real survey/SOW→project→ranking→publication→API acceptance gate remains OPEN by
+Yash's decision, pending teammates' actual implementations. T1.3 is deferred in full,
+T7.D skipped, T7.1 removed, T6.7 on hold. Hosting/container criteria are excluded.
+Contract fixtures are explicitly identified and never count as real publishers.
