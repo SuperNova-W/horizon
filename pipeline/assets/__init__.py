@@ -43,10 +43,24 @@ from .persistence import (
     persist_member_repository_ownership,
     persist_pr_linked_commit_messages,
 )
+from .project_sources import (
+    ProjectSourcesConfig,
+    blame_run_requests,
+    gitea_pull_requests,
+    peopleportal_projects,
+    persist_project_sources,
+    project_repositories,
+)
 from .source import RepositoryConfig, authentik_users, gitea_repository
 
 __all__ = [
     "BlameCapture",
+    "ProjectSourcesConfig",
+    "blame_run_requests",
+    "gitea_pull_requests",
+    "peopleportal_projects",
+    "persist_project_sources",
+    "project_repositories",
     "RepositoryConfig",
     "authentik_users",
     "blame_capture",

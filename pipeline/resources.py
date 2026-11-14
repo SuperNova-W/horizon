@@ -28,6 +28,14 @@ import httpx
 from dagster import ConfigurableResource
 
 from .config import PipelineConfigError, PipelineSettings, get_pipeline_settings
+from .project_sources import (
+    GiteaPRReviewRequestRow,
+    GiteaPRReviewRow,
+    GiteaPullRequestRow,
+    PeoplePortalPayloadError,
+    ProjectSources,
+    parse_project_sources,
+)
 from .storage import PostgresResource
 
 # The blame invocation, in one place because two things depend on it agreeing:
@@ -61,6 +69,31 @@ class GiteaError(RuntimeError):
 
 class AuthentikError(RuntimeError):
     """Authentik answered, but not with a complete People Portal roster."""
+
+
+class PeoplePortalError(RuntimeError):
+    """People Portal answered, but not with a usable projects payload."""
+
+
+@dataclass(frozen=True)
+class OrgRepository:
+    """One repository listed for a project's Gitea organization (T1.1)."""
+
+    org: str
+    name: str
+    default_branch: str
+    archived: bool
+    empty: bool
+
+
+@dataclass(frozen=True)
+class RepositoryPullRequests:
+    """Every PR, review and user review request of one repository (T1.1)."""
+
+    pull_requests: list[GiteaPullRequestRow]
+    reviews: list[GiteaPRReviewRow]
+    review_requests: list[GiteaPRReviewRequestRow]
+    pull_request_total: int
 
 
 class GitCommandError(RuntimeError):
@@ -468,6 +501,201 @@ class GiteaClient(ConfigurableResource):
                 )
             page = next_page
 
+    def list_org_repositories(self, org: str) -> list[OrgRepository]:
+        """Every repository of a Gitea organization (paginated, completeness-checked)."""
+
+        api_base = self._api_base()
+        path = f"/orgs/{quote(org, safe='')}/repos"
+        try:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                headers=self._headers(),
+                follow_redirects=True,
+            ) as client:
+                payloads = self._get_paginated_list(client, api_base, path)
+        except httpx.HTTPError as exc:
+            raise GiteaError(
+                f"Gitea repository list for {org} failed: {type(exc).__name__}."
+            ) from exc
+
+        repositories = []
+        for payload in payloads:
+            name = payload.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise GiteaError(f"Gitea listed a repository without a name in {org}.")
+            owner = payload.get("owner") or {}
+            repositories.append(
+                OrgRepository(
+                    org=str(owner.get("login") or org),
+                    name=name,
+                    default_branch=str(payload.get("default_branch") or ""),
+                    archived=bool(payload.get("archived", False)),
+                    empty=bool(payload.get("empty", False)),
+                )
+            )
+        if len({repo.name.casefold() for repo in repositories}) != len(repositories):
+            raise GiteaError(f"Gitea listed duplicate repositories in {org}.")
+        return repositories
+
+    def get_repository_pull_requests(
+        self, org: str, name: str
+    ) -> RepositoryPullRequests:
+        """All PRs of one repository with their reviews and user review requests."""
+
+        api_base = self._api_base()
+        api_path = f"/repos/{quote(org, safe='')}/{quote(name, safe='')}"
+        slug = f"{org}/{name}"
+        pulls: list[GiteaPullRequestRow] = []
+        reviews: list[GiteaPRReviewRow] = []
+        requests: list[GiteaPRReviewRequestRow] = []
+        try:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                headers=self._headers(),
+                follow_redirects=True,
+            ) as client:
+                pull_payloads = self._get_paginated_list(
+                    client, api_base, f"{api_path}/pulls", params={"state": "all"}
+                )
+                for payload in pull_payloads:
+                    pulls.append(self._parse_pull_request_row(org, name, payload))
+                if len({pull.number for pull in pulls}) != len(pulls):
+                    raise GiteaError(f"Gitea returned duplicate PR numbers for {slug}.")
+
+                for pull in pulls:
+                    seen_reviews: set[int] = set()
+                    for payload in self._get_paginated_list(
+                        client, api_base, f"{api_path}/pulls/{pull.number}/reviews"
+                    ):
+                        review = self._parse_pull_request_review(pull.number, payload, slug)
+                        if review.review_id in seen_reviews:
+                            raise GiteaError(
+                                f"Gitea returned duplicate review IDs for PR {pull.number} in {slug}."
+                            )
+                        seen_reviews.add(review.review_id)
+                        reviews.append(
+                            GiteaPRReviewRow(
+                                organization=org,
+                                repository=name,
+                                pr_number=pull.number,
+                                review_id=review.review_id,
+                                reviewer_login=review.reviewer_login,
+                                reviewer_pk=None,
+                                state=review.state,
+                                submitted_at=review.submitted_at,
+                            )
+                        )
+                    requests.extend(
+                        self._review_requests(client, api_base, api_path, org, name, pull.number)
+                    )
+        except httpx.HTTPError as exc:
+            raise GiteaError(
+                f"Gitea pull request request for {slug} failed: {type(exc).__name__}."
+            ) from exc
+
+        return RepositoryPullRequests(
+            pull_requests=pulls,
+            reviews=reviews,
+            review_requests=requests,
+            pull_request_total=len(pull_payloads),
+        )
+
+    def _review_requests(
+        self,
+        client: httpx.Client,
+        api_base: str,
+        api_path: str,
+        org: str,
+        name: str,
+        number: int,
+    ) -> list[GiteaPRReviewRequestRow]:
+        """review_request events from the PR's issue timeline.
+
+        Only requests to a user are kept: team requests have no login to
+        resolve, and removed requests (removed_assignee) are not requests.
+        """
+
+        rows = []
+        seen: set[int] = set()
+        for event in self._get_paginated_list(
+            client, api_base, f"{api_path}/issues/{number}/timeline"
+        ):
+            if event.get("type") != "review_request" or event.get("removed_assignee"):
+                continue
+            assignee = event.get("assignee")
+            if not isinstance(assignee, dict):
+                continue
+            event_id = event.get("id")
+            login = assignee.get("login")
+            if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= 0:
+                raise GiteaError(f"Gitea timeline event for PR {number} in {org}/{name} has an invalid ID.")
+            if not isinstance(login, str) or not login.strip():
+                raise GiteaError(f"Gitea review request {event_id} in {org}/{name} has no login.")
+            if event_id in seen:
+                raise GiteaError(f"Gitea returned timeline event {event_id} twice for PR {number}.")
+            seen.add(event_id)
+            rows.append(
+                GiteaPRReviewRequestRow(
+                    organization=org,
+                    repository=name,
+                    pr_number=number,
+                    event_id=event_id,
+                    requested_login=login,
+                    requested_pk=None,
+                    requested_at=self._parse_aware_datetime(
+                        event.get("created_at"), f"Gitea review request {event_id} created_at"
+                    ),
+                )
+            )
+        return rows
+
+    @classmethod
+    def _parse_pull_request_row(cls, org: str, name: str, payload: dict) -> GiteaPullRequestRow:
+        number = cls._parse_pull_request(payload).number
+        label = f"Gitea PR {number} in {org}/{name}"
+        user = payload.get("user")
+        login = user.get("login") if isinstance(user, dict) else None
+        if not isinstance(login, str) or not login.strip():
+            raise GiteaError(f"{label} has no author login.")
+        state = payload.get("state")
+        if state not in ("open", "closed"):
+            raise GiteaError(f"{label} has an invalid state.")
+        merged = payload.get("merged")
+        if not isinstance(merged, bool):
+            raise GiteaError(f"{label} has no boolean merged field.")
+        html_url = payload.get("html_url")
+        if not isinstance(html_url, str) or not html_url:
+            raise GiteaError(f"{label} has no html_url.")
+
+        def optional_time(field_name: str) -> datetime | None:
+            value = payload.get(field_name)
+            return None if value in (None, "") else cls._parse_aware_datetime(value, f"{label} {field_name}")
+
+        def ref(side: str) -> str | None:
+            value = payload.get(side)
+            return value.get("ref") if isinstance(value, dict) and isinstance(value.get("ref"), str) else None
+
+        merged_at = optional_time("merged_at")
+        if merged and merged_at is None:
+            raise GiteaError(f"{label} is merged but has no merged_at.")
+        return GiteaPullRequestRow(
+            organization=org,
+            repository=name,
+            number=number,
+            title=str(payload.get("title") or ""),
+            body=str(payload.get("body") or ""),
+            author_login=login,
+            author_pk=None,
+            state=state,
+            merged=merged,
+            created_at=cls._parse_aware_datetime(payload.get("created_at"), f"{label} created_at"),
+            merged_at=merged_at,
+            closed_at=optional_time("closed_at"),
+            base_branch=ref("base"),
+            head_branch=ref("head"),
+            html_url=html_url,
+        )
+
     @staticmethod
     def _next_page(link_header: str) -> int | None:
         """Read the next page number from a Gitea Link response header."""
@@ -788,6 +1016,56 @@ class AuthentikClient(ConfigurableResource):
         return token
 
 
+class PeoplePortalClient(ConfigurableResource):
+    """People Portal's Horizon service API (T3.1): projects and members per semester."""
+
+    base_url: str | None = None
+    service_token: str | None = None
+    timeout_seconds: float = 30.0
+
+    def get_projects(self, season_type: str, season_year: int) -> ProjectSources:
+        """GET /api/horizon/projects and validate every project and member."""
+
+        base = (self.base_url or "").strip().rstrip("/")
+        if not base:
+            raise PipelineConfigError(
+                "HORIZON_PEOPLEPORTAL_BASE_URL is not set. Export it, or add it to "
+                "horizon/.env, before materializing peopleportal_projects."
+            )
+        token = (self.service_token or "").strip()
+        if not token:
+            raise PipelineConfigError(
+                "HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is not set. It must match People "
+                "Portal's HORIZON_SERVICE_TOKEN."
+            )
+        url = f"{base}/api/horizon/projects"
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                response = client.get(
+                    url,
+                    params={"seasonType": season_type, "seasonYear": str(season_year)},
+                    headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+                )
+        except httpx.HTTPError as exc:
+            raise PeoplePortalError(
+                f"People Portal projects request failed: {type(exc).__name__}."
+            ) from exc
+        if response.status_code >= 400:
+            raise PeoplePortalError(
+                f"GET {url} returned {response.status_code}. Check the URL and service token."
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise PeoplePortalError(f"GET {url} did not return JSON.") from exc
+        try:
+            return parse_project_sources(
+                payload, season_type, season_year, datetime.now(timezone.utc)
+            )
+        except PeoplePortalPayloadError as exc:
+            raise PeoplePortalError(str(exc)) from exc
+
+
 class GitWorkspace(ConfigurableResource):
     """Owns the lifecycle of the throwaway clone that blame runs against.
 
@@ -932,6 +1210,10 @@ def build_resources(
         "authentik": AuthentikClient(
             base_url=resolved.authentik_url,
             api_token=resolved.authentik_api_token,
+        ),
+        "peopleportal": PeoplePortalClient(
+            base_url=resolved.peopleportal_base_url,
+            service_token=resolved.peopleportal_service_token,
         ),
         "workspace": GitWorkspace(),
         "postgres": PostgresResource(database_url=resolved.database_url),
