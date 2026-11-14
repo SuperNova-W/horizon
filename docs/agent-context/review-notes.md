@@ -183,3 +183,11 @@ no production operation was performed by this branch.
   checks passed. Survey freshness was false because the contract evidence was unavailable. The
   reused local DB reported SOW freshness true; that result is not evidence of a production SOW
   publisher. No external APIs, live database, hosting or deployment were used.
+
+- 2026-11-14 boss final sweep: fresh isolated Postgres and real `horizon_weekly` run
+  `f00c5bc1-3147-4e41-b3a3-5d16b1ce8c5f` materialized 35/35 available assets; 16 checks passed,
+  while absent survey/SOW contracts were both explicitly unavailable. Shared graph keys/checks
+  were remapped with Dagster APIs while preserving compute node names and actual dependencies;
+  nine stage groups, owner/spec descriptions, and run IDs were visually reviewed. A focused
+  real sensor regression fixed cross-source reservation release and counts CANCELING as active.
+  No real project/ranking publisher or hosting completion is claimed.

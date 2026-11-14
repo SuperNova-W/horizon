@@ -47,6 +47,14 @@ remains open until the actual project/ranking publishers land. Local verificatio
 Postgres) and `./nx run horizon-dag:check`; see `docs/operations.md` for exact behavior and
 dependencies. Hosting/container acceptance is excluded.
 
+2026-11-14: Track 7 boss independently approved the authorized non-hosting scope: 92 tests
+passed with zero skips on a fresh isolated Postgres cluster, and persistent Dagster run
+`f00c5bc1-3147-4e41-b3a3-5d16b1ce8c5f` materialized all 35 real available assets with complete
+source/repository manifests. Sixteen available checks passed; missing survey/SOW contracts
+remain explicitly unavailable. All 35 keys are schema-prefixed, nine ordered stage groups hold
+at most ten assets each, and owner/spec/purpose/run metadata was verified in the browser.
+Master verification and final real publication completion remain separate gates.
+
 `t7-1-access-control` was stacked on the two #140 commits (`1a6215e`, `053eaad`). #140 is now
 squash-merged, so rebase before opening the PR:
 `git rebase --onto origin/master 053eaad t7-1-access-control`.
