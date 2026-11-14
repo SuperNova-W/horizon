@@ -41,7 +41,7 @@ def _resolve(raw_name: str, email: str, identities: list[IdentityCluster]):
        metadata={"schema":"horizon_gt_features", "spec":"T2.6", "grain":"one row per default-branch commit", "null_semantics":"unmatched or ambiguous author identity remains NULL"})
 def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCapture,
                        identity_clusters: list[IdentityCluster]) -> list[ResolvedCommit]:
-    context.add_output_metadata({"dagster_run_id": context.run_id})
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     raw_log = blame_capture.commit_log_path.read_text(encoding="utf-8")
     commits = parse_commit_log(raw_log)
     require_complete_commit_history(raw_log, commits, blame_capture.files_captured)
@@ -74,7 +74,7 @@ def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCaptu
 def persist_git_commit_history(context: AssetExecutionContext, feature_store_schema: str,
         pipeline_run_started: str, gitea_repository: Repository,
         git_commit_history: list[ResolvedCommit], postgres: PostgresResource) -> dict[str, int]:
-    context.add_output_metadata({"dagster_run_id": context.run_id})
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     if feature_store_schema != "horizon_gt_features":
         raise ValueError("feature store schema must be applied before commit history persistence")
     if pipeline_run_started != context.run.run_id:

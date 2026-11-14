@@ -27,11 +27,11 @@ def test_source_retry_policy_is_three_exponential_attempts():
     assert SOURCE_RETRY_POLICY.backoff == Backoff.EXPONENTIAL
     asset_defs = defs.get_repository_def().assets_defs_by_key
     network_assets = (
-        AssetKey("gitea_repository"), AssetKey("authentik_users"),
+        AssetKey(["horizon_gt_features", "gitea_repository"]), AssetKey(["horizon_gt_features", "authentik_users"]),
         AssetKey(["horizon_gt_features", "peopleportal_projects"]),
         AssetKey(["horizon_gt_features", "project_repositories"]),
         AssetKey(["horizon_gt_features", "gitea_pull_requests"]),
-        AssetKey("gitea_pull_request_reviews"), AssetKey("gitea_pull_request_commits"),
+        AssetKey(["horizon_gt_features", "gitea_pull_request_reviews"]), AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]),
     )
     for key in network_assets:
         assert asset_defs[key].node_def.retry_policy == SOURCE_RETRY_POLICY
@@ -351,7 +351,7 @@ def test_as_of_tag_rejects_naive_or_malformed_instants():
 def test_sensor_is_registered_without_activating_a_webhook():
     repo = defs.get_repository_def()
     assert horizon_run_failure_sensor in repo.sensor_defs
-    assert AssetKey("gitea_repository") in defs.resolve_all_asset_keys()
+    assert AssetKey(["horizon_gt_features", "gitea_repository"]) in defs.resolve_all_asset_keys()
     checks = defs.get_repository_def().asset_checks_defs_by_key
     assert any(key.name == "project_source_freshness" for key in checks)
     assert any(key.name == "pull_request_source_freshness" for key in checks)

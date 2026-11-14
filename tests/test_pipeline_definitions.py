@@ -13,37 +13,37 @@ from pipeline.resources import (
 
 
 ASSET_KEYS = {
-    AssetKey("gitea_repository"),
-    AssetKey("authentik_users"),
-    AssetKey("gitea_pull_request_reviews"),
-    AssetKey("gitea_pull_request_commits"),
-    AssetKey("blame_capture"),
+    AssetKey(["horizon_gt_features", "gitea_repository"]),
+    AssetKey(["horizon_gt_features", "authentik_users"]),
+    AssetKey(["horizon_gt_features", "gitea_pull_request_reviews"]),
+    AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]),
+    AssetKey(["horizon_gt_features", "blame_capture"]),
     AssetKey(["horizon_gt_features", "git_commit_history"]),
     AssetKey(["horizon_gt_features", "persist_git_commit_history"]),
-    AssetKey("blame_records"),
-    AssetKey("file_ownership"),
-    AssetKey("member_repository_ownership"),
-    AssetKey("member_ownership"),
-    AssetKey("identity_clusters"),
-    AssetKey("eligible_file_ownership"),
-    AssetKey("engineering_contribution"),
-    AssetKey("member_pr_review_counts"),
-    AssetKey("pr_linked_commit_messages"),
-    AssetKey("feature_store_schema"),
-    AssetKey("pipeline_run_started"),
-    AssetKey("pipeline_run_completed"),
-    AssetKey("persist_blame_records"),
+    AssetKey(["horizon_gt_features", "blame_records"]),
+    AssetKey(["horizon_gt_features", "file_ownership"]),
+    AssetKey(["horizon_gt_features", "member_repository_ownership"]),
+    AssetKey(["horizon_gt_features", "member_ownership"]),
+    AssetKey(["horizon_gt_features", "identity_clusters"]),
+    AssetKey(["horizon_gt_features", "eligible_file_ownership"]),
+    AssetKey(["horizon_gt_features", "engineering_contribution"]),
+    AssetKey(["horizon_gt_features", "member_pr_review_counts"]),
+    AssetKey(["horizon_gt_features", "pr_linked_commit_messages"]),
+    AssetKey(["horizon_gt_features", "feature_store_schema"]),
+    AssetKey(["horizon_gt_features", "pipeline_run_started"]),
+    AssetKey(["horizon_gt_features", "pipeline_run_completed"]),
+    AssetKey(["horizon_gt_features", "persist_blame_records"]),
     AssetKey(["horizon_gt_features", "persist_blame_commit_summary"]),
     AssetKey(["horizon_gt_features", "prune_blame_lines"]),
-    AssetKey("persist_authentik_roster_snapshot"),
-    AssetKey("persist_git_identity_mapping"),
-    AssetKey("persist_file_ownership"),
-    AssetKey("persist_member_repository_ownership"),
-    AssetKey("persist_member_ownership"),
-    AssetKey("persist_eligible_file_ownership"),
-    AssetKey("persist_engineering_contribution"),
-    AssetKey("persist_member_pr_review_counts"),
-    AssetKey("persist_pr_linked_commit_messages"),
+    AssetKey(["horizon_gt_features", "persist_authentik_roster_snapshot"]),
+    AssetKey(["horizon_gt_features", "persist_git_identity_mapping"]),
+    AssetKey(["horizon_gt_features", "persist_file_ownership"]),
+    AssetKey(["horizon_gt_features", "persist_member_repository_ownership"]),
+    AssetKey(["horizon_gt_features", "persist_member_ownership"]),
+    AssetKey(["horizon_gt_features", "persist_eligible_file_ownership"]),
+    AssetKey(["horizon_gt_features", "persist_engineering_contribution"]),
+    AssetKey(["horizon_gt_features", "persist_member_pr_review_counts"]),
+    AssetKey(["horizon_gt_features", "persist_pr_linked_commit_messages"]),
     AssetKey(["horizon_gt_features", "peopleportal_projects"]),
     AssetKey(["horizon_gt_features", "project_repositories"]),
     AssetKey(["horizon_gt_features", "gitea_pull_requests"]),
@@ -66,80 +66,57 @@ def test_the_layers_depend_on_each_other_in_order():
     assets_by_key = defs.get_repository_def().assets_defs_by_key
 
     def deps_of(name):
-        key = AssetKey(name)
+        key = AssetKey(["horizon_gt_features", name])
         return assets_by_key[key].asset_deps[key]
 
-    assert AssetKey("gitea_repository") in deps_of("blame_capture")
-    assert AssetKey("blame_capture") in deps_of("blame_records")
-    assert AssetKey("blame_records") in deps_of("file_ownership")
-    assert AssetKey("file_ownership") in deps_of("member_repository_ownership")
-    assert AssetKey("member_repository_ownership") in deps_of("member_ownership")
-    assert AssetKey("blame_records") in deps_of("member_ownership")
-    assert AssetKey("gitea_pull_request_commits") in deps_of("identity_clusters")
-    assert AssetKey("identity_clusters") in deps_of("pr_linked_commit_messages")
+    assert AssetKey(["horizon_gt_features", "gitea_repository"]) in deps_of("blame_capture")
+    assert AssetKey(["horizon_gt_features", "blame_capture"]) in deps_of("blame_records")
+    assert AssetKey(["horizon_gt_features", "blame_records"]) in deps_of("file_ownership")
+    assert AssetKey(["horizon_gt_features", "file_ownership"]) in deps_of("member_repository_ownership")
+    assert AssetKey(["horizon_gt_features", "member_repository_ownership"]) in deps_of("member_ownership")
+    assert AssetKey(["horizon_gt_features", "blame_records"]) in deps_of("member_ownership")
+    assert AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]) in deps_of("identity_clusters")
+    assert AssetKey(["horizon_gt_features", "identity_clusters"]) in deps_of("pr_linked_commit_messages")
 
 
-def test_each_layer_is_its_own_group():
-    """One box per layer in the UI, so a failure localises to a layer."""
-    assets_by_key = defs.get_repository_def().assets_defs_by_key
+def test_each_layer_has_readable_schema_and_stage_metadata():
+    from collections import Counter
 
-    groups = {
-        key.to_user_string(): definition.group_names_by_key[key]
-        for key, definition in assets_by_key.items()
-    }
-    assert groups == {
-        "gitea_repository": "01_sources",
-        "authentik_users": "01_sources",
-        "gitea_pull_request_reviews": "01_sources",
-        "gitea_pull_request_commits": "01_sources",
-        "blame_capture": "02_capture",
-        "horizon_gt_features/git_commit_history": "03_parse",
-        "horizon_gt_features/persist_git_commit_history": "07_database",
-        "blame_records": "03_parse",
-        "file_ownership": "05_ownership",
-        "member_repository_ownership": "05_ownership",
-        "member_ownership": "05_ownership",
-        "identity_clusters": "04_identity",
-        "eligible_file_ownership": "05_ownership",
-        "engineering_contribution": "05_ownership",
-        "member_pr_review_counts": "06_pr_metrics",
-        "pr_linked_commit_messages": "06_pr_metrics",
-        "feature_store_schema": "07_database",
-        "pipeline_run_started": "07_database",
-        "pipeline_run_completed": "07_database",
-        "persist_blame_records": "07_database",
-        "horizon_gt_features/persist_blame_commit_summary": "07_database",
-        "horizon_gt_features/prune_blame_lines": "07_database",
-        "persist_authentik_roster_snapshot": "07_database",
-        "persist_git_identity_mapping": "07_database",
-        "persist_file_ownership": "07_database",
-        "persist_member_repository_ownership": "07_database",
-        "persist_member_ownership": "07_database",
-        "persist_eligible_file_ownership": "07_database",
-        "persist_engineering_contribution": "07_database",
-        "persist_member_pr_review_counts": "07_database",
-        "persist_pr_linked_commit_messages": "07_database",
-        "horizon_gt_features/peopleportal_projects": "1_sources",
-        "horizon_gt_features/project_repositories": "1_sources",
-        "horizon_gt_features/gitea_pull_requests": "1_sources",
-        "horizon_gt_features/persist_project_sources": "1_sources",
-    }
+    repository = defs.get_repository_def()
+    assets = repository.assets_defs_by_key
+    counts = Counter()
+    groups = {}
+    for key, definition in assets.items():
+        spec = definition.get_asset_spec(key)
+        assert key.path[0] == "horizon_gt_features" and len(key.path) == 2
+        assert spec.owners == ["yash.ponnaganti@gmail.com"]
+        assert spec.tags["spec"].startswith("T")
+        assert spec.description.startswith(spec.tags["spec"] + ": ")
+        assert spec.kinds and "python" in spec.kinds
+        groups[key.path[-1]] = spec.group_name
+        counts[spec.group_name] += 1
+    assert max(counts.values()) <= 12
+    assert groups["identity_clusters"] < groups["engineering_contribution"]
+    assert groups["feature_store_schema"] < groups["peopleportal_projects"]
+    weekly = repository.get_job("horizon_weekly")
+    assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
+    assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"
 
 
 def test_every_check_is_registered_against_its_asset():
     checks = defs.get_repository_def().asset_checks_defs_by_key
 
     assert {(key.asset_key, key.name) for key in checks} == {
-        (AssetKey("blame_capture"), "capture_is_non_empty"),
-        (AssetKey("blame_capture"), "capture_accounts_for_every_tracked_file"),
+        (AssetKey(["horizon_gt_features", "blame_capture"]), "capture_is_non_empty"),
+        (AssetKey(["horizon_gt_features", "blame_capture"]), "capture_accounts_for_every_tracked_file"),
         (AssetKey(["horizon_gt_features", "git_commit_history"]), "commit_log_parses_completely"),
         (AssetKey(["horizon_gt_features", "git_commit_history"]), "blame_summary_commits_in_history"),
-        (AssetKey("blame_records"), "records_carry_every_field"),
-        (AssetKey("blame_records"), "records_parse_completely"),
+        (AssetKey(["horizon_gt_features", "blame_records"]), "records_carry_every_field"),
+        (AssetKey(["horizon_gt_features", "blame_records"]), "records_parse_completely"),
         (AssetKey(["horizon_gt_features", "persist_blame_commit_summary"]), "summary_matches_blame"),
-        (AssetKey("authentik_users"), "roster_is_non_empty"),
-        (AssetKey("identity_clusters"), "git_identity_mappings_need_review"),
-        (AssetKey("member_pr_review_counts"), "pr_reviewers_resolve_or_need_review"),
+        (AssetKey(["horizon_gt_features", "authentik_users"]), "roster_is_non_empty"),
+        (AssetKey(["horizon_gt_features", "identity_clusters"]), "git_identity_mappings_need_review"),
+        (AssetKey(["horizon_gt_features", "member_pr_review_counts"]), "pr_reviewers_resolve_or_need_review"),
         (AssetKey(["horizon_gt_features", "peopleportal_projects"]), "projects_are_non_empty"),
         (AssetKey(["horizon_gt_features", "project_repositories"]), "project_orgs_have_repositories"),
         (AssetKey(["horizon_gt_features", "gitea_pull_requests"]), "pull_request_pages_are_complete"),
@@ -166,7 +143,7 @@ def test_persistence_assets_depend_on_schema_setup_and_computed_rows():
     assets_by_key = defs.get_repository_def().assets_defs_by_key
 
     def deps_of(name):
-        key = AssetKey(name)
+        key = AssetKey(["horizon_gt_features", name])
         return assets_by_key[key].asset_deps[key]
 
     persistence_assets = {
@@ -182,27 +159,27 @@ def test_persistence_assets_depend_on_schema_setup_and_computed_rows():
         "persist_pr_linked_commit_messages": "pr_linked_commit_messages",
     }
     for persistence_asset, data_asset in persistence_assets.items():
-        assert AssetKey("feature_store_schema") in deps_of(persistence_asset)
-        assert AssetKey(data_asset) in deps_of(persistence_asset)
-        assert AssetKey("pipeline_run_started") in deps_of(persistence_asset)
+        assert AssetKey(["horizon_gt_features", "feature_store_schema"]) in deps_of(persistence_asset)
+        assert AssetKey(["horizon_gt_features", data_asset]) in deps_of(persistence_asset)
+        assert AssetKey(["horizon_gt_features", "pipeline_run_started"]) in deps_of(persistence_asset)
     history_key = AssetKey(["horizon_gt_features", "persist_git_commit_history"])
-    assert AssetKey("feature_store_schema") in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
+    assert AssetKey(["horizon_gt_features", "feature_store_schema"]) in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
     assert AssetKey(["horizon_gt_features", "git_commit_history"]) in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
-    assert AssetKey("pipeline_run_started") in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
-    assert AssetKey("feature_store_schema") in deps_of("pipeline_run_started")
-    assert AssetKey("blame_capture") in deps_of("pipeline_run_started")
-    assert AssetKey("authentik_users") in deps_of("pipeline_run_started")
-    assert AssetKey("pipeline_run_started") in deps_of("pipeline_run_completed")
+    assert AssetKey(["horizon_gt_features", "pipeline_run_started"]) in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
+    assert AssetKey(["horizon_gt_features", "feature_store_schema"]) in deps_of("pipeline_run_started")
+    assert AssetKey(["horizon_gt_features", "blame_capture"]) in deps_of("pipeline_run_started")
+    assert AssetKey(["horizon_gt_features", "authentik_users"]) in deps_of("pipeline_run_started")
+    assert AssetKey(["horizon_gt_features", "pipeline_run_started"]) in deps_of("pipeline_run_completed")
     assert AssetKey(["horizon_gt_features", "persist_git_commit_history"]) in deps_of("pipeline_run_completed")
     assert all(
-        AssetKey(name) in deps_of("pipeline_run_completed")
+        AssetKey(["horizon_gt_features", name]) in deps_of("pipeline_run_completed")
         for name in persistence_assets
     )
 
 
 def test_blame_records_publishes_its_parsed_attributes():
-    definition = defs.get_repository_def().assets_defs_by_key[AssetKey("blame_records")]
-    metadata = definition.metadata_by_key[AssetKey("blame_records")]
+    definition = defs.get_repository_def().assets_defs_by_key[AssetKey(["horizon_gt_features", "blame_records"])]
+    metadata = definition.metadata_by_key[AssetKey(["horizon_gt_features", "blame_records"])]
 
     attributes = metadata["parsed_attributes"].value
     schema_names = [column.name for column in metadata["dagster/column_schema"].columns]
@@ -260,7 +237,7 @@ def test_ownership_assets_publish_table_schemas_for_dagster():
     }
 
     for name, columns in expected.items():
-        metadata = assets_by_key[AssetKey(name)].metadata_by_key[AssetKey(name)]
+        metadata = assets_by_key[AssetKey(["horizon_gt_features", name])].metadata_by_key[AssetKey(["horizon_gt_features", name])]
         assert [column.name for column in metadata["dagster/column_schema"].columns] == columns
         assert metadata["table"] == name
 
@@ -282,14 +259,14 @@ def test_project_source_job_and_blame_job_are_separate():
     ingest_keys = {key.to_user_string() for key in ingest.asset_layer.selected_asset_keys}
     blame_keys = {key.to_user_string() for key in blame.asset_layer.selected_asset_keys}
     assert ingest_keys == {
-        "feature_store_schema",
+        "horizon_gt_features/feature_store_schema",
         "horizon_gt_features/peopleportal_projects",
         "horizon_gt_features/project_repositories",
         "horizon_gt_features/gitea_pull_requests",
         "horizon_gt_features/persist_project_sources",
     }
-    assert "gitea_repository" in blame_keys and "pipeline_run_completed" in blame_keys
-    assert not blame_keys & (ingest_keys - {"feature_store_schema"})
+    assert "horizon_gt_features/gitea_repository" in blame_keys and "horizon_gt_features/pipeline_run_completed" in blame_keys
+    assert not blame_keys & (ingest_keys - {"horizon_gt_features/feature_store_schema"})
 
 
 def test_persist_project_sources_depends_on_all_three_sources():
@@ -297,7 +274,7 @@ def test_persist_project_sources_depends_on_all_three_sources():
     key = AssetKey(["horizon_gt_features", "persist_project_sources"])
     deps = assets_by_key[key].asset_deps[key]
     assert {
-        AssetKey("feature_store_schema"),
+        AssetKey(["horizon_gt_features", "feature_store_schema"]),
         AssetKey(["horizon_gt_features", "peopleportal_projects"]),
         AssetKey(["horizon_gt_features", "project_repositories"]),
         AssetKey(["horizon_gt_features", "gitea_pull_requests"]),

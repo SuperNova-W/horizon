@@ -174,7 +174,7 @@ def blame_records(
     context: AssetExecutionContext,
     blame_capture: BlameCapture,
 ) -> list[BlameRecord]:
-    context.add_output_metadata({"dagster_run_id": context.run_id})
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     if blame_capture.files_failed:
         failed_paths = ", ".join(blame_capture.failed_paths) or "see capture metadata"
         raise Failure(
