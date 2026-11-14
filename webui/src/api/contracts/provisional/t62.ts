@@ -36,7 +36,7 @@ export interface DraftT62Ranking {
   overallScore: number | null
   coverage: number
   rankInGroup: number | null
-  rankedInGroup: number
+  rankedInGroup: number | null
   tenureSemesters: number
   bucketScores: Record<string, number | null>
 }
@@ -140,7 +140,7 @@ export function parseRankings(value: unknown): DraftT62RankingPage {
       overallScore,
       coverage,
       rankInGroup: row.rankInGroup === null ? null : integer(row.rankInGroup, 1),
-      rankedInGroup: integer(row.rankedInGroup, 0),
+      rankedInGroup: row.rankedInGroup === null ? null : integer(row.rankedInGroup, 0),
       tenureSemesters: integer(row.tenureSemesters, 0),
       bucketScores,
     }

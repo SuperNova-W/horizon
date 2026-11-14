@@ -84,6 +84,13 @@ describe('T6.4 published contract adapter', () => {
       rankInGroup: null,
     })
   })
+  it('preserves null ranked group counts for unranked members', () => {
+    const unranked = {
+      ...response,
+      data: [{ ...response.data[0], status: 'insufficient_data', overallScore: null, rankInGroup: null, rankedInGroup: null }],
+    }
+    expect(parseRankings(unranked).data[0]?.rankedInGroup).toBeNull()
+  })
   it('rejects invalid coverage, scores, pagination and season envelopes', () => {
     expect(() =>
       parseRankings({ ...response, data: [{ ...response.data[0], coverage: 1.1 }] }),

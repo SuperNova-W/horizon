@@ -25,7 +25,7 @@ CREATE TABLE horizon_api.ranking_leaderboard (
  display_name text NOT NULL, project_name text NOT NULL, role text NOT NULL,
  comparison_group text NOT NULL, comparison_group_label text, status text NOT NULL,
  overall_score double precision, coverage double precision NOT NULL, rank_in_group integer,
- ranked_in_group integer NOT NULL, tenure_semesters integer NOT NULL, bucket_scores jsonb NOT NULL,
+ ranked_in_group integer, tenure_semesters integer NOT NULL, bucket_scores jsonb NOT NULL,
  PRIMARY KEY(ranking_run_id,authentik_user_pk,project_pk));
 CREATE INDEX ON horizon_api.ranking_leaderboard(ranking_run_id,role,comparison_group,status,rank_in_group);
 CREATE TABLE horizon_api.ranking_member_detail (

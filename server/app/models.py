@@ -50,7 +50,7 @@ class RankingRow(Model):
     overall_score: float | None
     coverage: float
     rank_in_group: int | None
-    ranked_in_group: int
+    ranked_in_group: int | None
     tenure_semesters: int
     bucket_scores: dict[str, float | None]
 

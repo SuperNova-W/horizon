@@ -51,6 +51,8 @@ ASSET_KEYS = {
     AssetKey(["horizon_ranking", "ranking_run"]),
     AssetKey(["horizon_ranking", "ranked_members"]),
     AssetKey(["horizon_ranking", "code_and_tenure_metrics"]),
+    AssetKey(["horizon_ranking", "member_scores"]),
+    AssetKey(["horizon_api", "publish_ranking"]),
 }
 
 
@@ -87,6 +89,22 @@ def test_the_layers_depend_on_each_other_in_order():
     assert AssetKey(["horizon_gt_features", "pipeline_run_completed"]) in ranking_deps
 
 
+def test_t45_assets_follow_real_metrics_and_stay_out_of_blame_only_job():
+    repository = defs.get_repository_def()
+    assets = repository.assets_defs_by_key
+    scores = AssetKey(["horizon_ranking", "member_scores"])
+    publisher = AssetKey(["horizon_api", "publish_ranking"])
+    score_deps = assets[scores].asset_deps[scores]
+    publish_deps = assets[publisher].asset_deps[publisher]
+    assert AssetKey(["horizon_ranking", "ranked_members"]) in score_deps
+    assert AssetKey(["horizon_ranking", "code_and_tenure_metrics"]) in score_deps
+    assert scores in publish_deps
+    blame_keys = set(repository.get_job("blame_ownership").asset_layer.selected_asset_keys)
+    assert scores not in blame_keys and publisher not in blame_keys
+    ranking_keys = set(repository.get_job("weekly_ranking").asset_layer.selected_asset_keys)
+    assert scores in ranking_keys and publisher in ranking_keys
+
+
 def test_each_layer_has_readable_schema_and_stage_metadata():
     from collections import Counter
 
@@ -96,10 +114,10 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     groups = {}
     for key, definition in assets.items():
         spec = definition.get_asset_spec(key)
-        assert key.path[0] in {"horizon_gt_features", "horizon_ranking"} and len(key.path) == 2
+        assert key.path[0] in {"horizon_gt_features", "horizon_ranking", "horizon_api"} and len(key.path) == 2
         expected_owner = (
             "team:MichaelHiddenMB"
-            if key.path[0] == "horizon_ranking"
+            if key.path[0] in {"horizon_ranking", "horizon_api"}
             else "yash.ponnaganti@gmail.com"
         )
         assert spec.owners == [expected_owner]
@@ -113,6 +131,8 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["feature_store_schema"] < groups["peopleportal_projects"]
     assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
+    assert groups["member_scores"] == "22_ranking_scoring"
+    assert groups["publish_ranking"] == "24_ranking_publish"
     weekly = repository.get_job("horizon_weekly")
     assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
     assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"
@@ -141,6 +161,8 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_ranking", "ranking_run"]), "ranking_source_provenance"),
         (AssetKey(["horizon_ranking", "ranked_members"]), "ranked_member_snapshot_integrity"),
         (AssetKey(["horizon_ranking", "code_and_tenure_metrics"]), "code_tenure_metric_integrity"),
+        (AssetKey(["horizon_ranking", "member_scores"]), "member_score_integrity"),
+        (AssetKey(["horizon_api", "publish_ranking"]), "ranking_publication_integrity"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "survey_source_contract_freshness"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "sow_source_contract_freshness"),
     }

@@ -50,6 +50,12 @@ from .persistence import (
     persist_pr_linked_commit_messages,
 )
 from .ranking_metrics import code_and_tenure_metrics, code_tenure_metric_integrity
+from .ranking_scores import (
+    member_score_integrity,
+    member_scores,
+    publish_ranking,
+    ranking_publication_integrity,
+)
 from .project_sources import (
     ProjectSourcesConfig,
     blame_run_requests,
@@ -82,6 +88,10 @@ __all__ = [
     "feature_store_schema",
     "code_and_tenure_metrics",
     "code_tenure_metric_integrity",
+    "member_scores",
+    "member_score_integrity",
+    "publish_ranking",
+    "ranking_publication_integrity",
     "pipeline_run_completed",
     "pipeline_run_started",
     "persist_blame_records",

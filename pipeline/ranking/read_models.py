@@ -2,6 +2,7 @@
 
 Importing this module does not load Dagster, source clients, or pipeline resources.
 """
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,7 +26,7 @@ class RankingOverall(Contract):
     score: float | None = Field(ge=0, le=100)
     coverage: float = Field(ge=0, le=1)
     rank_in_group: int | None = Field(alias="rankInGroup", ge=1)
-    ranked_in_group: int = Field(alias="rankedInGroup", ge=0)
+    ranked_in_group: int | None = Field(alias="rankedInGroup", ge=0)
     comparison_group: str = Field(alias="comparisonGroup")
     comparison_group_label: str = Field(alias="comparisonGroupLabel")
 
@@ -77,3 +78,131 @@ class RankingDocument(Contract):
     buckets: list[RankingBucket]
     explanation: RankingExplanation | None
     history: list[RankingHistory]
+
+
+_SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/-]{1,180}$")
+_SAFE_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+_SAFE_EVIDENCE_FIELDS: dict[str, set[str]] = {
+    "files_majority_owned": {"repositories", "run_ids", "contribution_rows", "majority_owned_files"},
+    "non_boundary_lines": {"repositories", "run_ids", "contribution_rows", "non_boundary_lines", "log1p"},
+    "surviving_commits": {"repositories", "run_ids", "eligible_commit_count", "distinct_commit_count"},
+    "active_week_ratio": {"repositories", "run_ids", "active_weeks", "active_week_count", "weeks_in_window", "activity_rows_by_source"},
+    "end_loading": {"repositories", "run_ids", "eligible_lines_added", "late_eligible_lines_added", "late_window_start", "commit_count"},
+    "team_end_loading": {"repositories", "run_ids", "eligible_lines_added", "late_eligible_lines_added", "late_window_start", "commit_count", "team_member_count"},
+    "tenure_semesters": {"source", "project_pk"},
+    "prs_reviewed": {"pr_numbers", "pr_refs", "reviewed_pr_count"},
+    "team_prs_reviewed": {"pr_numbers", "pr_refs", "reviewed_pr_count"},
+    "review_turnaround_hours": {"request_count", "pr_numbers", "pr_refs"},
+    "review_spread": {"engineer_count", "reviewed_engineer_count"},
+    "collaborative_prs": {"pr_numbers", "pr_refs", "collaborative_pr_count"},
+    "eng_timeliness": {"round_ids", "respondent_count", "answer_count"},
+    "eng_proactiveness": {"round_ids", "respondent_count", "answer_count"},
+    "eng_design": {"round_ids", "respondent_count", "answer_count"},
+    "eng_collaboration": {"round_ids", "respondent_count", "answer_count"},
+    "lead_proactiveness": {"round_ids", "respondent_count", "answer_count"},
+    "lead_design": {"round_ids", "respondent_count", "answer_count"},
+    "lead_stakeholder": {"round_ids", "respondent_count", "answer_count"},
+    "lead_guidance": {"round_ids", "respondent_count", "answer_count"},
+    "verified_completion": {"task_keys", "task_count", "task_status_counts", "matched_pr_numbers"},
+    "on_time_rate": {"task_keys", "task_count", "task_status_counts", "matched_pr_numbers"},
+    "team_verified_completion": {"task_keys", "task_count", "task_status_counts", "matched_pr_numbers"},
+    "team_on_time_rate": {"task_keys", "task_count", "task_status_counts", "matched_pr_numbers"},
+}
+
+
+def public_metric_evidence(metric_key: str, evidence: Any) -> dict[str, Any]:
+    """Select a metric-specific public subset; never pass source JSON through."""
+    if not isinstance(evidence, dict):
+        return {}
+    allowed = _SAFE_EVIDENCE_FIELDS.get(metric_key, set())
+    public: dict[str, Any] = {}
+    for key in allowed:
+        value = evidence.get(key)
+        if key in {"repositories", "round_ids", "task_keys", "active_weeks"}:
+            if isinstance(value, list):
+                accepted = [item for item in value if isinstance(item, str) and
+                            (_SAFE_REPOSITORY.fullmatch(item) if key == "repositories" else _SAFE_TOKEN.fullmatch(item))]
+                if accepted:
+                    public[key] = accepted
+        elif key in {"pr_numbers", "matched_pr_numbers"}:
+            if isinstance(value, list):
+                accepted = [item for item in value if isinstance(item, int) and not isinstance(item, bool) and item > 0]
+                if accepted:
+                    public[key] = accepted
+        elif key == "pr_refs":
+            if isinstance(value, list):
+                accepted_refs = []
+                for item in value:
+                    if not isinstance(item, dict):
+                        continue
+                    organization, repository, number, url = (item.get("organization"), item.get("repository"),
+                                                             item.get("number"), item.get("url"))
+                    if not (isinstance(organization, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", organization)
+                            and isinstance(repository, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repository)
+                            and isinstance(number, int) and not isinstance(number, bool) and number > 0
+                            and isinstance(url, str)):
+                        continue
+                    from urllib.parse import urlsplit
+                    parsed = urlsplit(url)
+                    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+                        continue
+                    if parsed.query or parsed.fragment:
+                        continue
+                    accepted_refs.append({"organization": organization, "repository": repository,
+                                          "number": number, "url": url})
+                if accepted_refs:
+                    public[key] = accepted_refs
+        elif key == "run_ids":
+            if isinstance(value, dict):
+                accepted = {k: v for k, v in value.items() if isinstance(k, str) and _SAFE_TOKEN.fullmatch(k)
+                            and isinstance(v, str) and _SAFE_TOKEN.fullmatch(v)}
+                if accepted:
+                    public[key] = accepted
+        elif key == "activity_rows_by_source":
+            if isinstance(value, dict):
+                accepted = {k: v for k, v in value.items() if k in {"pr_branch", "default_branch"}
+                            and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+                if accepted:
+                    public[key] = accepted
+        elif key == "task_status_counts":
+            if isinstance(value, dict):
+                accepted = {k: v for k, v in value.items() if k in {"done", "partial", "not_done"}
+                            and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+                if accepted:
+                    public[key] = accepted
+        elif key == "source":
+            if value == "project_members.tenure_semesters":
+                public[key] = value
+        elif key == "project_pk":
+            if isinstance(value, str) and _SAFE_TOKEN.fullmatch(value):
+                public[key] = value
+        elif key == "late_window_start":
+            if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                public[key] = value
+        elif isinstance(value, int | float) and not isinstance(value, bool) and value >= 0:
+            number = float(value)
+            if number < float("inf"):
+                public[key] = value
+    return public
+
+
+def public_explanation(value: Any) -> tuple[RankingExplanation | None, dict[str, str]]:
+    """Return only T4.6's documented result fields, dropping provider extras."""
+    if value is None:
+        return None, {}
+    if not isinstance(value, dict):
+        raise ValueError("Stored explanation must be an object or null")
+    summary = value.get("summary")
+    gaps = value.get("data_gaps", value.get("dataGaps"))
+    model = value.get("model")
+    generated = value.get("generated")
+    if not isinstance(summary, str) or not isinstance(gaps, list) or not all(isinstance(x, str) for x in gaps):
+        raise ValueError("Stored explanation is missing documented summary/data gaps")
+    if not isinstance(model, str) or not isinstance(generated, bool):
+        raise ValueError("Stored explanation is missing documented model/generated fields")
+    notes = value.get("bucket_notes", value.get("bucketNotes", {}))
+    if not isinstance(notes, dict):
+        notes = {}
+    safe_notes = {key: note for key, note in notes.items()
+                  if isinstance(key, str) and _SAFE_TOKEN.fullmatch(key) and isinstance(note, str)}
+    return RankingExplanation(summary=summary, dataGaps=gaps, model=model, generated=generated), safe_notes

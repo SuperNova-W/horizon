@@ -7,7 +7,8 @@ from psycopg import sql
 from secrets import token_urlsafe
 from uuid import uuid4
 
-from pipeline.ranking.read_models import RankingDocument
+from pipeline.ranking.read_models import RankingDocument, public_metric_evidence
+from app.models import RankingRow
 from app.config import Settings
 from app.main import create_app
 from conftest import seed_test_database
@@ -68,6 +69,55 @@ def test_shared_document_accepts_full_contract_and_empty_group_size():
     parsed = RankingDocument.model_validate(document())
     assert parsed.ranking_run_id == "00000000-0000-0000-0000-000000000001"
     assert parsed.buckets[0].metrics[0].group_size == 0
+
+
+def test_nonranked_contract_allows_null_ranked_group_count():
+    value = document()
+    value["overall"].update(
+        status="insufficient_data", score=None, rankInGroup=None, rankedInGroup=None
+    )
+    parsed = RankingDocument.model_validate(value)
+    assert parsed.overall.ranked_in_group is None
+    row = RankingRow(user_pk="person",name="Member",project_pk="project",project_name="Project",
+        role="engineer",comparison_group="project:project:engineer",comparison_group_label="Engineers",
+        status="group_too_small",overall_score=None,coverage=0,rank_in_group=None,
+        ranked_in_group=None,tenure_semesters=1,bucket_scores={"delivery":None})
+    assert row.ranked_in_group is None
+
+
+def test_public_evidence_keeps_only_safe_metric_specific_pr_references():
+    evidence = {
+        "pr_numbers": [12, 0, -1, True, "13"],
+        "pr_refs": [
+            {"organization": "acme", "repository": "widget", "number": 12,
+             "url": "https://github.com/acme/widget/pull/12"},
+            {"organization": "acme", "repository": "widget", "number": 13,
+             "url": "https://user:password@github.com/acme/widget/pull/13"},
+            {"organization": "acme", "repository": "widget", "number": 14,
+             "url": "javascript:alert(1)"},
+            {"organization": "acme", "repository": "widget", "number": True,
+             "url": "https://github.com/acme/widget/pull/15"},
+        ],
+        "email": "private.sentinel@example.test",
+        "respondent_id": "private-sentinel",
+    }
+    result = public_metric_evidence("prs_reviewed", evidence)
+    assert result == {
+        "pr_numbers": [12],
+        "pr_refs": [{"organization": "acme", "repository": "widget", "number": 12,
+                     "url": "https://github.com/acme/widget/pull/12"}],
+    }
+
+
+def test_public_evidence_repository_run_allowlists_reject_private_sentinels():
+    result = public_metric_evidence("files_majority_owned", {
+        "repositories": ["org/repo", "private.sentinel@example.test", "bad repo/name"],
+        "run_ids": {"org/repo": "run-1", "private.sentinel@example.test": "secret"},
+        "contribution_rows": 3,
+        "raw_answers": ["private.sentinel@example.test"],
+    })
+    assert result == {"repositories": ["org/repo"], "run_ids": {"org/repo": "run-1"},
+                      "contribution_rows": 3}
 
 
 @pytest.mark.parametrize(

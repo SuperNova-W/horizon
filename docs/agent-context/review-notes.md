@@ -457,3 +457,35 @@ T3.2 implements the Root-approved multi-role policy from `integration-contracts.
 Master integrated corrected T3.1/T3.2 and Arshia's existing T5.2 while retaining both survey and SOW controllers, original peer authorship, shared role adapter and all pinned formatting targets. Conflicted generated routes were regenerated through the normal Nx server build, rather than hand-maintained. Combined unit suite passed 192 tests, zero failures/skips; actual provider/SDK/Dagster, survey HTTP/Mongo/Agenda and SOW HTTP/Mongo/SDK acceptances all passed. Master used its own dedicated Mongo targets. An initial combined survey invocation omitted its required URI and safely failed before connection; the corrected explicit target passed. No live or hosting operations.
 
 T4.2 and the minimal T6.4 reuse cleanup are also approved: separate Master/Boss pipeline suites passed 169 tests and real 38-asset fixtures; separate UI suites passed 116 tests with lint/build/production isolation. The T4.5/T5.3 dedicated PostgreSQL target registration passed 37 no-connect guard tests. Full source-to-project/ranking publication remains open until the missing implementations and final real-dependency gate pass.
+
+## 2026-11-14 — T4.5 ranking scoring and atomic publication
+
+Implemented only the two scoped assets: `member_scores` and `publish_ranking`. Scoring reuses the
+persisted T4.1 rubric/run contract and available T2.4 metric rows; no T4.3/T4.4 placeholder assets
+were added. Scoring retries verify terminal rows without recalculation. The publication transaction
+atomically inserts API leaderboard/details, immutable `publication_runs` history and the
+current/previous pointer, then transitions the run to published. Failures roll back serving writes
+and the pointer; an already-published run is verified read-only, including when a later run is now
+current. Empty scored runs are published to history. Public evidence passes through the shared
+metric-specific allowlist with positive numeric PR numbers and credential-free HTTP(S) `pr_refs`;
+private raw evidence and arbitrary nested evidence are dropped.
+
+The shared public document model now permits null `rankedInGroup` for nonranked members. API row
+conversion preserves null, and the existing T6.2 TypeScript DTO/parser accepts it. Score integrity
+checks exact snapshot membership and competition ranks using the scoring epsilon. Publisher
+integrity compares member identity sets in both API models and validates document identities and
+schemas. Tests tamper with missing score rows, rank values, leaderboard IDs and document IDs. The
+unscored Dagster test materializes a test-only input so it exercises the publisher and asserts its
+status refusal rather than failing on a missing upstream IO value.
+
+Verification on isolated loopback databases: `horizon-dag:check` 198 passed; dedicated T4.5
+Postgres integration 5 passed (suite runs `024a532d-39df-4466-b983-7416e3086c42`,
+`a950bea9-e7ed-4da2-8a62-bec5bf6318db`; separate fixture run
+`2b09f666-738c-460f-b00c-35be4057cdc4`). Failure injection confirmed no partial read models or
+ledger rows. The `anon` fixture role read all four public T4.5 relations and was denied private
+metric and feature tables. Current-branch API runtime on temporary port 58045 returned published
+list/detail data with the expected scores, rank count and history, and no private evidence sentinel.
+`horizonserver:test` 40 passed; server lint passed; T6.2 contract tests 8 passed; UI lint, build and
+production verification passed. All inputs are explicitly worked-example metric fixtures. This
+does not certify the complete Track 4 path: rerun against real T4.3/T4.4 outputs after those assets
+land. No live DB, external API, hosting or deployment operation was used.

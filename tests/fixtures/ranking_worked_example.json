@@ -1,0 +1,131 @@
+{
+  "role": "engineer",
+  "members": {
+    "A": {
+      "files_majority_owned": 12,
+      "non_boundary_lines": 1200,
+      "surviving_commits": 40,
+      "verified_completion": 1.0,
+      "on_time_rate": 0.8,
+      "active_week_ratio": 0.9,
+      "end_loading": {"raw": null, "reason": "semester_not_finished"},
+      "prs_reviewed": 14,
+      "review_turnaround_hours": 30,
+      "collaborative_prs": 4,
+      "eng_timeliness": 3.0,
+      "eng_proactiveness": 2.5,
+      "eng_design": 3.0,
+      "eng_collaboration": 3.0,
+      "tenure_semesters": 4
+    },
+    "B": {
+      "files_majority_owned": 5,
+      "non_boundary_lines": 300,
+      "surviving_commits": 22,
+      "verified_completion": 0.75,
+      "on_time_rate": 1.0,
+      "active_week_ratio": 0.6,
+      "end_loading": {"raw": null, "reason": "semester_not_finished"},
+      "prs_reviewed": 9,
+      "review_turnaround_hours": 5,
+      "collaborative_prs": 2,
+      "eng_timeliness": 2.5,
+      "eng_proactiveness": 3.0,
+      "eng_design": 2.5,
+      "eng_collaboration": 3.0,
+      "tenure_semesters": 2
+    },
+    "C": {
+      "files_majority_owned": 5,
+      "non_boundary_lines": 300,
+      "surviving_commits": 15,
+      "verified_completion": 0.5,
+      "on_time_rate": 0.5,
+      "active_week_ratio": 0.6,
+      "end_loading": {"raw": null, "reason": "semester_not_finished"},
+      "prs_reviewed": 3,
+      "review_turnaround_hours": 12,
+      "collaborative_prs": 2,
+      "eng_timeliness": 2.0,
+      "eng_proactiveness": 2.0,
+      "eng_design": 2.5,
+      "eng_collaboration": 2.0,
+      "tenure_semesters": 1
+    },
+    "D": {
+      "files_majority_owned": 1,
+      "non_boundary_lines": 50,
+      "surviving_commits": 6,
+      "verified_completion": {"raw": null, "reason": "no_owned_tasks"},
+      "on_time_rate": {"raw": null, "reason": "no_owned_tasks"},
+      "active_week_ratio": 0.3,
+      "end_loading": {"raw": null, "reason": "semester_not_finished"},
+      "prs_reviewed": 6,
+      "review_turnaround_hours": {"raw": null, "reason": "no_review_requests"},
+      "collaborative_prs": 0,
+      "eng_timeliness": 2.0,
+      "eng_proactiveness": 1.5,
+      "eng_design": 2.0,
+      "eng_collaboration": 2.0,
+      "tenure_semesters": 1
+    }
+  },
+  "expected": {
+    "percentiles": {
+      "files_majority_owned": {"A": 100, "B": 50, "C": 50, "D": 0},
+      "non_boundary_lines": {"A": 100, "B": 50, "C": 50, "D": 0},
+      "surviving_commits": {"A": 100, "B": 66.66666666666667, "C": 33.333333333333336, "D": 0},
+      "verified_completion": {"A": 100, "B": 50, "C": 0, "D": null},
+      "on_time_rate": {"A": 50, "B": 100, "C": 0, "D": null},
+      "active_week_ratio": {"A": 100, "B": 50, "C": 50, "D": 0},
+      "prs_reviewed": {"A": 100, "B": 66.66666666666667, "C": 0, "D": 33.333333333333336},
+      "review_turnaround_hours": {"A": 0, "B": 100, "C": 50, "D": null},
+      "collaborative_prs": {"A": 100, "B": 50, "C": 50, "D": 0},
+      "eng_timeliness": {"A": 100, "B": 66.66666666666667, "C": 16.666666666666668, "D": 16.666666666666668},
+      "eng_proactiveness": {"A": 66.66666666666667, "B": 100, "C": 33.333333333333336, "D": 0},
+      "eng_design": {"A": 100, "B": 50, "C": 50, "D": 0},
+      "eng_collaboration": {"A": 83.33333333333333, "B": 83.33333333333333, "C": 16.666666666666668, "D": 16.666666666666668},
+      "tenure_semesters": {"A": 100, "B": 66.66666666666667, "C": 16.666666666666668, "D": 16.666666666666668},
+      "end_loading": {"A": null, "B": null, "C": null, "D": null}
+    },
+    "group_sizes": {
+      "files_majority_owned": 4,
+      "non_boundary_lines": 4,
+      "surviving_commits": 4,
+      "verified_completion": 3,
+      "on_time_rate": 3,
+      "active_week_ratio": 4,
+      "end_loading": 0,
+      "prs_reviewed": 4,
+      "review_turnaround_hours": 3,
+      "collaborative_prs": 4,
+      "eng_timeliness": 4,
+      "eng_proactiveness": 4,
+      "eng_design": 4,
+      "eng_collaboration": 4,
+      "tenure_semesters": 4
+    },
+    "missing_reasons": {
+      "A": {"end_loading": "semester_not_finished"},
+      "B": {"end_loading": "semester_not_finished"},
+      "C": {"end_loading": "semester_not_finished"},
+      "D": {"verified_completion": "no_owned_tasks", "on_time_rate": "no_owned_tasks",
+        "end_loading": "semester_not_finished", "review_turnaround_hours": "no_review_requests"}
+    },
+    "buckets": {
+      "A": {"code_ownership": 100, "delivery": 85, "consistency": 100, "review_collaboration": 70, "peer_ratings": 87.5, "club_engagement": 100},
+      "B": {"code_ownership": 54.16666666666667, "delivery": 65, "consistency": 50, "review_collaboration": 71.66666666666667, "peer_ratings": 75, "club_engagement": 66.66666666666667},
+      "C": {"code_ownership": 45.83333333333333, "delivery": 0, "consistency": 50, "review_collaboration": 30, "peer_ratings": 29.166666666666668, "club_engagement": 16.666666666666668},
+      "D": {"code_ownership": 0, "delivery": null, "consistency": 0, "review_collaboration": 19.047619047619047, "peer_ratings": 8.333333333333334, "club_engagement": 16.666666666666668}
+    },
+    "coverage": {"A": 0.94375, "B": 0.94375, "C": 0.94375, "D": 0.69875},
+    "bucket_coverage": {
+      "A": {"code_ownership": 1, "delivery": 1, "consistency": 0.625, "review_collaboration": 1, "peer_ratings": 1, "club_engagement": 1},
+      "B": {"code_ownership": 1, "delivery": 1, "consistency": 0.625, "review_collaboration": 1, "peer_ratings": 1, "club_engagement": 1},
+      "C": {"code_ownership": 1, "delivery": 1, "consistency": 0.625, "review_collaboration": 1, "peer_ratings": 1, "club_engagement": 1},
+      "D": {"code_ownership": 1, "delivery": 0, "consistency": 0.625, "review_collaboration": 0.7, "peer_ratings": 1, "club_engagement": 1}
+    },
+    "overall": {"A": 91.25, "B": 61.666666666666664, "C": 30.333333333333332, "D": 6.696428571428571},
+    "rank": {"A": 1, "B": 2, "C": 3, "D": 4}
+  }
+}

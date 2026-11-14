@@ -1047,8 +1047,15 @@
             "title": "Rankingroup"
           },
           "rankedInGroup": {
-            "type": "integer",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Rankedingroup"
           },
           "comparisonGroup": {
@@ -1175,7 +1182,14 @@
             "title": "Rankingroup"
           },
           "rankedInGroup": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Rankedingroup"
           },
           "tenureSemesters": {

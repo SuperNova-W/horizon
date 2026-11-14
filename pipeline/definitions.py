@@ -42,6 +42,10 @@ from .assets import (
     persist_pr_linked_commit_messages,
     code_and_tenure_metrics,
     code_tenure_metric_integrity,
+    member_scores,
+    member_score_integrity,
+    publish_ranking,
+    ranking_publication_integrity,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
@@ -118,6 +122,8 @@ _ORIGINAL_ASSETS = [
         ranking_run,
         ranked_members,
         code_and_tenure_metrics,
+        member_scores,
+        publish_ranking,
     ]
 (
     peopleportal_projects,
@@ -158,6 +164,8 @@ _ORIGINAL_ASSETS = [
     ranking_run,
     ranked_members,
     code_and_tenure_metrics,
+    member_scores,
+    publish_ranking,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -198,6 +206,8 @@ ALL_ASSETS = [
     ranking_run,
     ranked_members,
     code_and_tenure_metrics,
+    member_scores,
+    publish_ranking,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -221,6 +231,8 @@ ALL_CHECKS = normalize_checks([
         ranking_source_provenance,
         ranked_member_snapshot_integrity,
         code_tenure_metric_integrity,
+        member_score_integrity,
+        ranking_publication_integrity,
     ], _ORIGINAL_ASSETS)
 
 PROJECT_SOURCE_ASSETS = [
@@ -239,8 +251,8 @@ ingest_project_sources = define_asset_job(
 
 weekly_ranking = define_asset_job(
     "weekly_ranking",
-    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics),
-    description="T4.1–T4.2: Open a ranking run, snapshot the roster and calculate code, consistency and tenure metrics.",
+    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics, member_scores, publish_ranking),
+    description="T4.1–T4.5: Open a ranking run, snapshot the roster, score available metrics and publish atomically.",
 )
 weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
@@ -275,7 +287,8 @@ def weekly_sources_schedule(context):
 blame_ownership = define_asset_job(
     "blame_ownership",
     selection=AssetSelection.assets(*ALL_ASSETS)
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, ranking_run, ranked_members, code_and_tenure_metrics),
+    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, ranking_run, ranked_members, code_and_tenure_metrics,
+                            member_scores, publish_ranking),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 

@@ -576,6 +576,43 @@ CREATE TABLE IF NOT EXISTS horizon_api.publication_runs (
 CREATE INDEX IF NOT EXISTS publication_runs_season_history_idx
     ON horizon_api.publication_runs (domain, season_type, season_year, published_at DESC);
 
+-- T4.5 published ranking read models. The pipeline is the only writer; the
+-- current T7.2 grant block below exposes these rows to the existing anon reader.
+CREATE TABLE IF NOT EXISTS horizon_api.ranking_leaderboard (
+    ranking_run_id UUID NOT NULL,
+    season_type TEXT NOT NULL,
+    season_year INT NOT NULL,
+    as_of TIMESTAMPTZ NOT NULL,
+    authentik_user_pk TEXT NOT NULL,
+    project_pk TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    project_name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    comparison_group TEXT NOT NULL,
+    comparison_group_label TEXT NOT NULL,
+    status TEXT NOT NULL,
+    overall_score DOUBLE PRECISION,
+    coverage DOUBLE PRECISION NOT NULL,
+    rank_in_group INT,
+    ranked_in_group INT,
+    tenure_semesters INT NOT NULL,
+    bucket_scores JSONB NOT NULL,
+    PRIMARY KEY (ranking_run_id, authentik_user_pk, project_pk)
+);
+CREATE INDEX IF NOT EXISTS ranking_leaderboard_list
+    ON horizon_api.ranking_leaderboard
+       (ranking_run_id, role, comparison_group, status, rank_in_group);
+CREATE INDEX IF NOT EXISTS ranking_leaderboard_member
+    ON horizon_api.ranking_leaderboard (authentik_user_pk, as_of DESC);
+
+CREATE TABLE IF NOT EXISTS horizon_api.ranking_member_detail (
+    ranking_run_id UUID NOT NULL,
+    authentik_user_pk TEXT NOT NULL,
+    project_pk TEXT NOT NULL,
+    document JSONB NOT NULL,
+    PRIMARY KEY (ranking_run_id, authentik_user_pk, project_pk)
+);
+
 -- Anonymous access is limited to the known published API read models. This
 -- block skips missing tables and the anon role rather than fabricating either.
 -- Track 4 member ranking. Two layers:

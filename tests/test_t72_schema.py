@@ -60,7 +60,7 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
         conn.execute("CREATE TABLE horizon_api.unpublished_calculation_fixture (run_id text PRIMARY KEY, score double precision)")
         conn.execute("INSERT INTO horizon_api.unpublished_calculation_fixture VALUES ('unpublished-run',99)")
         for table, columns in READ_MODELS.items():
-            if table not in {"publications", "publication_runs"}:
+            if table not in {"publications", "publication_runs", "ranking_leaderboard", "ranking_member_detail"}:
                 conn.execute(f"CREATE TABLE horizon_api.{table} ({columns})")
             conn.execute(f"ALTER TABLE horizon_api.{table} ENABLE ROW LEVEL SECURITY")
             conn.execute(f"GRANT ALL PRIVILEGES ON TABLE horizon_api.{table} TO anon")
