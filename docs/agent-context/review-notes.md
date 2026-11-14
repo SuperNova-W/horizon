@@ -33,6 +33,17 @@
   disables Dagster telemetry. Passing acceptance log:
   `horizon-land/t3-1-review-isolated-acceptance.log`; isolated unit log:
   `horizon-land/t3-1-review-local-only-unit.log`.
+- Iteration 4 exports and uses `projectSubteamContext(project, subteam)` from `utils/roles.ts`.
+  It recognizes exact legacy `Leadership`/`Engineering` labels, the established raw-project-name
+  seasonal form, and the current `createNewTeam` form (where `OrgController.createSubTeam` passes
+  the root `friendlyName` as `parentName`). The latter is accepted only if that friendly name
+  regenerates the exact raw project name using `sanitizeGroupName`; the subteam technical name
+  must also exactly match the season-suffixed label. Arbitrary display labels are ignored, so a
+  renamed or spoofed subteam `friendlyName` cannot change verified context. Unknown technical
+  names or missing project season metadata remain unknown; no fuzzy or arbitrary friendly-name
+  match is attempted. The role mapping version and taxonomy are unchanged. Current fixture
+  acceptance uses `OrionFALL2026`, `OrionLeadershipFALL2026`, and
+  `OrionEngineeringFALL2026`; see `horizon-land/t3-1-context-fix-acceptance-spaces.log`.
 
 ## #140 (merged 2026-11-14): Track 4 integration bugs in the API and web UI
 

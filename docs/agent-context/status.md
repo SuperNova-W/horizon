@@ -52,6 +52,16 @@ HTTP, HTTPS, TCP, TLS, fetch and DNS calls, then passed the actual loopback rout
 and T1.1 Dagster consumer. Evidence: `horizon-land/t3-1-review-local-only-unit.log`,
 `t3-1-review-local-only-prettier.log`, and `t3-1-review-isolated-acceptance.log`.
 
+Iteration 4 fixes the raw Authentik subteam wire-name contract through the exported pure
+`projectSubteamContext(project, subteam)` helper in `peopleportal/server/src/utils/roles.ts`.
+The registered HTTP route acceptance now uses realistic generated technical names and seasons;
+the generated SDK, T1.1 client, and `peopleportal_projects` Dagster asset all still consume it
+with tech-lead and engineer roles intact. `pplserver:test-unit` passes 155 tests with zero
+failures/skips, `pplserver:build`, `pplserver:prettier-check`, SDK generation and the normal-path
+loopback acceptance pass. Evidence is in `horizon-land/t3-1-context-fix-unit.log`,
+`t3-1-context-fix-build.log`, `t3-1-context-fix-prettier.log`, and
+`t3-1-context-fix-acceptance-spaces.log`.
+
 ## On `master`
 
 | PR | What | Merged |
