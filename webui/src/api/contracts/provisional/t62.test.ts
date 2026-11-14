@@ -4,45 +4,38 @@ import { describe, it, expect } from 'vitest'
 import { rankingPublication } from './t62'
 
 describe('T6.2 HTTP alignment without enabling live reads', () => {
-  it('keeps draft fields aligned with generated backend models', () => {
+  it('keeps the public client contract aligned with generated backend OpenAPI', () => {
     const schema = JSON.parse(readFileSync('../server/openapi.json', 'utf8'))
     // Horizon is open to everyone: no identity endpoint and no security schemes.
     expect(schema.components.schemas.Me).toBeUndefined()
-    expect(schema.paths['/api/me']).toBeUndefined()
     expect(schema.components.securitySchemes).toBeUndefined()
-    expect(Object.keys(schema.components.schemas.RankingList.properties)).toEqual(
+    expect(schema.paths['/api/v1/semesters']).toBeDefined()
+    expect(schema.paths['/api/v1/rankings/runs']).toBeDefined()
+    expect(schema.paths['/api/v1/rankings/members/{userPk}']).toBeDefined()
+    expect(Object.keys(schema.components.schemas.RankingResponse.properties)).toEqual(
       expect.arrayContaining([
-        'rankingRunId',
-        'asOf',
-        'isFinal',
-        'rubricVersion',
-        'stale',
-        'items',
+        'data',
+        'meta',
         'page',
-        'pageSize',
-        'total',
       ]),
     )
-    expect(schema.paths['/api/rankings/members/{userPk}']).toBeDefined()
-    expect(schema.components.schemas.MemberRow.properties).toHaveProperty('explanations')
-    expect(schema.components.schemas.MemberRow.properties).toHaveProperty('evidence')
-    // Track 4 statuses, so group_too_small rows parse instead of failing validation.
-    expect(schema.components.schemas.RankingRow.properties.status.enum).toEqual([
-      'ranked',
-      'insufficient_data',
-      'group_too_small',
-    ])
+    expect(Object.keys(schema.components.schemas.Metadata.properties)).toEqual(
+      expect.arrayContaining(['runId', 'asOf', 'publishedAt', 'isFinal', 'stale']),
+    )
+    expect(schema.paths['/api/v1/rankings'].get.parameters.map((item: { name: string }) => item.name)).toEqual(
+      expect.arrayContaining(['season', 'run', 'role', 'projectPk', 'status', 'limit', 'offset']),
+    )
   })
-  it('uses run age instead of cache age', () => {
+  it('uses publication time instead of cache age', () => {
     const run = {
-      rankingRunId: 'test-run',
+      runId: 'test-run',
       asOf: '2026-10-31T12:00:00Z',
+      publishedAt: '2026-10-31T12:00:00Z',
       isFinal: false,
-      rubricVersion: 'test-only',
       stale: false,
     }
     expect(rankingPublication(run, Date.parse('2026-11-08T12:00:00Z')).state).toBe('current')
     expect(rankingPublication(run, Date.parse('2026-11-08T12:00:01Z')).state).toBe('stale')
-    expect(rankingPublication({ ...run, stale: true }, Date.parse(run.asOf)).state).toBe('stale')
+    expect(rankingPublication({ ...run, stale: true }, Date.parse(run.publishedAt)).state).toBe('stale')
   })
 })

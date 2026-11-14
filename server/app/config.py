@@ -7,4 +7,4 @@ class Settings(BaseSettings):
 
     # Read-only connection for the public Horizon API. Horizon has no sign-in
     # (decided 2026-11-14), so there are no auth settings here.
-    database_url: SecretStr | None = None
+    api_database_url: SecretStr | None = None

@@ -19,34 +19,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application):
         database = (
-            ReadDatabase(settings.database_url.get_secret_value())
-            if settings.database_url
+            ReadDatabase(settings.api_database_url.get_secret_value())
+            if settings.api_database_url
             else None
         )
         application.state.database = database
         if database:
-            database.open()
+            await database.open()
         try:
             yield
         finally:
             if database:
-                database.close()
+                await database.close()
 
-    application = FastAPI(title="Horizon read API", version="0.1.0", lifespan=lifespan)
-
-    @application.middleware("http")
-    async def no_store(request: Request, call_next):
-        response = await call_next(request)
-        if request.url.path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store"
-        return response
+    application = FastAPI(
+        title="Horizon read API",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/api/v1/docs",
+        openapi_url="/api/v1/openapi.json",
+    )
 
     # Starlette's HTTPException also covers unknown routes and wrong methods,
     # so every error uses the same {"error": {...}} envelope.
     @application.exception_handler(HTTPException)
     async def http_error(request, error):
+        code = {400: "bad_request", 404: "not_found", 503: "unavailable"}.get(
+            error.status_code,
+            "bad_request" if error.status_code < 500 else "unavailable",
+        )
         return JSONResponse(
-            {"error": {"code": f"http_{error.status_code}", "message": error.detail}},
+            {"error": {"code": code, "message": error.detail}},
             status_code=error.status_code,
             headers=error.headers,
         )
@@ -57,11 +60,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(
             {
                 "error": {
-                    "code": "invalid_request",
+                    "code": "bad_request",
                     "message": "Invalid request parameters.",
                 }
             },
-            status_code=422,
+            status_code=400,
         )
 
     @application.exception_handler(PublicationNotFound)
@@ -80,7 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(
             {
                 "error": {
-                    "code": "read_unavailable",
+                    "code": "unavailable",
                     "message": "This Horizon read is not available.",
                 }
             },

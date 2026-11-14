@@ -16,7 +16,7 @@
                 "install-deps"
             ],
             "options": {
-                "command": ".venv/bin/python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000",
+        "command": ".venv/bin/python -m uvicorn main:app --reload --host 127.0.0.1 --port 8054",
                 "cwd": "{projectRoot}"
             }
         },

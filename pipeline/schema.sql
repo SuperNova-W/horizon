@@ -561,6 +561,21 @@ SELECT * FROM dedup;
 -- T7.2: prepare only an empty namespace; feature publishers own read-model tables.
 CREATE SCHEMA IF NOT EXISTS horizon_api;
 
+-- T6.2 immutable publication metadata: publishers insert this in the same
+-- transaction as serving rows and the publication pointer. Historical rows
+-- remain available for API run selection and freshness metadata.
+CREATE TABLE IF NOT EXISTS horizon_api.publication_runs (
+    domain TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    season_type TEXT NOT NULL,
+    season_year INTEGER NOT NULL,
+    as_of TIMESTAMPTZ NOT NULL,
+    published_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (domain, run_id)
+);
+CREATE INDEX IF NOT EXISTS publication_runs_season_history_idx
+    ON horizon_api.publication_runs (domain, season_type, season_year, published_at DESC);
+
 -- Anonymous access is limited to the known published API read models. This
 -- block skips missing tables and the anon role rather than fabricating either.
 DO $t72_public_reads$
@@ -570,7 +585,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
         GRANT USAGE ON SCHEMA horizon_api TO anon;
         FOREACH read_table IN ARRAY ARRAY[
-            'publications', 'ranking_leaderboard', 'ranking_member_detail',
+            'publications', 'publication_runs', 'ranking_leaderboard', 'ranking_member_detail',
             'project_summaries', 'project_detail', 'project_sow_timeline'
         ] LOOP
             IF EXISTS (

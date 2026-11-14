@@ -5,51 +5,75 @@
     "version": "0.1.0"
   },
   "paths": {
-    "/api/semesters": {
+    "/api/v1/semesters": {
       "get": {
         "summary": "Semesters",
-        "operationId": "semesters_api_semesters_get",
+        "operationId": "semesters_api_v1_semesters_get",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Semester"
-                  },
-                  "type": "array",
-                  "title": "Response Semesters Api Semesters Get"
+                  "$ref": "#/components/schemas/Envelope_list_Semester__"
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "404": {
-            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
+            },
+            "description": "Not Found"
           },
           "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -57,11 +81,129 @@
         }
       }
     },
-    "/api/rankings": {
+    "/api/v1/rankings/runs": {
+      "get": {
+        "summary": "Ranking Runs",
+        "operationId": "ranking_runs_api_v1_rankings_runs_get",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_RunOption__"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rankings": {
       "get": {
         "summary": "Rankings",
-        "operationId": "rankings_api_rankings_get",
+        "operationId": "rankings_api_v1_rankings_get",
         "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "current",
+              "title": "Run"
+            }
+          },
           {
             "name": "role",
             "in": "query",
@@ -69,11 +211,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "engineer",
-                    "tech_lead"
-                  ],
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^(engineer|tech_lead)$"
                 },
                 {
                   "type": "null"
@@ -101,62 +240,59 @@
             }
           },
           {
-            "name": "page",
+            "name": "status",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer",
-              "maximum": 1000000,
-              "minimum": 1,
-              "default": 1,
-              "title": "Page"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 25,
-              "title": "Pagesize"
-            }
-          },
-          {
-            "name": "seasonType",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "enum": [
-                "FALL",
-                "SPRING"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(ranked|insufficient_data|group_too_small)$"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string",
-              "title": "Seasontype"
+              "title": "Status"
             }
           },
           {
-            "name": "seasonYear",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2200,
-              "minimum": 2000,
-              "title": "Seasonyear"
-            }
-          },
-          {
-            "name": "run",
+            "name": "limit",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "maxLength": 36,
-              "default": "latest",
-              "title": "Run"
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
             }
           }
         ],
@@ -166,10 +302,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RankingList"
+                  "$ref": "#/components/schemas/RankingResponse"
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -181,16 +327,6 @@
             },
             "description": "Not Found"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -200,14 +336,24 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/api/rankings/members/{userPk}": {
+    "/api/v1/rankings/members/{userPk}": {
       "get": {
         "summary": "Member",
-        "operationId": "member_api_rankings_members__userPk__get",
+        "operationId": "member_api_v1_rankings_members__userPk__get",
         "parameters": [
           {
             "name": "userPk",
@@ -215,33 +361,23 @@
             "required": true,
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 200,
               "title": "Userpk"
             }
           },
           {
-            "name": "seasonType",
+            "name": "season",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "enum": [
-                "FALL",
-                "SPRING"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string",
-              "title": "Seasontype"
-            }
-          },
-          {
-            "name": "seasonYear",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2200,
-              "minimum": 2000,
-              "title": "Seasonyear"
+              "title": "Season"
             }
           },
           {
@@ -250,9 +386,24 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 36,
-              "default": "latest",
+              "default": "current",
               "title": "Run"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
             }
           }
         ],
@@ -262,10 +413,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberDetail"
+                  "$ref": "#/components/schemas/MemberResponse"
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -277,16 +438,6 @@
             },
             "description": "Not Found"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -296,6 +447,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -332,45 +493,39 @@
         ],
         "title": "ApiError"
       },
-      "Bucket": {
+      "Envelope_list_RunOption__": {
         "properties": {
-          "bucketKey": {
-            "type": "string",
-            "title": "Bucketkey"
-          },
-          "weight": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weight"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RunOption"
+            },
+            "type": "array",
+            "title": "Data"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "bucketKey"
+          "data"
         ],
-        "title": "Bucket"
+        "title": "Envelope[list[RunOption]]"
+      },
+      "Envelope_list_Semester__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Semester"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[list[Semester]]"
       },
       "ErrorDetail": {
         "properties": {
@@ -391,83 +546,285 @@
         ],
         "title": "ErrorDetail"
       },
-      "Evidence": {
+      "HTTPValidationError": {
         "properties": {
-          "evidenceId": {
-            "type": "string",
-            "title": "Evidenceid"
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "MemberResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RankingDocument"
+            },
+            "type": "array",
+            "title": "Data"
           },
-          "sourceType": {
-            "type": "string",
-            "title": "Sourcetype"
-          },
-          "reference": {
-            "type": "string",
-            "title": "Reference"
+          "meta": {
+            "$ref": "#/components/schemas/Metadata"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "evidenceId",
-          "sourceType",
-          "reference"
+          "data",
+          "meta"
         ],
-        "title": "Evidence"
+        "title": "MemberResponse"
       },
-      "Explanation": {
+      "Metadata": {
         "properties": {
-          "text": {
+          "runId": {
             "type": "string",
-            "title": "Text"
-          },
-          "modelVersion": {
-            "type": "string",
-            "title": "Modelversion"
-          },
-          "sourceType": {
-            "type": "string",
-            "const": "claude_generated",
-            "title": "Sourcetype",
-            "default": "claude_generated"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "text",
-          "modelVersion"
-        ],
-        "title": "Explanation"
-      },
-      "History": {
-        "properties": {
-          "rankingRunId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Rankingrunid"
+            "title": "Runid"
           },
           "asOf": {
             "type": "string",
             "format": "date-time",
             "title": "Asof"
           },
-          "projectPk": {
+          "publishedAt": {
             "type": "string",
-            "title": "Projectpk"
+            "format": "date-time",
+            "title": "Publishedat"
           },
-          "role": {
+          "isFinal": {
+            "type": "boolean",
+            "title": "Isfinal"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "publishedAt",
+          "isFinal",
+          "stale"
+        ],
+        "title": "Metadata"
+      },
+      "Page": {
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "limit",
+          "offset",
+          "total"
+        ],
+        "title": "Page"
+      },
+      "RankingBucket": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "metricCoverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Metriccoverage"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/RankingMetric"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "weight",
+          "score",
+          "metricCoverage",
+          "note",
+          "metrics"
+        ],
+        "title": "RankingBucket"
+      },
+      "RankingDocument": {
+        "properties": {
+          "rankingRunId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rankingrunid"
+          },
+          "asOf": {
+            "type": "string",
+            "title": "Asof"
+          },
+          "rubricVersion": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rubricversion"
+          },
+          "member": {
+            "$ref": "#/components/schemas/RankingMember"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/RankingOverall"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/RankingBucket"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RankingExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RankingHistory"
+            },
+            "type": "array",
+            "title": "History"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rankingRunId",
+          "asOf",
+          "rubricVersion",
+          "member",
+          "overall",
+          "buckets",
+          "explanation",
+          "history"
+        ],
+        "title": "RankingDocument"
+      },
+      "RankingExplanation": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "dataGaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Datagaps"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "generated": {
+            "type": "boolean",
+            "title": "Generated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "dataGaps",
+          "model",
+          "generated"
+        ],
+        "title": "RankingExplanation"
+      },
+      "RankingHistory": {
+        "properties": {
+          "rankingRunId": {
+            "type": "string",
+            "title": "Rankingrunid"
+          },
+          "asOf": {
+            "type": "string",
+            "title": "Asof"
+          },
+          "status": {
             "type": "string",
             "enum": [
-              "engineer",
-              "tech_lead"
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
             ],
-            "title": "Role"
+            "title": "Status"
           },
           "overallScore": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -478,7 +835,8 @@
           "rankInGroup": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -492,112 +850,91 @@
         "required": [
           "rankingRunId",
           "asOf",
-          "projectPk",
-          "role",
+          "status",
           "overallScore",
           "rankInGroup"
         ],
-        "title": "History"
+        "title": "RankingHistory"
       },
-      "MemberDetail": {
+      "RankingMember": {
         "properties": {
-          "rankingRunId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Rankingrunid"
-          },
-          "asOf": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Asof"
-          },
-          "isFinal": {
-            "type": "boolean",
-            "title": "Isfinal"
-          },
-          "rubricVersion": {
-            "type": "string",
-            "title": "Rubricversion"
-          },
-          "stale": {
-            "type": "boolean",
-            "title": "Stale"
-          },
           "userPk": {
             "type": "string",
+            "minLength": 1,
             "title": "Userpk"
           },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MemberRow"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "history": {
-            "items": {
-              "$ref": "#/components/schemas/History"
-            },
-            "type": "array",
-            "title": "History"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "rankingRunId",
-          "asOf",
-          "isFinal",
-          "rubricVersion",
-          "stale",
-          "userPk",
-          "items",
-          "history"
-        ],
-        "title": "MemberDetail"
-      },
-      "MemberRow": {
-        "properties": {
-          "ranking": {
-            "$ref": "#/components/schemas/RankingRow"
-          },
-          "metrics": {
-            "items": {
-              "$ref": "#/components/schemas/Metric"
-            },
-            "type": "array",
-            "title": "Metrics"
-          },
-          "evidence": {
-            "items": {
-              "$ref": "#/components/schemas/Evidence"
-            },
-            "type": "array",
-            "title": "Evidence"
-          },
-          "explanations": {
-            "items": {
-              "$ref": "#/components/schemas/Explanation"
-            },
-            "type": "array",
-            "title": "Explanations"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "ranking",
-          "metrics",
-          "evidence",
-          "explanations"
-        ],
-        "title": "MemberRow"
-      },
-      "Metric": {
-        "properties": {
-          "metricKey": {
+          "name": {
             "type": "string",
-            "title": "Metrickey"
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "engineer",
+              "tech_lead"
+            ],
+            "title": "Role"
+          },
+          "roleTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roletitle"
+          },
+          "projectPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Projectpk"
+          },
+          "projectName": {
+            "type": "string",
+            "title": "Projectname"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userPk",
+          "name",
+          "role",
+          "roleTitle",
+          "projectPk",
+          "projectName"
+        ],
+        "title": "RankingMember"
+      },
+      "RankingMetric": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "higher_is_better",
+              "lower_is_better"
+            ],
+            "title": "Direction"
+          },
+          "share": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share"
           },
           "rawValue": {
             "anyOf": [
@@ -623,6 +960,18 @@
             ],
             "title": "Percentile"
           },
+          "groupSize": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupsize"
+          },
           "missingReason": {
             "anyOf": [
               {
@@ -633,73 +982,121 @@
               }
             ],
             "title": "Missingreason"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "metricKey"
+          "key",
+          "label",
+          "unit",
+          "direction",
+          "share",
+          "rawValue",
+          "percentile",
+          "groupSize",
+          "missingReason"
         ],
-        "title": "Metric"
+        "title": "RankingMetric"
       },
-      "RankingList": {
+      "RankingOverall": {
         "properties": {
-          "rankingRunId": {
+          "status": {
             "type": "string",
-            "format": "uuid",
-            "title": "Rankingrunid"
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
           },
-          "asOf": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "coverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Coverage"
+          },
+          "rankInGroup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingroup"
+          },
+          "rankedInGroup": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Rankedingroup"
+          },
+          "comparisonGroup": {
             "type": "string",
-            "format": "date-time",
-            "title": "Asof"
+            "title": "Comparisongroup"
           },
-          "isFinal": {
-            "type": "boolean",
-            "title": "Isfinal"
-          },
-          "rubricVersion": {
+          "comparisonGroupLabel": {
             "type": "string",
-            "title": "Rubricversion"
-          },
-          "stale": {
-            "type": "boolean",
-            "title": "Stale"
-          },
-          "items": {
+            "title": "Comparisongrouplabel"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "score",
+          "coverage",
+          "rankInGroup",
+          "rankedInGroup",
+          "comparisonGroup",
+          "comparisonGroupLabel"
+        ],
+        "title": "RankingOverall"
+      },
+      "RankingResponse": {
+        "properties": {
+          "data": {
             "items": {
               "$ref": "#/components/schemas/RankingRow"
             },
             "type": "array",
-            "title": "Items"
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Metadata"
           },
           "page": {
-            "type": "integer",
-            "title": "Page"
-          },
-          "pageSize": {
-            "type": "integer",
-            "title": "Pagesize"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
+            "$ref": "#/components/schemas/Page"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "rankingRunId",
-          "asOf",
-          "isFinal",
-          "rubricVersion",
-          "stale",
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "data",
+          "meta",
+          "page"
         ],
-        "title": "RankingList"
+        "title": "RankingResponse"
       },
       "RankingRow": {
         "properties": {
@@ -742,25 +1139,6 @@
             ],
             "title": "Comparisongrouplabel"
           },
-          "overallScore": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Overallscore"
-          },
-          "coverage": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Coverage"
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -770,11 +1148,25 @@
             ],
             "title": "Status"
           },
+          "overallScore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overallscore"
+          },
+          "coverage": {
+            "type": "number",
+            "title": "Coverage"
+          },
           "rankInGroup": {
             "anyOf": [
               {
-                "type": "integer",
-                "minimum": 1.0
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -784,15 +1176,25 @@
           },
           "rankedInGroup": {
             "type": "integer",
-            "minimum": 0.0,
             "title": "Rankedingroup"
           },
-          "buckets": {
-            "items": {
-              "$ref": "#/components/schemas/Bucket"
+          "tenureSemesters": {
+            "type": "integer",
+            "title": "Tenuresemesters"
+          },
+          "bucketScores": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
-            "type": "array",
-            "title": "Buckets"
+            "type": "object",
+            "title": "Bucketscores"
           }
         },
         "additionalProperties": false,
@@ -804,15 +1206,53 @@
           "projectName",
           "role",
           "comparisonGroup",
-          "coverage",
+          "comparisonGroupLabel",
           "status",
+          "overallScore",
+          "coverage",
+          "rankInGroup",
           "rankedInGroup",
-          "buckets"
+          "tenureSemesters",
+          "bucketScores"
         ],
         "title": "RankingRow"
       },
+      "RunOption": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "isFinal": {
+            "type": "boolean",
+            "title": "Isfinal"
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "title": "Iscurrent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "isFinal",
+          "isCurrent"
+        ],
+        "title": "RunOption"
+      },
       "Semester": {
         "properties": {
+          "season": {
+            "type": "string",
+            "title": "Season"
+          },
           "seasonType": {
             "type": "string",
             "enum": [
@@ -823,18 +1263,65 @@
           },
           "seasonYear": {
             "type": "integer",
-            "maximum": 2200.0,
-            "minimum": 2000.0,
             "title": "Seasonyear"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Domains"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "season",
           "seasonType",
-          "seasonYear"
+          "seasonYear",
+          "domains"
         ],
         "title": "Semester"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     }
   }

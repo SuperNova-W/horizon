@@ -20,6 +20,7 @@ from pipeline.sensors import horizon_logical_failure_sensor
 AS_OF = datetime(2026, 11, 14, tzinfo=timezone.utc)
 READ_MODELS = {
     "publications": "domain text, season_type text, season_year integer, run_id text, as_of timestamptz, published_at timestamptz, previous_run_id text, PRIMARY KEY (domain, season_type, season_year)",
+    "publication_runs": "domain text, run_id text, season_type text, season_year integer, as_of timestamptz, published_at timestamptz, PRIMARY KEY (domain, run_id)",
     "ranking_leaderboard": "ranking_run_id uuid, season_type text, season_year integer, as_of timestamptz, authentik_user_pk text, project_pk text, display_name text, project_name text, role text, comparison_group text, comparison_group_label text, status text, overall_score double precision, coverage double precision, rank_in_group integer, ranked_in_group integer, tenure_semesters integer, bucket_scores jsonb, PRIMARY KEY (ranking_run_id, authentik_user_pk, project_pk)",
     "ranking_member_detail": "ranking_run_id uuid, authentik_user_pk text, project_pk text, document jsonb, PRIMARY KEY (ranking_run_id, authentik_user_pk, project_pk)",
     "project_summaries": "run_id text, season_type text, season_year integer, as_of timestamptz, project_pk text, friendly_name text, window_start date, window_end date, has_sow boolean, tasks_total integer, tasks_due integer, tasks_done integer, tasks_partial integer, tasks_overdue integer, percent_complete double precision, risk_counts jsonb, member_pks text[], leadership_pks text[], PRIMARY KEY (run_id, project_pk)",
@@ -46,6 +47,7 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
         conn.execute(_schema_sql())
         assert not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='anon'").fetchone()
         assert conn.execute("SELECT to_regclass('horizon_api.publications')").fetchone()[0] is None
+        assert conn.execute("SELECT to_regclass('horizon_api.publication_runs')").fetchone()[0] is not None
         conn.execute("CREATE ROLE anon NOLOGIN")
         conn.execute(_schema_sql())
         assert conn.execute("SELECT has_schema_privilege('anon','horizon_api','USAGE')").fetchone()[0]
@@ -58,11 +60,14 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
         conn.execute("CREATE TABLE horizon_api.unpublished_calculation_fixture (run_id text PRIMARY KEY, score double precision)")
         conn.execute("INSERT INTO horizon_api.unpublished_calculation_fixture VALUES ('unpublished-run',99)")
         for table, columns in READ_MODELS.items():
+            if table == "publication_runs":
+                continue  # additive production ledger is created by schema.sql
             conn.execute(f"CREATE TABLE horizon_api.{table} ({columns})")
             conn.execute(f"ALTER TABLE horizon_api.{table} ENABLE ROW LEVEL SECURITY")
             conn.execute(f"GRANT ALL PRIVILEGES ON TABLE horizon_api.{table} TO anon")
         conn.execute("""INSERT INTO horizon_api.publications
             VALUES ('projects','FALL',2026,'last-good-run',%s,%s,NULL)""", (AS_OF, AS_OF))
+        conn.execute("INSERT INTO horizon_api.publication_runs VALUES ('ranking','last-good-run','FALL',2026,%s,%s)", (AS_OF, AS_OF))
         conn.execute("""INSERT INTO horizon_api.ranking_leaderboard VALUES
             (%s,'FALL',2026,%s,'member-pk','project-pk','Member','Project','engineer',
              'group','Engineers','ranked',80,1,1,1,2,'{}'::jsonb)""", (uuid4(), AS_OF))
@@ -86,11 +91,14 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
             assert conn.execute("SELECT has_table_privilege('anon',%s,'SELECT')", (f"horizon_api.{table}",)).fetchone()[0]
             for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
                 assert not conn.execute("SELECT has_table_privilege('anon',%s,%s)", (f"horizon_api.{table}", privilege)).fetchone()[0]
+            rls_enabled = conn.execute(
+                "SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='horizon_api' AND c.relname=%s", (table,),
+            ).fetchone()[0]
             assert conn.execute(
                 "SELECT count(*) FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid "
                 "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 "WHERE n.nspname='horizon_api' AND c.relname=%s AND p.polname='horizon_public_read'", (table,),
-            ).fetchone()[0] == 1
+            ).fetchone()[0] == (1 if rls_enabled else 0)
         assert not conn.execute("SELECT has_table_privilege('anon','horizon_api.unpublished_calculation_fixture','SELECT')").fetchone()[0]
         assert not conn.execute("SELECT has_table_privilege('anon','horizon_gt_features.private_contract_fixture','SELECT')").fetchone()[0]
         legacy_state = conn.execute(

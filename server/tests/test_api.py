@@ -1,264 +1,286 @@
-from datetime import datetime, timedelta, timezone
-from uuid import UUID
-
 import psycopg
-import pytest
-from pydantic import ValidationError
+from fastapi.testclient import TestClient
 
-from app.models import metadata
-from app.ports import get_store
-
-PARAMS = {"seasonType": "FALL", "seasonYear": 2026}
+from app.config import Settings
+from app.main import create_app
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["/api/semesters", "/api/rankings", "/api/rankings/members/fiction-user-1"],
-)
-def test_reads_are_public(api, path):
-    # No Authorization header: Horizon is open to everyone.
-    response = api[0].get(path, params=PARAMS)
+def test_public_endpoints_default_season_and_envelopes(api):
+    client, _ = api
+    semesters = client.get("/api/v1/semesters")
+    assert semesters.status_code == 200
+    assert semesters.json() == {
+        "data": [
+            {
+                "season": "SPRING-2027",
+                "seasonType": "SPRING",
+                "seasonYear": 2027,
+                "domains": ["projects"],
+            },
+            {
+                "season": "FALL-2026",
+                "seasonType": "FALL",
+                "seasonYear": 2026,
+                "domains": ["ranking", "ranking_final"],
+            },
+        ]
+    }
+    assert client.get("/api/v1/rankings").status_code == 404
+    response = client.get("/api/v1/rankings?season=FALL-2026")
     assert response.status_code == 200
-    assert "www-authenticate" not in response.headers
-    assert response.headers["cache-control"] == "no-store"
+    payload = response.json()
+    assert payload["meta"]["runId"] == "00000000-0000-0000-0000-000000000002"
+    assert payload["meta"]["isFinal"] is False
+    assert payload["meta"]["stale"] is False
+    assert payload["page"] == {"limit": 50, "offset": 0, "total": 4}
+    assert response.headers["cache-control"] == "public, max-age=300"
+    assert "authorization" not in response.request.headers
 
 
-def test_semesters_and_no_identity_endpoint(api):
-    client = api[0]
-    assert client.get("/api/semesters").json() == [
-        {"seasonType": "FALL", "seasonYear": 2026}
-    ]
-    assert client.get("/api/me").status_code == 404
-
-
-@pytest.mark.parametrize(
-    "selection,expected", [("latest", 3), ("final", 2), (str(UUID(int=1)), 1)]
-)
-def test_selection(api, selection, expected):
-    response = api[0].get("/api/rankings", params={**PARAMS, "run": selection})
-    assert response.status_code == 200
-    assert response.json()["rankingRunId"] == str(UUID(int=expected))
-    assert response.json()["stale"] is True
-
-
-@pytest.mark.parametrize(
-    "selection",
-    [str(UUID(int=4)), str(UUID(int=5)), str(UUID(int=6)), str(UUID(int=99))],
-)
-def test_non_complete_or_wrong_semester_not_returned(api, selection):
+def test_run_current_final_and_historical_published_run(api, database_url):
+    client, _ = api
     assert (
-        api[0]
-        .get("/api/rankings", params={**PARAMS, "run": selection})
-        .status_code
+        client.get("/api/v1/rankings?season=FALL-2026&run=current").json()["meta"][
+            "runId"
+        ]
+        == "00000000-0000-0000-0000-000000000002"
+    )
+    final = client.get("/api/v1/rankings?season=FALL-2026&run=final").json()
+    assert (
+        final["meta"]["runId"] == "00000000-0000-0000-0000-000000000001"
+        and final["meta"]["isFinal"] is True
+    )
+    assert (
+        client.get(
+            "/api/v1/rankings?run=00000000-0000-0000-0000-000000000001"
+        ).status_code
+        == 404
+    )
+    historical = client.get(
+        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
+    ).json()
+    assert historical["meta"]["runId"] == "00000000-0000-0000-0000-000000000001"
+    assert historical["meta"]["asOf"] != historical["meta"]["publishedAt"]
+    assert historical["meta"]["stale"] is True
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publication_runs SET published_at=now()-interval '8 days'+interval '1 second' WHERE run_id='00000000-0000-0000-0000-000000000001'"
+        )
+    boundary = client.get(
+        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
+    ).json()
+    assert boundary["meta"]["stale"] is False
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publication_runs SET published_at=now()-interval '8 days'-interval '1 second' WHERE run_id='00000000-0000-0000-0000-000000000001'"
+        )
+    beyond = client.get(
+        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
+    ).json()
+    assert beyond["meta"]["stale"] is True
+    runs = client.get("/api/v1/rankings/runs?season=FALL-2026").json()["data"]
+    assert [r["runId"] for r in runs] == [
+        "00000000-0000-0000-0000-000000000002",
+        "00000000-0000-0000-0000-000000000001",
+    ]
+    assert runs[0]["isCurrent"] and runs[1]["isFinal"]
+
+
+def test_latest_season_comes_from_any_publication_domain(api):
+    client, _ = api
+    latest = client.get("/api/v1/rankings/runs")
+    assert latest.status_code == 200 and latest.json()["data"] == []
+    assert (
+        client.get(
+            "/api/v1/rankings?run=00000000-0000-0000-0000-000000000001"
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000003"
+        ).status_code
         == 404
     )
 
 
-def test_final_never_falls_back(api):
-    for run in api[2].publications:
-        run.is_final = False
+def test_filtering_pagination_stable_ordering_and_null_ranks(api):
+    client, _ = api
+    params = {
+        "season": "FALL-2026",
+        "role": "engineer",
+        "projectPk": "project-a",
+        "status": "ranked",
+        "limit": 1,
+        "offset": 1,
+    }
+    result = client.get("/api/v1/rankings", params=params).json()
+    assert result["page"] == {"limit": 1, "offset": 1, "total": 2}
+    assert result["data"][0]["userPk"] == "person-002"
+    assert result["data"][0]["bucketScores"] == {"delivery": 80}
+    unranked = client.get("/api/v1/rankings?season=FALL-2026&role=tech_lead").json()[
+        "data"
+    ]
+    assert [r["name"] for r in unranked] == ["Uma", "Zara"]
+    assert all(r["rankInGroup"] is None and r["overallScore"] is None for r in unranked)
+
+
+def test_member_documents_return_as_list_for_multiple_projects(api):
+    client, _ = api
+    response = client.get("/api/v1/rankings/members/person-001?season=FALL-2026")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert [doc["member"]["projectPk"] for doc in data] == ["project-a", "project-b"]
+    assert data[0]["overall"]["score"] == 91
+    assert "email" not in data[0]["member"] and "private" not in response.text.lower()
     assert (
-        api[0].get("/api/rankings", params={**PARAMS, "run": "final"}).status_code
+        client.get("/api/v1/rankings/members/absent?season=FALL-2026").status_code
         == 404
     )
-
-
-def test_stable_pagination_and_filters(api):
-    client = api[0]
-    first = client.get("/api/rankings", params={**PARAMS, "pageSize": 2}).json()
-    second = client.get(
-        "/api/rankings", params={**PARAMS, "pageSize": 2, "page": 2}
-    ).json()
-    assert [row["userPk"] for row in first["items"] + second["items"]] == [
-        f"fiction-user-{index}" for index in range(1, 5)
-    ]
-    assert first["total"] == second["total"] == 4
-    filtered = client.get(
-        "/api/rankings",
-        params={**PARAMS, "role": "engineer", "projectPk": "fiction-project"},
-    ).json()
-    assert len(filtered["items"]) == 2
     assert (
-        client.get("/api/rankings", params={**PARAMS, "projectPk": "absent"}).json()[
-            "items"
-        ]
-        == []
+        client.get(
+            "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000099"
+        ).status_code
+        == 404
     )
     assert (
-        client.get("/api/rankings", params={**PARAMS, "page": 3, "pageSize": 2}).json()[
-            "items"
-        ]
-        == []
+        client.get("/api/v1/rankings?run=final&season=SPRING-2026").status_code == 404
     )
-    spring = client.get(
-        "/api/rankings", params={**PARAMS, "seasonType": "SPRING"}
-    ).json()
-    assert spring["rankingRunId"] == str(UUID(int=6))
 
 
-def test_missing_scores_metrics_and_history(api):
-    client = api[0]
-    response = client.get("/api/rankings/members/fiction-user-4", params=PARAMS)
-    assert response.status_code == 200
-    detail = response.json()
-    row = detail["items"][0]
-    assert row["ranking"]["overallScore"] is None
-    assert row["ranking"]["rankInGroup"] is None
-    assert row["evidence"] == row["explanations"] == []
-    assert row["metrics"][0]["rawValue"] is None
-    assert row["metrics"][0]["missingReason"]
-    assert len(detail["history"]) == 3
-    assert all(item["overallScore"] is None for item in detail["history"])
-    detail = client.get("/api/rankings/members/fiction-user-1", params=PARAMS).json()
-    assert len({item["overallScore"] for item in detail["history"]}) == 3
-    assert detail["items"][0]["explanations"][0]["sourceType"] == "claude_generated"
-    assert detail["items"][0]["evidence"][0]["sourceType"] == "fixture"
-    assert client.get("/api/rankings/members/absent", params=PARAMS).status_code == 404
+def test_etag_304_and_normalized_filters(api):
+    client, _ = api
+    first = client.get("/api/v1/rankings?season=FALL-2026&limit=2")
+    cached = client.get(
+        "/api/v1/rankings?limit=2&season=FALL-2026",
+        headers={"If-None-Match": first.headers["etag"]},
+    )
+    assert cached.status_code == 304 and cached.content == b""
+    changed = client.get(
+        "/api/v1/rankings?season=FALL-2026&limit=3",
+        headers={"If-None-Match": first.headers["etag"]},
+    )
+    assert (
+        changed.status_code == 200 and changed.headers["etag"] != first.headers["etag"]
+    )
+    detail = client.get("/api/v1/rankings/members/person-001?season=FALL-2026")
+    assert (
+        client.get(
+            "/api/v1/rankings/members/person-001?season=FALL-2026",
+            headers={"If-None-Match": detail.headers["etag"]},
+        ).status_code
+        == 304
+    )
+    explicit = client.get(
+        "/api/v1/rankings/members/person-001?season=FALL-2026&run=00000000-0000-0000-0000-000000000002",
+        headers={"If-None-Match": detail.headers["etag"]},
+    )
+    assert explicit.status_code == 304
 
 
-@pytest.mark.parametrize(
-    "parameters",
-    [
-        {"seasonType": "SUMMER"},
-        {"seasonYear": 1999},
-        {"page": 0},
-        {"pageSize": 101},
-        {"pageSize": -1},
-        {"role": "admin"},
-        {"run": "invalid-secret-test"},
-        {"projectPk": ""},
-    ],
-)
-def test_invalid_parameters(api, parameters):
-    response = api[0].get("/api/rankings", params={**PARAMS, **parameters})
-    assert response.status_code == 422
-    assert "invalid-secret-test" not in response.text
-
-
-def test_db_failure_is_safe(api):
-    def broken():
-        raise psycopg.OperationalError(
-            "postgresql://private:secret@db/private SELECT private"
+def test_runs_etag_tracks_new_publications_and_pointer_state(api, database_url):
+    client, _ = api
+    initial = client.get("/api/v1/rankings/runs?season=FALL-2026")
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO horizon_api.publication_runs VALUES ('ranking','00000000-0000-0000-0000-000000000003','FALL',2026,now(),now())"
+        )
+        conn.execute(
+            "UPDATE horizon_api.publications SET run_id='00000000-0000-0000-0000-000000000003',previous_run_id='00000000-0000-0000-0000-000000000002' WHERE domain='ranking'"
+        )
+    changed = client.get(
+        "/api/v1/rankings/runs?season=FALL-2026",
+        headers={"If-None-Match": initial.headers["etag"]},
+    )
+    assert (
+        changed.status_code == 200
+        and changed.headers["etag"] != initial.headers["etag"]
+    )
+    assert changed.json()["data"][0]["isCurrent"] is True
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publications SET run_id='00000000-0000-0000-0000-000000000002',previous_run_id='00000000-0000-0000-0000-000000000001' WHERE domain='ranking'"
+        )
+        conn.execute(
+            "DELETE FROM horizon_api.publication_runs WHERE run_id='00000000-0000-0000-0000-000000000003'"
         )
 
-    api[1].dependency_overrides[get_store] = broken
-    response = api[0].get("/api/rankings", params=PARAMS)
+
+def test_rank_and_member_etags_track_final_metadata(api, database_url):
+    client, _ = api
+    ranking_url = "/api/v1/rankings?season=FALL-2026"
+    first = client.get(ranking_url)
+    detail_url = "/api/v1/rankings/members/person-001?season=FALL-2026"
+    detail = client.get(detail_url)
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publications SET run_id='00000000-0000-0000-0000-000000000002' WHERE domain='ranking_final'"
+        )
+    changed = client.get(ranking_url, headers={"If-None-Match": first.headers["etag"]})
+    changed_detail = client.get(
+        detail_url, headers={"If-None-Match": detail.headers["etag"]}
+    )
+    assert changed.status_code == changed_detail.status_code == 200
+    assert changed.headers["etag"] != first.headers["etag"]
+    assert changed_detail.headers["etag"] != detail.headers["etag"]
+    assert changed.json()["meta"]["isFinal"] is True
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publications SET run_id='00000000-0000-0000-0000-000000000001' WHERE domain='ranking_final'"
+        )
+
+
+def test_bad_requests_and_missing_publication_use_typed_envelopes(api):
+    client, _ = api
+    bad = client.get("/api/v1/rankings?season=SUMMER-2026")
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_request"
+    assert client.get("/api/v1/rankings?limit=201").status_code == 400
+    assert client.get("/api/v1/rankings?role=designer").status_code == 400
+    docs = client.get("/api/v1/openapi.json")
+    assert docs.status_code == 200 and "/api/v1/rankings" in docs.json()["paths"]
+    assert client.get("/api/v1/docs").status_code == 200
+
+
+def test_missing_database_fails_closed_with_unavailable_envelope():
+    with TestClient(create_app(Settings(_env_file=None))) as client:
+        response = client.get("/api/v1/semesters")
     assert response.status_code == 503
-    assert "secret" not in response.text and "SELECT" not in response.text
+    assert response.json()["error"]["code"] == "unavailable"
 
 
-def test_unbound_store_fails_closed(api):
-    client, application, _ = api
-    del application.dependency_overrides[get_store]
-    assert client.get("/api/semesters").status_code == 503
-    assert client.get("/api/rankings", params=PARAMS).status_code == 503
+def test_read_only_anon_boundary_and_three_data_query_budget(api, database_url):
+    client, app = api
+    db = app.state.database
+    calls = []
+    original = db.fetch
 
+    async def count_queries(conn, query, params=()):
+        calls.append(query)
+        return await original(conn, query, params)
 
-def test_staleness_boundary(api):
-    now = datetime.now(timezone.utc)
-    run = api[2].publications[0]
-    run.as_of = now - timedelta(days=8)
-    assert metadata(run, now)["stale"] is False
-    run.as_of -= timedelta(microseconds=1)
-    assert metadata(run, now)["stale"] is True
-
-
-def test_missing_data_model_rejects_numeric_score(api):
-    row = api[2].rows(UUID(int=1))[-2].ranking.model_dump()
-    row.update(status="insufficient_data", overall_score=0)
-    from app.models import RankingRow
-
-    with pytest.raises(ValidationError):
-        RankingRow(**row)
-
-
-def test_docs_and_openapi(api):
-    client = api[0]
-    assert client.get("/").json() == {"Hello": "World from Horizon Server"}
-    assert client.get("/docs").status_code == 200
-    schema = client.get("/openapi.json").json()
-    assert "/api/me" not in schema["paths"]
-    for path in ("/api/semesters", "/api/rankings", "/api/rankings/members/{userPk}"):
-        assert "security" not in schema["paths"][path]["get"]
-    assert "securitySchemes" not in schema.get("components", {})
-
-
-def test_track4_member_statuses_and_bucket_scores():
-    from app.models import RankingRow
-
-    base = dict(
-        user_pk="u",
-        name="Name",
-        project_pk="p",
-        project_name="P",
-        role="engineer",
-        comparison_group="project:p:engineer",
-        comparison_group_label="Engineers on P",
-        coverage=0.9,
-        ranked_in_group=1,
+    db.fetch = count_queries
+    response = client.get("/api/v1/rankings?season=FALL-2026&limit=2")
+    assert response.status_code == 200 and len(calls) == 3
+    calls.clear()
+    assert (
+        client.get("/api/v1/rankings/members/person-001?season=FALL-2026").status_code
+        == 200
     )
-    small = RankingRow(**base, status="group_too_small", buckets=[])
-    assert small.overall_score is None and small.rank_in_group is None
-    with pytest.raises(ValidationError):
-        RankingRow(**base, status="group_too_small", rank_in_group=1, buckets=[])
-    ranked = RankingRow(
-        **base,
-        status="ranked",
-        overall_score=74.1,
-        rank_in_group=1,
-        bucket_scores={"code_ownership": 71.2, "delivery": None},
-    )
-    assert [(b.bucket_key, b.score, b.weight) for b in ranked.buckets] == [
-        ("code_ownership", 71.2, None),
-        ("delivery", None, None),
-    ]
+    assert len(calls) == 2
+    with psycopg.connect(database_url) as conn:
+        conn.execute("SET ROLE anon")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("SELECT * FROM horizon_ranking.private_rows")
+        conn.rollback()
+        conn.execute("SET ROLE anon")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("UPDATE horizon_api.publications SET run_id='mutated'")
 
 
-def test_unpublished_track4_runs_are_never_selected(api):
-    store = api[2]
-    for run in store.publications:
-        if run.status == "published":
-            run.status = "scored"
-    assert api[0].get("/api/rankings", params=PARAMS).status_code == 404
-
-
-def test_unranked_rows_sorted_by_name(api):
-    client, _, store = api
-    original = store.rows
-
-    def rows(run_id):
-        values = original(run_id)
-        for item, name in zip(values, ("Zed", "Amy", "Cara", "Bea")):
-            item.ranking.name = name
-            if item.ranking.comparison_group == "b":
-                item.ranking.status = "insufficient_data"
-                item.ranking.overall_score = item.ranking.rank_in_group = None
-        return values
-
-    store.rows = rows
-    items = client.get("/api/rankings", params=PARAMS).json()["items"]
-    assert [i["name"] for i in items if i["comparisonGroup"] == "b"] == ["Cara", "Zed"]
-
-
-def test_history_stops_at_selected_run(api):
-    client = api[0]
-    older = client.get(
-        "/api/rankings/members/fiction-user-1",
-        params={**PARAMS, "run": str(UUID(int=1))},
-    ).json()
-    assert [h["rankingRunId"] for h in older["history"]] == [str(UUID(int=1))]
-    latest = client.get("/api/rankings/members/fiction-user-1", params=PARAMS).json()
-    assert len(latest["history"]) == 3
-
-
-def test_unknown_route_uses_error_envelope(api):
-    response = api[0].get("/api/does-not-exist")
-    assert response.status_code == 404
-    assert response.json() == {"error": {"code": "http_404", "message": "Not Found"}}
-
-
-def test_pool_disables_prepared_statements():
-    from app.db import ReadDatabase
-
-    database = ReadDatabase("postgresql://user@localhost:6543/postgres")
-    assert database.pool.kwargs["prepare_threshold"] is None
+import pytest
