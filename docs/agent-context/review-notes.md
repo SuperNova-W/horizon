@@ -150,6 +150,12 @@ no production operation was performed by this branch.
   co-author emails resolving to the same Authentik PK, preferring the author credit. PR fallback
   is suppressed only by a currently active default-branch commit, so a force-pushed-away commit
   can remain visible through its PR history. A squash PR's original commits remain `pr_branch`.
+- Valid repeated co-author trailers with the same exact email are deduplicated in trailer order
+  (first name wins) before persistence; the count is included in parser metadata. Unresolved and
+  ambiguous history-only authors/co-authors remain visible through the shared identity resolver.
+- Persisted commit and co-author counts originate from the resolved input, then reconcile against
+  the latest-state database rows before the run manifest can complete. The warning check compares
+  current-run persisted summaries against current-run persisted commit rows.
 - Latest-state limitation: a later run marks missing default-branch commits inactive and replaces
   the co-author rows for seen commits. It cannot reconstruct the old branch roster or status for
   a historical `as_of`; consumers should treat it as present-state history with authored dates.

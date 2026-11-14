@@ -37,7 +37,7 @@ def _resolve(raw_name: str, email: str, identities: list[IdentityCluster]):
 
 @asset(key_prefix=["horizon_gt_features"], group_name="03_parse", kinds={"git"},
        owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T2.6"},
-       description="Parses the captured default-branch Git log and resolves every author through the shared roster identity clusters.",
+       description="T2.6: parses the captured default-branch Git log and resolves every author through the shared roster identity clusters.",
        metadata={"schema":"horizon_gt_features", "spec":"T2.6", "grain":"one row per default-branch commit", "null_semantics":"unmatched or ambiguous author identity remains NULL"})
 def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCapture,
                        identity_clusters: list[IdentityCluster]) -> list[ResolvedCommit]:
@@ -47,6 +47,7 @@ def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCaptu
     resolved = []
     malformed = sum(c.malformed_trailers for c in commits)
     coauthor_count = 0
+    duplicate_coauthor_count = sum(c.duplicate_coauthors for c in commits)
     for commit in commits:
         pk, method = _resolve(commit.author_name, commit.author_email, identity_clusters)
         coauthors = []
@@ -60,46 +61,53 @@ def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCaptu
         "unresolved_authors": MetadataValue.int(sum(r.authentik_user_pk is None for r in resolved)),
         "unresolved_coauthors": MetadataValue.int(sum(c.authentik_user_pk is None for r in resolved for c in r.coauthors)),
         "coauthor_rows": MetadataValue.int(coauthor_count), "malformed_trailers": MetadataValue.int(malformed),
+        "duplicate_coauthor_trailers": MetadataValue.int(duplicate_coauthor_count),
         "null_semantics": MetadataValue.text("ambiguous and unmatched identities remain NULL")})
     return resolved
 
 
 @asset(ins={"git_commit_history": AssetIn(key=["horizon_gt_features", "git_commit_history"])}, key_prefix=["horizon_gt_features"], group_name="07_database", kinds={"postgres"},
        owners=["yash.ponnaganti@gmail.com"], tags={"spec":"T2.6"},
-       description="Atomically upserts latest default-branch commits and replaces co-author rows for the repository.",
+       description="T2.6: atomically upserts latest default-branch commits and replaces co-author rows for the repository.",
        metadata={"schema":"horizon_gt_features", "spec":"T2.6", "grain":"latest state per organization, repository, commit", "run_column":"last_seen_run_id", "null_semantics":"unresolved authors and co-authors retain NULL Authentik PKs"})
 def persist_git_commit_history(context: AssetExecutionContext, feature_store_schema: str,
         pipeline_run_started: str, gitea_repository: Repository,
-        git_commit_history: list[ResolvedCommit], postgres: PostgresResource) -> int:
+        git_commit_history: list[ResolvedCommit], postgres: PostgresResource) -> dict[str, int]:
     if feature_store_schema != "horizon_gt_features":
         raise ValueError("feature store schema must be applied before commit history persistence")
     if pipeline_run_started != context.run.run_id:
         raise ValueError("history run ID does not match Dagster run")
-    persisted = postgres.write_git_commit_history(pipeline_run_started, gitea_repository.org,
+    expected = postgres.write_git_commit_history(pipeline_run_started, gitea_repository.org,
                                                    gitea_repository.name, git_commit_history)
     with postgres.connect() as connection:
+        commit_rows = connection.execute("SELECT count(*) FROM horizon_gt_features.git_commits WHERE last_seen_run_id=%s", (pipeline_run_started,)).fetchone()[0]
         coauthor_rows = connection.execute("""SELECT count(*) FROM horizon_gt_features.git_commit_coauthors c
             JOIN horizon_gt_features.git_commits g USING (organization,repository,commit_sha)
             WHERE g.last_seen_run_id=%s""", (pipeline_run_started,)).fetchone()[0]
         inactive_rows = connection.execute("""SELECT count(*) FROM horizon_gt_features.git_commits
             WHERE organization=%s AND repository=%s AND NOT on_default_branch""",
             (gitea_repository.org, gitea_repository.name)).fetchone()[0]
+    if expected["git_commits"] != commit_rows or expected["git_commit_coauthors"] != coauthor_rows:
+        raise RuntimeError("persisted commit/co-author rows do not match the resolved history input")
+    unresolved_authors = sum(row.authentik_user_pk is None for row in git_commit_history)
+    unresolved_coauthors = sum(author.authentik_user_pk is None for row in git_commit_history for author in row.coauthors)
     context.add_output_metadata({"run_id": MetadataValue.text(pipeline_run_started),
-        "persisted_rows": MetadataValue.int(persisted), "git_commits": MetadataValue.int(persisted),
-        "git_commit_coauthors": MetadataValue.int(coauthor_rows),
+        "persisted_rows": MetadataValue.int(expected["git_commits"]),
+        "git_commits": MetadataValue.int(expected["git_commits"]),
+        "git_commit_coauthors": MetadataValue.int(expected["git_commit_coauthors"]),
+        "unresolved_authors": MetadataValue.int(unresolved_authors),
+        "unresolved_coauthors": MetadataValue.int(unresolved_coauthors),
         "last_seen_run_id": MetadataValue.text(pipeline_run_started),
         "inactive_historical_commits": MetadataValue.int(inactive_rows),
         "null_semantics": MetadataValue.text("unmatched and ambiguous identities remain NULL")})
-    return persisted
+    return expected
 
 from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, asset_check
-from ..blame_parser import BlameRecord
-from ..blame_summary import summarize_blame
 
 
 @asset_check(asset=git_commit_history, name="commit_log_parses_completely", blocking=True,
              additional_ins={"blame_capture": AssetIn(key="blame_capture")},
-             description="Every captured record separator yields exactly one parsed Git commit.")
+             description="T2.6: every captured record separator yields exactly one parsed Git commit.")
 def commit_log_parses_completely(blame_capture: BlameCapture,
                                  git_commit_history: list[ResolvedCommit]) -> AssetCheckResult:
     passed = blame_capture.commit_log_records == len(git_commit_history)
@@ -110,17 +118,22 @@ def commit_log_parses_completely(blame_capture: BlameCapture,
 
 
 @asset_check(asset=git_commit_history, name="blame_summary_commits_in_history",
-             additional_ins={"blame_capture": AssetIn(key="blame_capture"),
-                             "blame_records": AssetIn(key="blame_records"),
-                             "identity_clusters": AssetIn(key="identity_clusters")},
-             description="Warns when non-boundary blame summaries are absent from captured commit history; merge commits may be omitted.")
-def blame_summary_commits_in_history(blame_capture: BlameCapture,
-        git_commit_history: list[ResolvedCommit], blame_records: list[BlameRecord],
-        identity_clusters: list[IdentityCluster]) -> AssetCheckResult:
-    history = {row.commit.commit_sha for row in git_commit_history}
-    summaries = summarize_blame(blame_records, identity_clusters)
-    missing = sorted({row.commit_sha for row in summaries
-                      if not row.reaches_history_boundary and row.commit_sha not in history})
+             additional_ins={
+                 "persist_git_commit_history": AssetIn(key=["horizon_gt_features", "persist_git_commit_history"]),
+                 "persist_blame_commit_summary": AssetIn(key=["horizon_gt_features", "persist_blame_commit_summary"]),
+             },
+             description="Warns when a persisted non-boundary blame summary has no matching persisted commit; merge commits may be omitted.")
+def blame_summary_commits_in_history(context: AssetCheckExecutionContext,
+        persist_git_commit_history: dict[str, int], persist_blame_commit_summary: int,
+        postgres: PostgresResource) -> AssetCheckResult:
+    with postgres.connect() as connection:
+        missing = [row[0] for row in connection.execute("""SELECT DISTINCT s.commit_sha
+            FROM horizon_gt_features.blame_commit_summary s
+            LEFT JOIN horizon_gt_features.git_commits g
+              ON g.organization=s.organization AND g.repository=s.repository
+             AND g.commit_sha=s.commit_sha AND g.last_seen_run_id=s.run_id
+            WHERE s.run_id=%s AND NOT s.reaches_history_boundary AND g.commit_sha IS NULL
+            ORDER BY s.commit_sha""", (context.run.run_id,)).fetchall()]
     return AssetCheckResult(passed=not missing, severity=AssetCheckSeverity.WARN,
         metadata={"missing_non_boundary_shas": missing,
                   "explanation": "Merge commits can legitimately be absent from --no-merges history."})
