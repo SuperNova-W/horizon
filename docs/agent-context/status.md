@@ -287,3 +287,7 @@ The real survey/SOW→project→ranking→publication→API acceptance gate rema
 Yash's decision, pending teammates' actual implementations. T1.3 is deferred in full,
 T7.D skipped, T7.1 removed, T6.7 on hold. Hosting/container criteria are excluded.
 Contract fixtures are explicitly identified and never count as real publishers.
+
+### T3.2 — Monthly peer-rating survey (2026-11-14)
+
+Implementation is complete and ready for review on `t3-2-monthly-survey-assignments`, based on approved T3.1 commit `b915e07934d533c25e9cde71c356c18665f033a0`. Added immutable `2026-11-v1` question definitions, real Mongo round/assignment/response models and indexes, monthly Agenda jobs, executive-only round create/close/regenerate endpoints, and assignment derivation from the shared T3.1 roster provider. Unit coverage checks the exact 22 baseline pairs, role overlaps, question sets, no self/PM pairs, New York November 2026/DST boundaries, lifecycle and invalid month. Local Mongo acceptance persists 22 assignments and confirms idempotent regeneration preserves a submitted row's question snapshot. `./nx run pplserver:test-unit` passed 156 tests, zero failures/skips; `./nx run pplserver:survey-acceptance` passed against dedicated loopback MongoDB port 27025; `./nx run pplserver:build` and pinned prettier check passed. No external services were used. The approved multi-role interpretation is recorded in `review-notes.md` and `integration-contracts.md`.

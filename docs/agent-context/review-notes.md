@@ -361,3 +361,7 @@ Master approved T3.1 at1b06b38, T4.1 at1d86a4b and T6.2 atacc132ca (code22c888e)
 
 ## 2026-11-14 — Shared pipeline test target guard
 Master extended the API fixture safety correction to pipeline pytest after confirming T7.2 schema tests could previously drop schemas and the anon role using an arbitrary HORIZON_TEST_DATABASE_URL. Validation now runs before test collection, checks effective libpq routing against explicit task-owned loopback targets, and rejects query/environment overrides and API-only clusters. Nineteen no-connect tests cover valid targets and rejection paths; horizon-dag:check passed 154 tests with zero skips. Production code and live databases are unchanged.
+
+## 2026-11-14 — T3.2 survey multi-role contract
+
+T3.2 implements the Root-approved multi-role policy from `integration-contracts.md`: tech-lead duties suppress engineer duties, project-lead duties remain independent, and PL+engineer without TL contributes both valid question sets while using `project_lead` as its representative respondent label. Exact question keys are unioned in immutable survey order and downstream consumers must read keys and canonical identities, not infer eligibility from the label. This deliberate clarification overrides a simple one-role-per-person reading of the original feature spec.
