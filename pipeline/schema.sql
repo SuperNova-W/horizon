@@ -4,6 +4,24 @@
 
 CREATE SCHEMA IF NOT EXISTS horizon_gt_features;
 
+-- Successful optional-source exports, including legitimately empty batches.
+-- Callers write this evidence in the same transaction as their source rows.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.source_fetch_runs (
+    dagster_run_id TEXT NOT NULL,
+    source_key TEXT NOT NULL CHECK (source_key IN ('survey', 'sows')),
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INTEGER NOT NULL CHECK (season_year > 0),
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    completed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    status TEXT NOT NULL CHECK (status = 'complete'),
+    row_counts JSONB NOT NULL CHECK (jsonb_typeof(row_counts) = 'object'),
+    source_version TEXT,
+    PRIMARY KEY (dagster_run_id, source_key)
+);
+CREATE INDEX IF NOT EXISTS source_fetch_runs_latest_idx
+    ON horizon_gt_features.source_fetch_runs
+    (source_key, season_type, season_year, completed_at DESC);
+
 -- T1.1 season-wide source ingestion has no repository pipeline_runs row. Keep
 -- its Dagster run and completeness counts in a separate additive manifest.
 CREATE TABLE IF NOT EXISTS horizon_gt_features.project_source_runs (
