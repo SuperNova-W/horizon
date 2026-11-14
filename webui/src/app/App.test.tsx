@@ -49,10 +49,10 @@ describe('Horizon workspace', () => {
 
   it('supports direct feature links and does not show invented records', async () => {
     renderApp('/rankings')
-    expect(await screen.findByText('Ranking API not connected')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Member Rankings' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
-    const table = screen.getByRole('table', { name: 'Member rankings' })
-    expect(within(table).getAllByRole('row')).toHaveLength(2)
+    expect(await screen.findByText('Loading semesters')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
   it('has no sign-in page: Horizon is open to everyone', () => {

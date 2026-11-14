@@ -118,6 +118,20 @@ Requested changes:
   (and consider failing the request).
 - The `horizon` service-token scheme overlaps with Mohammed's T3.1; agree on one implementation.
 
+# T6.4, rankings page (2026-11-14)
+
+Implemented a live adapter for the approved public T6.2 endpoints, with strict response parsing
+and URL-persisted filters. Project filtering uses a directly entered stable project PK because a
+single rankings page cannot truthfully supply a complete project list and T6.3's project listing
+API is not yet available. Bucket labels and v1 weights use the allowed static rubric map.
+
+The shared public-read flag is enabled for the integrated T6.2 read surface; live calls still use
+same-origin `/api/v1` requests with `credentials: omit`. Vite proxies `/api` to the reserved
+loopback API port 8054 in development. This does not enable the isolated fictional demo path.
+CUA reviewed the local API fixture at `http://127.0.0.1:5176/rankings?season=FALL-2026&role=engineer&run=current`;
+the fixture shows current engineering scores and a club-wide tech-lead view, with honest empty and
+stale metadata on the final run. These are API contract fixtures, not Track 4 publisher results.
+
 ## T6.2, published ranking API (2026-11-14)
 
 - Replaced the unavailable store with async parameterized SQL over `horizon_api` only. The

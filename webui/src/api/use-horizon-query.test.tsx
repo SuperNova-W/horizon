@@ -65,7 +65,7 @@ describe('Horizon React Query integration', () => {
     queryClient.clear()
   })
 
-  it('keeps the production read gate closed, even on manual refetch', async () => {
+  it('permits the approved public read and never attaches identity', async () => {
     const fetcher = vi.fn()
     vi.stubGlobal('fetch', fetcher)
     const queryClient = createHorizonQueryClient()
@@ -81,12 +81,13 @@ describe('Horizon React Query integration', () => {
     await act(async () => {
       await Promise.resolve()
     })
-    expect(result.current.available).toBe(false)
+    expect(result.current.available).toBe(true)
     await act(async () => {
       await result.current.refetch()
     })
     expect(result.current.data).toBeUndefined()
-    expect(fetcher).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalled()
+    expect(fetcher.mock.calls.every((call) => call[1]?.credentials === 'omit')).toBe(true)
     unmount()
     queryClient.clear()
   })

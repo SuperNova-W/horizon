@@ -1,7 +1,4 @@
-/** Release gate, deliberately not an environment flag or browser preference.
- * Horizon is open to everyone (no sign-in). Turn this on once the API reads the
- * published Track 4/5 tables instead of its unavailable placeholder store.
- */
+/** Live public reads use the same-origin T6.2 API and omit cookies and credentials. */
 export const horizonIntegrations = Object.freeze({
-  readApis: false,
+  readApis: true,
 })

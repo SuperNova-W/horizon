@@ -1214,6 +1214,55 @@ tbody tr:last-child td {
   width: 100%;
   accent-color: var(--accent);
 }
+.rankings-controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  align-items: end;
+}
+.rankings-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 550;
+}
+.rankings-controls input,
+.rankings-controls select {
+  width: 100%;
+  min-width: 0;
+}
+.ranking-publication {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+}
+.ranking-publication .pill {
+  color: var(--accent-text);
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
+}
+.ranking-group h3 {
+  margin: 0;
+  padding: 14px 20px 9px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.ranking-group + .ranking-group {
+  border-top: 1px solid var(--border);
+}
+.ranking-unranked {
+  color: var(--text-muted);
+  background: var(--surface-secondary);
+}
+.ranking-unranked .score-bar {
+  opacity: 0.75;
+}
 .demo-banner {
   display: flex;
   justify-content: space-between;

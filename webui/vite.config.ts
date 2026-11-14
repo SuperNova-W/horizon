@@ -35,7 +35,12 @@ export default defineConfig(({ command, mode, isPreview }) => {
         },
       },
     ],
-    server: { host: '127.0.0.1', port: 5174, strictPort: true },
+    server: {
+      host: '127.0.0.1',
+      port: 5174,
+      strictPort: true,
+      proxy: { '/api': { target: 'http://127.0.0.1:8054', changeOrigin: false } },
+    },
     preview: { host: '127.0.0.1', port: 4174, strictPort: true },
   }
 })

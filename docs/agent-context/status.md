@@ -83,6 +83,15 @@ does not establish that real T4.5/T5.8 publishers or published production rows e
 API with those publishers' actual rows when available. No live schema application, hosting, or
 deployment was performed.
 
+## T6.4 rankings page — feature branch `t6-4-rankings-page`
+
+2026-11-14: Implemented URL-backed semester, role, engineer project-PK, run and offset filters;
+strict T6.2 response parsing; grouped ranking tables; null/unranked handling; freshness and
+publication badges; and exact-run member links. `./nx run horizonui:lint`, `test` (102 passed), and
+`build` pass. The approved disposable API fixture also passed `horizonserver:test` (37 passed), and
+the local API8054/web5176 page was reviewed in CUA. This proves the API/UI contract against
+synthetic rows only; no actual Track 4 publisher output is available yet. Boss review is pending.
+
 ## Ready but not pushed (Yash must push; agents here cannot)
 
 Both were built and tested on 2026-11-13/14 and are committed locally as Yash. Git bundles are
