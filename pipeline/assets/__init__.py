@@ -66,6 +66,7 @@ from .project_sources import (
 )
 from .source import RepositoryConfig, authentik_users, gitea_repository
 from .ranking import RankingRun, RankingRunConfig, ranked_members, ranking_run
+from ..projects.assets import ProjectRun, ProjectRunConfig, SowRunConfig, project_run, sow_documents, sow_tasks
 
 __all__ = [
     "BlameCapture",
@@ -119,4 +120,10 @@ __all__ = [
     "RankingRunConfig",
     "ranking_run",
     "ranked_members",
+    "ProjectRun",
+    "ProjectRunConfig",
+    "SowRunConfig",
+    "project_run",
+    "sow_documents",
+    "sow_tasks",
 ]

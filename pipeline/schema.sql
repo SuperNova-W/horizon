@@ -793,3 +793,84 @@ BEGIN
     END IF;
 END
 $t72_public_reads$;
+
+-- T5.3: project calculation runs and private source SOW breakdowns. The source
+-- document key is immutable; an executive replacement with a new source ID
+-- deactivates (but retains) the old row and all of its breakdown/task history.
+CREATE SCHEMA IF NOT EXISTS horizon_projects;
+CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
+    run_id TEXT PRIMARY KEY,
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    as_of TIMESTAMPTZ NOT NULL,
+    source_runs JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL CHECK (status IN ('running', 'computed', 'published', 'failed')),
+    failure_reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    published_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS project_runs_season_idx
+    ON horizon_projects.project_runs (season_type, season_year, as_of DESC);
+
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_documents (
+    sow_id TEXT PRIMARY KEY,
+    project_pk TEXT NOT NULL,
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    file_name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    uploaded_by_pk TEXT NOT NULL,
+    uploaded_at TIMESTAMPTZ NOT NULL,
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    is_current BOOLEAN NOT NULL DEFAULT TRUE,
+    last_seen_fetch_run_id TEXT NOT NULL DEFAULT 'legacy-unproven'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sow_documents_one_current_per_project_season
+    ON horizon_projects.sow_documents (project_pk, season_type, season_year)
+    WHERE is_current;
+CREATE INDEX IF NOT EXISTS sow_documents_fetch_idx
+    ON horizon_projects.sow_documents (last_seen_fetch_run_id);
+
+-- Failed structured responses are retained as diagnostics but do not occupy
+-- the exact cache key; the next run can retry. Completed output is immutable.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_breakdowns (
+    breakdown_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sow_id TEXT NOT NULL REFERENCES horizon_projects.sow_documents (sow_id),
+    sha256 TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    model TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
+    raw_output JSONB,
+    status TEXT NOT NULL DEFAULT 'complete' CHECK (status IN ('complete', 'failed')),
+    failure_reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((status = 'complete' AND raw_output IS NOT NULL AND failure_reason IS NULL)
+        OR (status = 'failed' AND failure_reason IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sow_breakdowns_completed_cache_idx
+    ON horizon_projects.sow_breakdowns (sow_id, sha256, prompt_version)
+    WHERE status = 'complete';
+CREATE INDEX IF NOT EXISTS sow_breakdowns_history_idx
+    ON horizon_projects.sow_breakdowns (sow_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_tasks (
+    task_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    breakdown_id UUID NOT NULL REFERENCES horizon_projects.sow_breakdowns (breakdown_id),
+    project_pk TEXT NOT NULL,
+    task_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    acceptance_criteria TEXT NOT NULL,
+    deliverable_type TEXT NOT NULL CHECK (deliverable_type IN ('code', 'design', 'documentation', 'research', 'other')),
+    milestone TEXT,
+    due_date DATE,
+    due_date_source TEXT NOT NULL CHECK (due_date_source IN ('stated', 'inferred', 'none')),
+    source_ref TEXT NOT NULL,
+    sort_order INT NOT NULL,
+    assignee_pks TEXT[] NOT NULL DEFAULT '{}',
+    assignee_evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+    UNIQUE (breakdown_id, task_key)
+);
+CREATE INDEX IF NOT EXISTS sow_tasks_project_idx
+    ON horizon_projects.sow_tasks (project_pk, breakdown_id);

@@ -1,0 +1,450 @@
+"""T5.3 SOW source ingestion, project runs and task breakdown assets."""
+import json
+import re
+import tempfile
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
+
+from dagster import AssetExecutionContext, AssetIn, AssetKey, Config, Failure, MetadataValue, asset
+from pydantic import Field
+from psycopg.types.json import Jsonb
+
+from ..config import PipelineConfigError, get_pipeline_settings
+from ..identity import resolve_gitea_login
+from ..monitoring import SOURCE_RETRY_POLICY
+from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient
+from ..source_fetches import record_complete_source_fetch
+from ..storage import PostgresResource
+from .sow_breakdown import (
+    PROMPT_VERSION, Breakdown, SowPayloadError, build_messages, document_text,
+    parse_sow_export, structured_call, validate_download,
+)
+
+
+class SowRunConfig(Config):
+    season_type: Optional[str] = None
+    season_year: Optional[int] = Field(default=None, ge=2000, le=2200)
+
+
+class ProjectRunConfig(Config):
+    season_type: str
+    season_year: int = Field(ge=2000, le=2200)
+    as_of: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SowDocumentRef:
+    sow_id: str
+    project_pk: str
+    season_type: str
+    season_year: int
+    file_name: str
+    content_type: str
+    sha256: str
+    uploaded_by_pk: str
+    uploaded_at: datetime
+
+
+@dataclass(frozen=True)
+class ProjectRun:
+    run_id: str
+    season_type: str
+    season_year: int
+    as_of: datetime
+    source_runs: dict[str, str]
+    status: str
+
+
+def _season(config: SowRunConfig) -> tuple[str, int]:
+    settings = get_pipeline_settings()
+    season_type = (config.season_type or settings.season_type or "").upper()
+    season_year = config.season_year or settings.season_year
+    if season_type not in {"FALL", "SPRING"} or not season_year or not 2000 <= int(season_year) <= 2200:
+        raise Failure(description="SOW source config requires season_type FALL/SPRING and season_year.")
+    return season_type, int(season_year)
+
+
+def _aware_as_of(value: Optional[str]) -> datetime:
+    if value is None:
+        return datetime.now(timezone.utc)
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise Failure(description="as_of must be an ISO-8601 timestamp with a UTC offset.") from exc
+    if result.tzinfo is None or result.utcoffset() is None:
+        raise Failure(description="as_of must include a UTC offset.")
+    return result
+
+
+@asset(
+    key=AssetKey(["horizon_projects", "sow_documents"]),
+    deps=[AssetKey(["horizon_gt_features", "feature_store_schema"]),
+          AssetKey(["horizon_gt_features", "persist_project_sources"])],
+    retry_policy=SOURCE_RETRY_POLICY,
+    group_name="02_optional_sources",
+    kinds={"peopleportal", "postgres", "python"},
+    owners=["team:innovateshah"],
+    tags={"spec": "T5.3"},
+    description=("T5.3: validate the semester SOW export, download each source file to verify its size, "
+                 "type and SHA-256, then reconcile current metadata and successful-fetch evidence atomically."),
+    metadata={"table": "horizon_projects.sow_documents", "source_key": "sows", "privacy": "private"},
+)
+def sow_documents(
+    context: AssetExecutionContext,
+    config: SowRunConfig,
+    peopleportal: PeoplePortalClient,
+    postgres: PostgresResource,
+) -> list[SowDocumentRef]:
+    season_type, season_year = _season(config)
+    retrieved_at = datetime.now(timezone.utc)
+    export = peopleportal.get_sows(season_type, season_year)
+    if export:
+        with postgres.connect() as connection:
+            valid_projects = {row[0] for row in connection.execute(
+                """SELECT project_pk FROM horizon_gt_features.projects
+                     WHERE season_type=%s AND season_year=%s""", (season_type, season_year)
+            ).fetchall()}
+        if any(item["project_pk"] not in valid_projects for item in export):
+            raise Failure(description="SOW export contains a project outside the persisted semester roster.")
+    # Verify all objects before opening the caller-owned DB transaction. A
+    # malformed row, unsafe URL or corrupt download cannot partially advance
+    # current markers or source-fetch evidence.
+    validated: list[tuple[dict[str, Any], bytes]] = []
+    for item in export:
+        content = peopleportal.download_sow(item["download_url"])
+        validate_download(item, content)
+        validated.append((item, content))
+    refs = [SowDocumentRef(item["sow_id"], item["project_pk"], season_type, season_year,
+                           item["file_name"], item["content_type"], item["sha256"],
+                           item["uploaded_by"], item["uploaded_at"]) for item, _ in validated]
+    # Preserve the timestamp and exact export on Dagster retries; the source
+    # manifest is immutable once complete.
+    retry_snapshot = None
+    with postgres.connect() as connection:
+        retry_snapshot = connection.execute(
+            """SELECT retrieved_at,row_counts FROM horizon_gt_features.source_fetch_runs
+                 WHERE dagster_run_id=%s AND source_key='sows'""", (context.run.run_id,)
+        ).fetchone()
+        if retry_snapshot:
+            seen = connection.execute(
+                """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
+                          uploaded_by_pk,uploaded_at
+                     FROM horizon_projects.sow_documents WHERE sow_id = ANY(%s)
+                     ORDER BY sow_id""", ([item["sow_id"] for item, _ in validated],)
+            ).fetchall()
+            current = sorted((item["sow_id"], item["project_pk"], season_type, season_year,
+                              item["file_name"], item["content_type"], item["sha256"],
+                              item["uploaded_by"], item["uploaded_at"]) for item, _ in validated)
+            stored = sorted(tuple(row) for row in seen)
+            if stored != current or retry_snapshot[1] != {"sow_documents": len(export)}:
+                raise Failure(description="A completed SOW fetch run cannot be replayed with different source metadata.")
+            retrieved_at = retry_snapshot[0]
+            # Completed proof is immutable. A stale retry may observe a later
+            # export, so it may return its verified historical value but never
+            # restore old current markers or overwrite newer last-seen state.
+            context.add_output_metadata({"dagster_run_id": MetadataValue.text(context.run.run_id),
+                "season": MetadataValue.text(f"{season_type}-{season_year}"),
+                "sow_documents": MetadataValue.int(len(refs)),
+                "verified_downloads": MetadataValue.int(len(validated)),
+                "raw_files_or_urls_persisted": MetadataValue.bool(False),
+                "replay": MetadataValue.bool(True)})
+            return refs
+    with postgres.connect() as connection:
+        for item, _content in validated:
+            existing = connection.execute(
+                """SELECT project_pk,season_type,season_year,file_name,content_type,sha256,
+                          uploaded_by_pk,uploaded_at
+                     FROM horizon_projects.sow_documents WHERE sow_id=%s FOR UPDATE""",
+                (item["sow_id"],),
+            ).fetchone()
+            immutable = (item["project_pk"], season_type, season_year, item["file_name"],
+                         item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"])
+            if existing is not None and tuple(existing) != immutable:
+                raise Failure(description=f"Source SOW {item['sow_id']} changed immutable upload metadata; refusing silent mutation.")
+            # A new source ID for the same project/semester is an executive
+            # replacement. The old document remains as immutable history.
+            connection.execute(
+                """UPDATE horizon_projects.sow_documents SET is_current=FALSE
+                     WHERE project_pk=%s AND season_type=%s AND season_year=%s
+                       AND sow_id<>%s AND is_current""",
+                (item["project_pk"], season_type, season_year, item["sow_id"]),
+            )
+            connection.execute(
+                """INSERT INTO horizon_projects.sow_documents
+                   (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
+                    uploaded_by_pk,uploaded_at,retrieved_at,is_current,last_seen_fetch_run_id)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s)
+                   ON CONFLICT (sow_id) DO UPDATE SET retrieved_at=EXCLUDED.retrieved_at,
+                     is_current=TRUE,last_seen_fetch_run_id=EXCLUDED.last_seen_fetch_run_id""",
+                (item["sow_id"], item["project_pk"], season_type, season_year, item["file_name"],
+                 item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"],
+                 retrieved_at, context.run.run_id),
+            )
+        connection.execute(
+            """UPDATE horizon_projects.sow_documents SET is_current=FALSE
+                 WHERE season_type=%s AND season_year=%s AND is_current
+                   AND last_seen_fetch_run_id<>%s""",
+            (season_type, season_year, context.run.run_id),
+        )
+        actual = connection.execute(
+            """SELECT count(*) FROM horizon_projects.sow_documents
+                 WHERE last_seen_fetch_run_id=%s AND season_type=%s AND season_year=%s""",
+            (context.run.run_id, season_type, season_year),
+        ).fetchone()[0]
+        record_complete_source_fetch(
+            connection, dagster_run_id=context.run.run_id, source_key="sows", season_type=season_type,
+            season_year=season_year, retrieved_at=retrieved_at,
+            expected_counts={"sow_documents": len(export)}, actual_counts={"sow_documents": actual},
+        )
+    context.add_output_metadata({"dagster_run_id": MetadataValue.text(context.run.run_id),
+                                 "season": MetadataValue.text(f"{season_type}-{season_year}"),
+                                 "sow_documents": MetadataValue.int(len(refs)),
+                                 "verified_downloads": MetadataValue.int(len(validated)),
+                                 "raw_files_or_urls_persisted": MetadataValue.bool(False)})
+    return refs
+
+
+@asset(
+    key=AssetKey(["horizon_projects", "project_run"]),
+    deps=[AssetKey(["horizon_gt_features", "persist_project_sources"]),
+          AssetKey(["horizon_gt_features", "pipeline_run_completed"])],
+    group_name="10_project_calculation",
+    kinds={"postgres", "python"},
+    owners=["team:innovateshah"],
+    tags={"spec": "T5.3"},
+    description=("T5.3: open an immutable project-run record keyed by the Dagster run ID and "
+                 "snapshot the latest complete project-repository run completed no later than as_of."),
+    metadata={"table": "horizon_projects.project_runs", "privacy": "private"},
+)
+def project_run(context: AssetExecutionContext, config: ProjectRunConfig,
+                feature_store_schema: str, postgres: PostgresResource) -> ProjectRun:
+    if config.season_type not in {"FALL", "SPRING"} or config.season_year < 2000:
+        raise Failure(description="Project run needs a valid season_type and season_year.")
+    requested_as_of = _aware_as_of(config.as_of)
+    with postgres.connect() as connection:
+        existing = connection.execute(
+            "SELECT season_type,season_year,as_of,source_runs,status FROM horizon_projects.project_runs WHERE run_id=%s FOR UPDATE",
+            (context.run.run_id,),
+        ).fetchone()
+        if existing:
+            if (existing[0], existing[1]) != (config.season_type, config.season_year):
+                raise Failure(description="Dagster run ID already belongs to a different project-run season.")
+            if config.as_of is not None and existing[2] != requested_as_of:
+                raise Failure(description="A Dagster project run ID cannot change its explicit as_of value on retry.")
+            if existing[4] != "running":
+                raise Failure(description=f"Project run {context.run.run_id} is {existing[4]}; completed or failed run IDs are immutable.")
+            record = ProjectRun(context.run.run_id, existing[0], existing[1], existing[2], dict(existing[3]), existing[4])
+        else:
+            rows = connection.execute(
+                """SELECT pr.organization,pr.repository,latest.run_id
+                     FROM horizon_gt_features.project_repositories pr
+                     JOIN horizon_gt_features.projects p ON p.project_pk=pr.project_pk
+                     JOIN LATERAL (
+                       SELECT run_id FROM horizon_gt_features.pipeline_runs r
+                        WHERE r.organization=pr.organization AND r.repository=pr.repository
+                          AND r.status='complete' AND r.completed_at<=%s
+                        ORDER BY r.completed_at DESC,r.run_id DESC LIMIT 1
+                     ) latest ON TRUE
+                    WHERE p.season_type=%s AND p.season_year=%s AND p.archived=FALSE
+                    ORDER BY pr.organization,pr.repository""",
+                (requested_as_of, config.season_type, config.season_year),
+            ).fetchall()
+            source_runs = {f"{org}/{repo}": run_id for org, repo, run_id in rows}
+            connection.execute(
+                """INSERT INTO horizon_projects.project_runs
+                   (run_id,season_type,season_year,as_of,source_runs,status)
+                   VALUES (%s,%s,%s,%s,%s,'running')""",
+                (context.run.run_id, config.season_type, config.season_year, requested_as_of, Jsonb(source_runs)),
+            )
+            record = ProjectRun(context.run.run_id, config.season_type, config.season_year,
+                                requested_as_of, source_runs, "running")
+    context.add_output_metadata({"run_id": MetadataValue.text(record.run_id),
+                                 "as_of": MetadataValue.text(record.as_of.isoformat()),
+                                 "source_repositories": MetadataValue.int(len(record.source_runs)),
+                                 "status": MetadataValue.text(record.status)})
+    return record
+
+
+def _resolve_assignees(task: Any, document_text_value: str, roster: list[Any]) -> tuple[list[str], list[dict[str, Any]], list[str]]:
+    assigned: set[str] = set()
+    evidence: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for claim in task.assignees:
+        ref_ok = claim.source_ref == task.source_ref
+        quote_ok = bool(claim.source_text.strip()) and claim.source_text in document_text_value
+        if claim.user_pk:
+            token_ok = bool(re.search(
+                rf"(?<![A-Za-z0-9_-]){re.escape(claim.user_pk)}(?![A-Za-z0-9_-])",
+                claim.source_text,
+            ))
+        elif claim.username:
+            login = re.escape(claim.username)
+            token_ok = bool(re.search(
+                rf"(?:@{login}(?![A-Za-z0-9_-])|(?:username|login|assignee)\s*[:=]?\s*{login}(?![A-Za-z0-9_-])|^\s*{login}\s*$)",
+                claim.source_text,
+                flags=re.IGNORECASE,
+            ))
+        else:
+            token_ok = False
+        identifier_supported = token_ok
+        pk_candidates = {member[0] for member in roster}
+        usernames = [row[1] for row in roster]
+        roster_members = [type("RosterMember", (), {"authentik_user_pk": row[0], "username": row[1]}) for row in roster]
+        pk_resolution = claim.user_pk if claim.user_pk in pk_candidates else None
+        login_resolution = resolve_gitea_login(claim.username, roster_members) if claim.username else None
+        resolved = pk_resolution or login_resolution
+        status = "resolved" if ref_ok and quote_ok and identifier_supported and resolved else "unresolved"
+        if claim.username and sum((u or "").casefold() == claim.username.casefold() for u in usernames) > 1:
+            status, resolved = "ambiguous", None
+        if claim.user_pk and claim.username and (pk_resolution is None or login_resolution is None or claim.user_pk != login_resolution):
+            status, resolved = "unresolved", None
+        if status == "resolved":
+            assigned.add(resolved)
+        else:
+            warnings.append(f"{task.task_key}: assignee identifier was {status}; no owner assigned.")
+        evidence.append({"source_text": claim.source_text, "source_ref": claim.source_ref,
+                         "resolution": {"claimed_user_pk": claim.user_pk, "claimed_username": claim.username,
+                                        "resolved_user_pk": resolved}, "status": status})
+    return sorted(assigned), evidence, warnings
+
+
+@asset(
+    key=AssetKey(["horizon_projects", "sow_tasks"]),
+    ins={"project_run": AssetIn(["horizon_projects", "project_run"]),
+         "sow_documents": AssetIn(["horizon_projects", "sow_documents"])},
+    group_name="10_project_calculation",
+    kinds={"anthropic", "postgres", "python"},
+    owners=["team:innovateshah"],
+    tags={"spec": "T5.3"},
+    description=("T5.3: create an immutable, privately stored structured breakdown for each current SOW; "
+                 "cache by exact (sow_id, sha256, prompt_version), validate dates and roster-supported assignees."),
+    metadata={"table": "horizon_projects.sow_tasks", "prompt_version": PROMPT_VERSION,
+              "raw_output": "private", "privacy": "private"},
+)
+def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
+              sow_documents: list[SowDocumentRef], peopleportal: PeoplePortalClient,
+              breakdown_client: SowBreakdownClient, postgres: PostgresResource) -> dict[str, int]:
+    model = breakdown_client.require_model()
+    if project_run.status != "running":
+        raise Failure(description=f"Project run {project_run.run_id} is not running; SOW breakdown cannot mutate it.")
+    counts = {"cached": 0, "broken_down": 0, "failed_projects": 0, "tasks": 0,
+              "resolved_assignees": 0, "unresolved_assignees": 0}
+    failures: list[str] = []
+    refs = {row.sow_id: row for row in sow_documents}
+    with postgres.connect() as connection:
+        current = connection.execute(
+            """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
+                      uploaded_by_pk,uploaded_at
+                 FROM horizon_projects.sow_documents WHERE season_type=%s AND season_year=%s AND is_current
+                 ORDER BY project_pk""", (project_run.season_type, project_run.season_year)
+        ).fetchall()
+        projects = {row[0]: row for row in connection.execute(
+            """SELECT project_pk,friendly_name,window_start,window_end FROM horizon_gt_features.projects
+                 WHERE season_type=%s AND season_year=%s AND archived=FALSE""",
+            (project_run.season_type, project_run.season_year)).fetchall()}
+    for row in current:
+        sow_id, project_pk, season_type, season_year, file_name, content_type, sha256, uploaded_by, uploaded_at = row
+        if sow_id not in refs or refs[sow_id].sha256 != sha256:
+            failures.append(f"{project_pk}: current source metadata is not the selected SOW export.")
+            counts["failed_projects"] += 1
+            continue
+        try:
+            if project_pk not in projects:
+                raise ValueError("SOW project is absent from the season project roster")
+            project_name, window_start, window_end = projects[project_pk][1:]
+            with postgres.connect() as connection:
+                cached = connection.execute(
+                    """SELECT breakdown_id FROM horizon_projects.sow_breakdowns
+                         WHERE sow_id=%s AND sha256=%s AND prompt_version=%s AND status='complete'""",
+                    (sow_id, sha256, PROMPT_VERSION),
+                ).fetchone()
+                roster = connection.execute(
+                    """SELECT authentik_user_pk,username FROM horizon_gt_features.project_members
+                         WHERE project_pk=%s ORDER BY authentik_user_pk""", (project_pk,)
+                ).fetchall()
+            if cached:
+                counts["cached"] += 1
+                continue
+            fresh = peopleportal.get_sows(season_type, season_year)
+            metadata = next((doc for doc in fresh if doc["sow_id"] == sow_id), None)
+            if metadata is None or metadata["sha256"] != sha256 or metadata["project_pk"] != project_pk:
+                raise ValueError("Fresh People Portal metadata no longer matches the selected SOW source ID and SHA.")
+            content = peopleportal.download_sow(metadata["download_url"])
+            validate_download(metadata, content)
+            # A uniquely owned short-lived file makes cleanup explicit even if
+            # parsing or the model call raises. No path crosses the asset edge.
+            suffix = Path(file_name).suffix.lower()
+            with tempfile.TemporaryDirectory(prefix="horizon-sow-") as temp_dir:
+                path = Path(temp_dir) / ("source" + suffix)
+                path.write_bytes(content)
+                private_text = document_text(file_name, content_type, path.read_bytes())
+                if private_text is None:
+                    from pypdf import PdfReader
+                    private_text = "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
+                system, messages = build_messages(file_name=file_name, content_type=content_type,
+                    content=path.read_bytes(), project_name=project_name, window_start=window_start,
+                    window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date())
+                result, raw = structured_call(breakdown_client.client(), model=model, messages=messages,
+                    system=system, window_start=window_start, window_end=window_end)
+                task_records = []
+                all_warnings = list(result.warnings)
+                for order, task in enumerate(result.tasks):
+                    pks, assignee_evidence, assignee_warnings = _resolve_assignees(task, private_text or "", roster)
+                    all_warnings.extend(assignee_warnings)
+                    task_records.append((task, order, pks, assignee_evidence))
+            with postgres.connect() as connection:
+                inserted = connection.execute(
+                    """INSERT INTO horizon_projects.sow_breakdowns
+                       (sow_id,sha256,model,prompt_version,warnings,raw_output,status)
+                       VALUES (%s,%s,%s,%s,%s,%s,'complete')
+                       ON CONFLICT (sow_id,sha256,prompt_version) WHERE status='complete' DO NOTHING
+                       RETURNING breakdown_id""",
+                    (sow_id, sha256, model, PROMPT_VERSION, Jsonb(all_warnings), Jsonb(raw)),
+                ).fetchone()
+                if inserted:
+                    breakdown_id = inserted[0]
+                    for task, order, assignee_pks, assignee_evidence in task_records:
+                        connection.execute(
+                            """INSERT INTO horizon_projects.sow_tasks
+                               (breakdown_id,project_pk,task_key,title,description,acceptance_criteria,
+                                deliverable_type,milestone,due_date,due_date_source,source_ref,sort_order,
+                                assignee_pks,assignee_evidence)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                            (breakdown_id, project_pk, task.task_key, task.title, task.description,
+                             task.acceptance_criteria, task.deliverable_type, task.milestone,
+                             task.due_date, task.due_date_source, task.source_ref, order,
+                             assignee_pks, Jsonb(assignee_evidence)),
+                        )
+                        counts["tasks"] += 1
+                        counts["resolved_assignees"] += len(assignee_pks)
+                        counts["unresolved_assignees"] += sum(e["status"] != "resolved" for e in assignee_evidence)
+                    counts["broken_down"] += 1
+                else:
+                    counts["cached"] += 1
+        except Exception as exc:
+            counts["failed_projects"] += 1
+            reason = f"{type(exc).__name__}: structured breakdown failed"
+            failures.append(f"{project_pk}: {reason}")
+            # Keep a private failed-attempt record. It does not occupy the
+            # successful cache key, so a later weekly run can retry it.
+            try:
+                with postgres.connect() as connection:
+                    connection.execute(
+                        """INSERT INTO horizon_projects.sow_breakdowns
+                           (sow_id,sha256,model,prompt_version,warnings,raw_output,status,failure_reason)
+                           VALUES (%s,%s,%s,%s,'[]'::jsonb,NULL,'failed',%s)""",
+                        (sow_id, sha256, model, PROMPT_VERSION, reason[:1000]),
+                    )
+            except Exception as db_exc:
+                context.log.error(f"Could not persist private failure record for {project_pk}: {type(db_exc).__name__}")
+            context.log.warning(f"T5.3 breakdown failed for project {project_pk}; continuing ({type(exc).__name__}).")
+    context.add_output_metadata({"run_id": MetadataValue.text(project_run.run_id),
+        "current_sows": MetadataValue.int(len(current)), "cached_sha_prompt_matches": MetadataValue.int(counts["cached"]),
+        "broken_down": MetadataValue.int(counts["broken_down"]), "failed_projects": MetadataValue.int(counts["failed_projects"]),
+        "tasks": MetadataValue.int(counts["tasks"]), "resolved_assignees": MetadataValue.int(counts["resolved_assignees"]),
+        "unresolved_assignees": MetadataValue.int(counts["unresolved_assignees"]),
+        "project_failures": MetadataValue.json(failures)})
+    return counts

@@ -46,6 +46,9 @@ from .assets import (
     member_score_integrity,
     publish_ranking,
     ranking_publication_integrity,
+    project_run,
+    sow_documents,
+    sow_tasks,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
@@ -77,8 +80,8 @@ from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
 from .sensors import horizon_run_failure_sensor, horizon_logical_failure_sensor
 from .sensors import (
-    weekly_repository_fanout_sensor, weekly_projects_sensor,
-    make_weekly_ranking_sensor,
+    weekly_repository_fanout_sensor,
+    make_weekly_ranking_sensor, make_weekly_projects_sensor,
 )
 
 from .graph_layout import normalize_assets, normalize_checks
@@ -124,6 +127,9 @@ _ORIGINAL_ASSETS = [
         code_and_tenure_metrics,
         member_scores,
         publish_ranking,
+        sow_documents,
+        project_run,
+        sow_tasks,
     ]
 (
     peopleportal_projects,
@@ -166,6 +172,9 @@ _ORIGINAL_ASSETS = [
     code_and_tenure_metrics,
     member_scores,
     publish_ranking,
+    sow_documents,
+    project_run,
+    sow_tasks,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -208,6 +217,9 @@ ALL_ASSETS = [
     code_and_tenure_metrics,
     member_scores,
     publish_ranking,
+    sow_documents,
+    project_run,
+    sow_tasks,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -240,7 +252,10 @@ PROJECT_SOURCE_ASSETS = [
     project_repositories,
     gitea_pull_requests,
     persist_project_sources,
+    sow_documents,
 ]
+
+PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks]
 
 # T1.1: season-wide project roster and PR source tables.
 ingest_project_sources = define_asset_job(
@@ -256,13 +271,20 @@ weekly_ranking = define_asset_job(
 )
 weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
+weekly_projects = define_asset_job(
+    "weekly_projects",
+    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks),
+    description="T5.3: open one project run and break down current SOWs after weekly source ingestion.",
+)
+weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
+
 # Scheduled source graph and explicit manually reviewable shared graph.  The
 # latter contains only registered implementations; project/ranking publishers
 # are intentionally absent until their owning tracks land.
 weekly_sources = define_asset_job(
     "weekly_sources",
     selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS),
-    description="T7.3: Weekly project and PR sources; survey and SOW ingestion remain unavailable until their owning tracks land.",
+    description="T7.3: Weekly project, PR and SOW sources; survey ingestion remains unavailable until T3.4 lands.",
 )
 horizon_weekly = define_asset_job(
     "horizon_weekly",
@@ -287,13 +309,14 @@ def weekly_sources_schedule(context):
 blame_ownership = define_asset_job(
     "blame_ownership",
     selection=AssetSelection.assets(*ALL_ASSETS)
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, ranking_run, ranked_members, code_and_tenure_metrics,
+    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, *PROJECT_CALCULATION_ASSETS,
+                            ranking_run, ranked_members, code_and_tenure_metrics,
                             member_scores, publish_ranking),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 
 defs = Definitions(
-    jobs=[ingest_project_sources, weekly_ranking, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
+jobs=[ingest_project_sources, weekly_ranking, weekly_projects, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
     assets=ALL_ASSETS,
     asset_checks=ALL_CHECKS,
     resources=build_resources(),

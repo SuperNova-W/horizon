@@ -10,6 +10,7 @@ from pipeline.resources import (
     PostgresResource,
     build_resources,
 )
+from pipeline.projects.assets import SowBreakdownClient
 
 
 ASSET_KEYS = {
@@ -53,6 +54,9 @@ ASSET_KEYS = {
     AssetKey(["horizon_ranking", "code_and_tenure_metrics"]),
     AssetKey(["horizon_ranking", "member_scores"]),
     AssetKey(["horizon_api", "publish_ranking"]),
+    AssetKey(["horizon_projects", "sow_documents"]),
+    AssetKey(["horizon_projects", "project_run"]),
+    AssetKey(["horizon_projects", "sow_tasks"]),
 }
 
 
@@ -114,12 +118,10 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     groups = {}
     for key, definition in assets.items():
         spec = definition.get_asset_spec(key)
-        assert key.path[0] in {"horizon_gt_features", "horizon_ranking", "horizon_api"} and len(key.path) == 2
-        expected_owner = (
-            "team:MichaelHiddenMB"
-            if key.path[0] in {"horizon_ranking", "horizon_api"}
-            else "yash.ponnaganti@gmail.com"
-        )
+        assert key.path[0] in {"horizon_gt_features", "horizon_ranking", "horizon_projects", "horizon_api"} and len(key.path) == 2
+        expected_owner = ("team:MichaelHiddenMB" if key.path[0] in {"horizon_ranking", "horizon_api"}
+                          else "team:innovateshah" if key.path[0] == "horizon_projects"
+                          else "yash.ponnaganti@gmail.com")
         assert spec.owners == [expected_owner]
         assert spec.tags["spec"].startswith("T")
         assert spec.description.startswith(spec.tags["spec"] + ": ")
@@ -133,6 +135,8 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
     assert groups["publish_ranking"] == "24_ranking_publish"
+    assert groups["sow_documents"] == "02_optional_sources"
+    assert groups["project_run"] == groups["sow_tasks"] == "10_project_calculation"
     weekly = repository.get_job("horizon_weekly")
     assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
     assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"
@@ -287,6 +291,7 @@ def test_definitions_expose_shared_resources():
         "gitea",
         "authentik",
         "peopleportal",
+        "breakdown_client",
         "workspace",
         "postgres",
     }
@@ -304,6 +309,7 @@ def test_project_source_job_and_blame_job_are_separate():
         "horizon_gt_features/project_repositories",
         "horizon_gt_features/gitea_pull_requests",
         "horizon_gt_features/persist_project_sources",
+        "horizon_projects/sow_documents",
     }
     assert "horizon_gt_features/gitea_repository" in blame_keys and "horizon_gt_features/pipeline_run_completed" in blame_keys
     assert not blame_keys & (ingest_keys - {"horizon_gt_features/feature_store_schema"})
@@ -340,6 +346,7 @@ def test_resources_are_built_from_settings():
     assert isinstance(resources["authentik"], AuthentikClient)
     assert isinstance(resources["workspace"], GitWorkspace)
     assert isinstance(resources["postgres"], PostgresResource)
+    assert isinstance(resources["breakdown_client"], SowBreakdownClient)
     assert resources["gitea"].base_url == "https://git.example.com"
     assert resources["gitea"].api_token == "token-value"
     assert resources["authentik"].base_url == "https://auth.example.com"

@@ -118,6 +118,15 @@ class PipelineSettings(BaseSettings):
         validation_alias=AliasChoices("HORIZON_SEASON_YEAR"),
         description="Semester year to ingest, e.g. 2026.",
     )
+    anthropic_api_key: str | None = Field(default=None, repr=False,
+        validation_alias=AliasChoices("ANTHROPIC_API_KEY"),
+        description="Anthropic API key for T5.3 SOW breakdown; only required when an uncached SOW exists.")
+    anthropic_model: str = Field(default="claude-sonnet-5-5",
+        validation_alias=AliasChoices("HORIZON_ANTHROPIC_MODEL"),
+        description="Anthropic model used for T5.3 structured SOW breakdown.")
+    peopleportal_sow_download_hosts: str | None = Field(default=None, repr=False,
+        validation_alias=AliasChoices("HORIZON_SOW_DOWNLOAD_HOSTS"),
+        description="Comma-separated exact hostnames or parent domains allowed for People Portal signed SOW downloads.")
 
     def require_gitea_url(self) -> str:
         return _required(self.gitea_url, "HORIZON_GITEA_URL")

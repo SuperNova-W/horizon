@@ -12,6 +12,7 @@ assets.
 from __future__ import annotations
 
 import os
+import ipaddress
 import re
 import shutil
 import subprocess
@@ -73,6 +74,30 @@ class AuthentikError(RuntimeError):
 
 class PeoplePortalError(RuntimeError):
     """People Portal answered, but not with a usable projects payload."""
+
+
+class SowBreakdownClient(ConfigurableResource):
+    """Bounded Anthropic resource; the SDK is constructed only at operation time."""
+
+    api_key: str | None = None
+    model_name: str = "claude-sonnet-5-5"
+    timeout_seconds: float = 90.0
+
+    def require_model(self) -> str:
+        model = (self.model_name or "").strip()
+        if not model:
+            raise PipelineConfigError("HORIZON_ANTHROPIC_MODEL must name an Anthropic model.")
+        return model
+
+    def client(self):
+        key = (self.api_key or "").strip()
+        if not key:
+            raise PipelineConfigError("ANTHROPIC_API_KEY is required to break down an uncached SOW.")
+        from .anthropic_factory import create_anthropic_client
+        try:
+            return create_anthropic_client(key, timeout_seconds=self.timeout_seconds)
+        except (ValueError, RuntimeError) as exc:
+            raise PipelineConfigError(str(exc)) from exc
 
 
 @dataclass(frozen=True)
@@ -1027,6 +1052,32 @@ class PeoplePortalClient(ConfigurableResource):
     base_url: str | None = None
     service_token: str | None = None
     timeout_seconds: float = 30.0
+    sow_download_hosts: str | None = None
+
+    def _validate_sow_download_url(self, value: str) -> None:
+        parsed = urlparse(value)
+        if parsed.username or parsed.password or not parsed.hostname:
+            raise PeoplePortalError("People Portal SOW download URL is malformed.")
+        host = parsed.hostname.lower().rstrip(".")
+        base = urlparse((self.base_url or "").strip())
+        if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
+            if (parsed.scheme, parsed.hostname, parsed.port) == (base.scheme, base.hostname, base.port):
+                return  # only the same task-owned loopback People Portal fixture origin
+            raise PeoplePortalError("Loopback SOW download must use the People Portal fixture origin.")
+        if parsed.scheme != "https":
+            raise PeoplePortalError("People Portal SOW download URL must use HTTPS.")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise PeoplePortalError("People Portal SOW download URL cannot target a private or loopback IP.")
+        base_host = urlparse((self.base_url or "").strip()).hostname
+        allowed = {item.strip().lower().lstrip(".").rstrip(".") for item in (self.sow_download_hosts or "").split(",") if item.strip()}
+        if base_host:
+            allowed.add(base_host.lower().rstrip("."))
+        if not any(host == domain or host.endswith("." + domain) for domain in allowed):
+            raise PeoplePortalError("People Portal SOW download host is not in HORIZON_SOW_DOWNLOAD_HOSTS.")
 
     def get_projects(self, season_type: str, season_year: int) -> ProjectSources:
         """GET /api/horizon/projects and validate every project and member."""
@@ -1069,6 +1120,57 @@ class PeoplePortalClient(ConfigurableResource):
             )
         except PeoplePortalPayloadError as exc:
             raise PeoplePortalError(str(exc)) from exc
+
+    def get_sows(self, season_type: str, season_year: int) -> list[dict]:
+        """Fetch and validate the complete T5.2 SOW export for one semester."""
+        base = (self.base_url or "").strip().rstrip("/")
+        if not base:
+            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_BASE_URL is required for SOW ingestion.")
+        token = (self.service_token or "").strip()
+        if not token:
+            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is required for SOW ingestion.")
+        url = f"{base}/api/horizon/sows"
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                response = client.get(
+                    url,
+                    params={"seasonType": season_type, "seasonYear": str(season_year)},
+                    headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise PeoplePortalError(f"People Portal SOW export failed: {type(exc).__name__}.") from exc
+        from .projects.sow_breakdown import parse_sow_export
+
+        try:
+            rows = parse_sow_export(payload, season_type, season_year)
+            for row in rows:
+                self._validate_sow_download_url(row["download_url"])
+            return rows
+        except ValueError as exc:
+            raise PeoplePortalError(str(exc)) from exc
+
+    def download_sow(self, download_url: str, *, max_bytes: int = 15 * 1024 * 1024) -> bytes:
+        """Download one bounded HTTPS signed URL without following unsafe redirects."""
+        self._validate_sow_download_url(download_url)
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                with client.stream("GET", download_url, headers={"Accept": "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"}) as response:
+                    if response.is_redirect:
+                        raise PeoplePortalError("SOW signed download returned a redirect; refusing an unvalidated target.")
+                    response.raise_for_status()
+                    declared = response.headers.get("content-length")
+                    if declared and int(declared) > max_bytes:
+                        raise PeoplePortalError("SOW download exceeds the configured size limit.")
+                    data = bytearray()
+                    for chunk in response.iter_bytes():
+                        data.extend(chunk)
+                        if len(data) > max_bytes:
+                            raise PeoplePortalError("SOW download exceeds the configured size limit.")
+                    return bytes(data)
+        except httpx.HTTPError as exc:
+            raise PeoplePortalError(f"SOW file download failed: {type(exc).__name__}.") from exc
 
 
 class GitWorkspace(ConfigurableResource):
@@ -1233,6 +1335,11 @@ def build_resources(
         "peopleportal": PeoplePortalClient(
             base_url=resolved.peopleportal_base_url,
             service_token=resolved.peopleportal_service_token,
+            sow_download_hosts=resolved.peopleportal_sow_download_hosts,
+        ),
+        "breakdown_client": SowBreakdownClient(
+            api_key=resolved.anthropic_api_key,
+            model_name=resolved.anthropic_model,
         ),
         "workspace": GitWorkspace(),
         "postgres": PostgresResource(database_url=resolved.database_url,

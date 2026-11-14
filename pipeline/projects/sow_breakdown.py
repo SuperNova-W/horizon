@@ -1,0 +1,219 @@
+"""Strict SOW export, document parsing and structured Claude breakdown (T5.3)."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import re
+from datetime import date, datetime
+from io import BytesIO
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+
+PROMPT_VERSION = "sow-breakdown-v1"
+PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v1.md"
+MAX_SOW_BYTES = 15 * 1024 * 1024
+
+
+class SowPayloadError(ValueError):
+    """Invalid or unsafe People Portal SOW export."""
+
+
+class SowMetadata(BaseModel):
+    model_config = ConfigDict(extra="ignore", strict=True, populate_by_name=True)
+    sow_id: str = Field(alias="sowId", min_length=1)
+    project_pk: str = Field(alias="projectPk", min_length=1)
+    season_type: Literal["FALL", "SPRING"] = Field(alias="seasonType")
+    season_year: StrictInt = Field(alias="seasonYear", ge=2000, le=2200)
+    file_name: str = Field(alias="fileName", min_length=1, max_length=255)
+    content_type: str = Field(alias="contentType", min_length=1)
+    sha256: str = Field(min_length=64, max_length=64)
+    size_bytes: StrictInt = Field(alias="sizeBytes", gt=0, le=MAX_SOW_BYTES)
+    uploaded_by: str = Field(alias="uploadedBy", min_length=1)
+    uploaded_at: datetime = Field(alias="uploadedAt")
+    download_url: str = Field(alias="downloadUrl", min_length=1)
+
+    @field_validator("sha256")
+    @classmethod
+    def valid_sha(cls, value: str) -> str:
+        if not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("sha256 must be a lowercase hex digest")
+        return value
+
+    @field_validator("uploaded_at", mode="before")
+    @classmethod
+    def aware_upload_date(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        elif isinstance(value, datetime):
+            parsed = value
+        else:
+            raise ValueError("uploadedAt must be an aware ISO timestamp")
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("uploadedAt must include a UTC offset")
+        return parsed
+
+
+def parse_sow_export(payload: Any, season_type: str, season_year: int) -> list[dict[str, Any]]:
+    if not isinstance(payload, list):
+        raise SowPayloadError("People Portal SOW export must be a JSON array.")
+    result: list[dict[str, Any]] = []
+    ids: set[str] = set()
+    projects: set[str] = set()
+    for row in payload:
+        try:
+            doc = SowMetadata.model_validate(row)
+        except Exception:
+            # Pydantic includes invalid input values in its rich message; that
+            # may contain signed download links, so never copy it to Dagster.
+            raise SowPayloadError("Malformed SOW metadata; validation failed.") from None
+        if doc.season_type != season_type or doc.season_year != season_year:
+            raise SowPayloadError("SOW export contains a document from another semester.")
+        if doc.sow_id in ids:
+            raise SowPayloadError(f"SOW export contains duplicate sowId {doc.sow_id!r}.")
+        if doc.project_pk in projects:
+            raise SowPayloadError(f"SOW export contains multiple current SOWs for project {doc.project_pk!r}.")
+        parsed = urlparse(doc.download_url)
+        if parsed.username or parsed.password or not parsed.hostname or parsed.scheme not in {"https", "http"}:
+            raise SowPayloadError("SOW downloadUrl must be absolute and contain no embedded credentials.")
+        if parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost"}:
+            raise SowPayloadError("Non-loopback SOW downloadUrl must use HTTPS.")
+        ext = Path(doc.file_name).suffix.lower()
+        expected = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}.get(ext)
+        if expected is None or doc.content_type.split(";")[0].strip().lower() != expected:
+            raise SowPayloadError("SOW extension and declared content type must be PDF or DOCX and agree.")
+        ids.add(doc.sow_id)
+        projects.add(doc.project_pk)
+        result.append(doc.model_dump())
+    return result
+
+
+class AssigneeClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_pk: str | None = None
+    username: str | None = None
+    source_text: str
+    source_ref: str
+
+
+class Task(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_key: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=300)
+    description: str
+    acceptance_criteria: str
+    deliverable_type: Literal["code", "design", "documentation", "research", "other"]
+    milestone: str | None
+    due_date: date | None
+    due_date_source: Literal["stated", "inferred", "none"]
+    source_ref: str = Field(min_length=1)
+    assignees: list[AssigneeClaim] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def consistent_date(self):
+        if self.due_date is None and self.due_date_source != "none":
+            raise ValueError("A task without a date must use due_date_source=none.")
+        if self.due_date is not None and self.due_date_source == "none":
+            raise ValueError("A dated task cannot use due_date_source=none.")
+        return self
+
+
+class Breakdown(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tasks: list[Task]
+    warnings: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def unique_keys(self):
+        keys = [task.task_key for task in self.tasks]
+        if len(set(keys)) != len(keys):
+            raise ValueError("task_key values must be unique within one breakdown")
+        return self
+
+    def validate_window(self, window_start: date, window_end: date) -> "Breakdown":
+        if window_end < window_start:
+            raise ValueError("project semester window is inverted")
+        for task in self.tasks:
+            if task.due_date and not (window_start <= task.due_date <= window_end):
+                raise ValueError(f"{task.task_key} due date falls outside the semester window")
+        return self
+
+
+def document_text(file_name: str, content_type: str, content: bytes) -> str | None:
+    """Parse actual DOCX text; PDF content is passed to Claude as base64 pages."""
+    ext = Path(file_name).suffix.lower()
+    if ext == ".pdf" and content_type.split(";")[0].lower() == "application/pdf":
+        if not content.startswith(b"%PDF-"):
+            raise ValueError("SOW content is not a PDF document")
+        from pypdf import PdfReader
+        reader = PdfReader(BytesIO(content), strict=True)
+        if not reader.pages:
+            raise ValueError("PDF SOW contains no pages")
+        return None
+    if ext == ".docx" and "wordprocessingml.document" in content_type:
+        from docx import Document
+        doc = Document(BytesIO(content))
+        parts: list[str] = []
+        for paragraph in doc.paragraphs:
+            if paragraph.text.strip():
+                parts.append(paragraph.text.strip())
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [cell.text.strip() for cell in row.cells]
+                if any(cells):
+                    parts.append(" | ".join(cells))
+        text = "\n".join(parts).strip()
+        if not text:
+            raise ValueError("DOCX SOW contains no readable text")
+        return text
+    raise ValueError("SOW file extension/content type is unsupported")
+
+
+def validate_download(metadata: dict[str, Any], content: bytes) -> None:
+    if len(content) != metadata["size_bytes"]:
+        raise ValueError(f"SOW {metadata['sow_id']} size does not match People Portal metadata")
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != metadata["sha256"]:
+        raise ValueError(f"SOW {metadata['sow_id']} SHA-256 does not match People Portal metadata")
+    document_text(metadata["file_name"], metadata["content_type"], content)
+
+
+def tool_spec() -> dict[str, Any]:
+    claim = {"type": "object", "additionalProperties": False, "required": ["user_pk", "username", "source_text", "source_ref"], "properties": {"user_pk": {"type": ["string", "null"]}, "username": {"type": ["string", "null"]}, "source_text": {"type": "string"}, "source_ref": {"type": "string"}}}
+    nullable = {"type": ["string", "null"]}
+    task = {"type": "object", "additionalProperties": False, "required": ["task_key", "title", "description", "acceptance_criteria", "deliverable_type", "milestone", "due_date", "due_date_source", "source_ref", "assignees"], "properties": {
+        "task_key": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "acceptance_criteria": {"type": "string"},
+        "deliverable_type": {"type": "string", "enum": ["code", "design", "documentation", "research", "other"]}, "milestone": nullable,
+        "due_date": nullable, "due_date_source": {"type": "string", "enum": ["stated", "inferred", "none"]}, "source_ref": {"type": "string"}, "assignees": {"type": "array", "items": claim}}}
+    return {"name": "sow_breakdown", "description": "Return the complete structured SOW task breakdown.", "strict": True, "input_schema": {"type": "object", "additionalProperties": False, "required": ["tasks", "warnings"], "properties": {"tasks": {"type": "array", "items": task}, "warnings": {"type": "array", "items": {"type": "string"}}}}}
+
+
+def build_messages(*, file_name: str, content_type: str, content: bytes, project_name: str, window_start: date, window_end: date, today: date) -> tuple[str, list[dict[str, Any]]]:
+    instructions = PROMPT_PATH.read_text()
+    user: list[dict[str, Any]] = [{"type": "text", "text": f"Project: {project_name}\nSemester window: {window_start} through {window_end}\nToday's date: {today}\n\nAnalyze the attached SOW."}]
+    parsed = document_text(file_name, content_type, content)
+    if parsed is None:
+        user.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(content).decode("ascii")}})
+    else:
+        user[0]["text"] += "\n\nSOW text (extracted from the actual DOCX):\n" + parsed
+    return instructions, [{"role": "user", "content": user}]
+
+
+def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], system: str, window_start: date, window_end: date) -> tuple[Breakdown, dict[str, Any]]:
+    last_error: Exception | None = None
+    for attempt in range(2):
+        response = client.messages.create(model=model, max_tokens=8192, system=system, messages=messages, tools=[tool_spec()], tool_choice={"type": "tool", "name": "sow_breakdown"})
+        blocks = getattr(response, "content", [])
+        raw = next((item.input for item in blocks if getattr(item, "type", None) == "tool_use" and getattr(item, "name", None) == "sow_breakdown"), None)
+        if raw is None:
+            last_error = ValueError("Claude response omitted the required sow_breakdown tool result")
+        else:
+            try:
+                return Breakdown.model_validate(raw).validate_window(window_start, window_end), raw
+            except Exception as exc:
+                last_error = exc
+        if attempt == 0:
+            messages = [*messages, {"role": "assistant", "content": "The prior structured result was invalid. Retry once and correct every schema and date error."}]
+    raise ValueError("Claude returned invalid SOW breakdown after one retry.") from last_error
