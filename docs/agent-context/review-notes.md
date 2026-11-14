@@ -41,6 +41,11 @@
   tests cover scored/published/final empty snapshots, incomplete nonempty snapshots, and no
   mutation; writer tests confirm peer-feature preservation and rollback after a forced insert
   failure. Fresh fixture materialized 38/38 available assets. Run IDs are in status.md.
+- Final review correction separates actual `raw_value IS NULL` counts from NULL rows missing a
+  reason in terminal replay metadata; the latter still exclusively drives the integrity guard.
+  A Postgres-backed terminal replay with four real and two valid NULL metric rows asserts
+  `persisted_rows=6`, `ranked_members=1`, and `null_rows=2`. `horizon-dag:check` passes 169
+  tests with zero failures/skips, build and Ruff clean.
 
 ## T3.1 local implementation (2026-11-14)
 

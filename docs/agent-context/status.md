@@ -7,7 +7,7 @@ implements pure T4.2 metrics, a guarded transactional writer and the `horizon_ra
 Dagster asset. Review iteration 2 fixes exact `as_of` filtering for end-loading, permits valid
 empty terminal snapshot replay while rejecting incomplete nonempty terminal rows, and uses the
 T4.1 frozen `ranked_members.window_start` while retaining the real project end. The full
-`./nx run horizon-dag:check` passed 168 tests, 0 failed, 0 skipped, with build and Ruff clean
+`./nx run horizon-dag:check` passed 169 tests, 0 failed, 0 skipped, with build and Ruff clean
 on feature suite `127.0.0.1:55455/horizon_t42_agent`. Targeted regressions passed 8/8.
 The fresh actual `./nx run horizon-dag:fixture-t73` materialized 38/38 available assets and all
 required source/ranking/T4.2 checks passed on the separate fixture database
@@ -19,7 +19,8 @@ required source/ranking/T4.2 checks passed on the separate fixture database
 dependencies feeding T4.1 then T4.2, with no computed metric rows seeded. SQL assertions in DB
 regressions verified frozen-start denominator, exact end-loading boundary/as_of cutoff, empty
 terminal replay and integrity check, incomplete terminal rejection, peer metric preservation,
-writer rollback, and terminal immutability. Optional survey and SOW source-contract freshness
+writer rollback, and terminal immutability. A nonempty terminal replay with four real and two
+NULL metric values confirms output metadata reports the actual NULL count (2). Optional survey and SOW source-contract freshness
 checks remain false because those source features are unregistered and outside T4.2 inputs. No
 live database or external source was used. CUA visual review is pending independent review.
 

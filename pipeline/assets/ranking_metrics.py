@@ -31,7 +31,9 @@ def code_and_tenure_metrics(context: AssetExecutionContext, postgres: PostgresRe
         if run.status != "running" or run.is_final:
             members = connection.execute("""SELECT authentik_user_pk,project_pk,role
                 FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s""", (run.ranking_run_id,)).fetchall()
-            existing = connection.execute("""SELECT count(*),count(*) FILTER (WHERE raw_value IS NULL AND missing_reason IS NULL)
+            existing = connection.execute("""SELECT count(*),
+                    count(*) FILTER (WHERE raw_value IS NULL),
+                    count(*) FILTER (WHERE raw_value IS NULL AND missing_reason IS NULL)
                 FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)""",
                 (run.ranking_run_id, list(CODE_TENURE_METRIC_KEYS))).fetchone()
             if members:
@@ -44,11 +46,11 @@ def code_and_tenure_metrics(context: AssetExecutionContext, postgres: PostgresRe
                     GROUP BY authentik_user_pk,project_pk""", (run.ranking_run_id,list(CODE_TENURE_METRIC_KEYS))).fetchall()
                 keys_by_member = {(user, project): set(keys) for user, project, keys in prior}
                 member_keys = {(user, project) for user, project, _role in members}
-                if set(keys_by_member) != member_keys or any(keys_by_member.get((user, project), set()) != expected[role] for user, project, role in members) or existing[1]:
+                if set(keys_by_member) != member_keys or any(keys_by_member.get((user, project), set()) != expected[role] for user, project, role in members) or existing[2]:
                     raise RuntimeError("Terminal ranking run has incomplete T4.2 rows; refusing immutable replay.")
             elif existing[0]:
                 raise RuntimeError("Terminal empty ranking snapshot unexpectedly has T4.2 rows; refusing immutable replay.")
-            context.add_output_metadata({"ranking_run_id": MetadataValue.text(run.ranking_run_id), "persisted_rows": MetadataValue.int(existing[0]), "ranked_members": MetadataValue.int(len(members)), "null_rows": MetadataValue.int(existing[0] - existing[1]), "retry": MetadataValue.text("read-only terminal replay")})
+            context.add_output_metadata({"ranking_run_id": MetadataValue.text(run.ranking_run_id), "persisted_rows": MetadataValue.int(existing[0]), "ranked_members": MetadataValue.int(len(members)), "null_rows": MetadataValue.int(existing[1]), "retry": MetadataValue.text("read-only terminal replay")})
             return existing[0]
         # The run lock is held through reads and replacement. Immutable T4.1
         # runs fail before any metric rows are touched; transaction rolls back.

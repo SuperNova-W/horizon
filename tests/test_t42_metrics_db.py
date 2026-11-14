@@ -43,6 +43,12 @@ def _insert_metric(connection, run_id: str, user: str, project: str, key: str, v
         VALUES (%s,%s,%s,'test',%s,%s,NULL,'{}'::jsonb)""", (run_id,user,project,key,value))
 
 
+def _insert_null_metric(connection, run_id: str, user: str, project: str, key: str, reason: str) -> None:
+    connection.execute("""INSERT INTO horizon_ranking.metric_values
+        (ranking_run_id,authentik_user_pk,project_pk,bucket_key,metric_key,raw_value,missing_reason,evidence)
+        VALUES (%s,%s,%s,'test',%s,NULL,%s,'{}'::jsonb)""", (run_id,user,project,key,reason))
+
+
 def _commit(connection, org: str, repo: str, sha: str, user: str, authored_at: datetime, lines: int, *, on_default: bool = True) -> None:
     connection.execute("""INSERT INTO horizon_gt_features.git_commits
         (organization,repository,commit_sha,parent_shas,author_name,author_email,authentik_user_pk,identity_resolution,
@@ -139,6 +145,29 @@ def test_t42_terminal_empty_snapshot_replay_succeeds_without_writes_but_incomple
     assert not missing.success
     with psycopg.connect(url) as connection:
         assert connection.execute("SELECT count(*) FROM horizon_ranking.metric_values WHERE ranking_run_id=%s", (missing_run,)).fetchone()[0] == 0
+
+
+def test_t42_terminal_replay_metadata_counts_actual_null_rows():
+    url = _database(); PostgresResource(database_url=url).ensure_schema()
+    dagster_id = str(uuid4()); user = f"member-{uuid4().hex}"; project = f"project-{uuid4().hex}"
+    with psycopg.connect(url) as connection:
+        run_id = _run(connection,dagster_id=dagster_id,status="published")
+        _member(connection,run_id,user,project,"engineer")
+        for key in ("files_majority_owned","non_boundary_lines","surviving_commits","tenure_semesters"):
+            _insert_metric(connection,run_id,user,project,key,1)
+        _insert_null_metric(connection,run_id,user,project,"active_week_ratio","no_resolved_git_identity")
+        _insert_null_metric(connection,run_id,user,project,"end_loading","semester_not_finished")
+
+    result = _run_metric_asset(dagster_id,url)
+    assert result.success
+    event = next(event for event in result.get_asset_materialization_events()
+                 if event.asset_key.to_user_string() == "horizon_ranking/code_and_tenure_metrics")
+    metadata = event.event_specific_data.materialization.metadata
+    assert metadata["persisted_rows"].value == 6
+    assert metadata["ranked_members"].value == 1
+    assert metadata["null_rows"].value == 2
+    with psycopg.connect(url) as connection:
+        assert connection.execute("SELECT count(*) FROM horizon_ranking.metric_values WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == 6
 
 
 def test_t42_writer_replaces_only_owned_keys_and_rolls_back_delete_when_insert_fails():
