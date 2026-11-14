@@ -31,6 +31,12 @@ _DISPOSABLE_TARGETS = {
     ("55455", "horizon_t42_agent"), ("55456", "horizon_t42_boss"),
     ("55457", "horizon_t42_master"), ("55458", "horizon_t42_agent_fixture"),
     ("55459", "horizon_t42_boss_fixture"), ("55460", "horizon_t42_master_fixture"),
+    ("55461", "horizon_t45_feature"), ("55462", "horizon_t45_boss"),
+    ("55463", "horizon_t45_master"), ("55464", "horizon_t45_feature_fixture"),
+    ("55465", "horizon_t45_boss_fixture"), ("55466", "horizon_t45_master_fixture"),
+    ("55467", "horizon_t53_feature"), ("55468", "horizon_t53_boss"),
+    ("55469", "horizon_t53_master"), ("55470", "horizon_t53_feature_fixture"),
+    ("55471", "horizon_t53_boss_fixture"), ("55472", "horizon_t53_master_fixture"),
 }
 _ROUTING_ENV = {"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
                 "PGSERVICE", "PGSERVICEFILE"}
