@@ -66,6 +66,7 @@ def gitea_repository(
     config: RepositoryConfig,
     gitea: GiteaClient,
 ) -> Repository:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     repository = gitea.get_repository(config.org, config.repo)
 
     context.add_output_metadata(
@@ -111,6 +112,7 @@ def authentik_users(
     context: AssetExecutionContext,
     authentik: AuthentikClient,
 ) -> AuthentikRoster:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     roster = authentik.get_peopleportal_roster()
     context.add_output_metadata(
         {

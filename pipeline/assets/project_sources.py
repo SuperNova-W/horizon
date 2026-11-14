@@ -73,6 +73,7 @@ def peopleportal_projects(
     config: ProjectSourcesConfig,
     peopleportal: PeoplePortalClient,
 ) -> ProjectSources:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     season_type, season_year = _season(config)
     sources = peopleportal.get_projects(season_type, season_year)
     context.add_output_metadata(
@@ -107,6 +108,7 @@ def project_repositories(
     peopleportal_projects: ProjectSources,
     gitea: GiteaClient,
 ) -> list[ProjectRepositoryRow]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows: list[ProjectRepositoryRow] = []
     listed: dict[str, int] = {}
     for project in peopleportal_projects.projects:
@@ -162,6 +164,7 @@ def gitea_pull_requests(
     project_repositories: list[ProjectRepositoryRow],
     gitea: GiteaClient,
 ) -> PullRequestSources:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     roster = peopleportal_projects.members
     pulls, reviews, requests, totals = [], [], [], {}
     for repo in project_repositories:
@@ -229,6 +232,7 @@ def persist_project_sources(
     gitea_pull_requests: PullRequestSources,
     postgres: PostgresResource,
 ) -> dict[str, int]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     counts = postgres.write_project_sources(
         peopleportal_projects, project_repositories, gitea_pull_requests,
         dagster_run_id=context.run_id,

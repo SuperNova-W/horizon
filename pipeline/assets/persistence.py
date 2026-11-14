@@ -42,6 +42,7 @@ def feature_store_schema(
     context: AssetExecutionContext,
     postgres: PostgresResource,
 ) -> str:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     postgres.ensure_schema()
     context.add_output_metadata({"schema": MetadataValue.text(_SCHEMA_NAME)})
     return _SCHEMA_NAME
@@ -64,6 +65,7 @@ def pipeline_run_started(
     authentik_users: AuthentikRoster,
     postgres: PostgresResource,
 ) -> str:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     run_id = context.run.run_id
     postgres.start_pipeline_run(run_id, blame_capture, authentik_users)
@@ -144,6 +146,7 @@ def persist_authentik_roster_snapshot(
     authentik_users: AuthentikRoster,
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_authentik_roster_snapshot(context.run.run_id, authentik_users)
@@ -167,6 +170,7 @@ def persist_blame_records(
     identity_clusters: list[IdentityCluster],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_blame_records(
@@ -192,6 +196,7 @@ def persist_blame_commit_summary(
     identity_clusters: list[IdentityCluster],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = summarize_blame(blame_records, identity_clusters)
@@ -222,6 +227,7 @@ def persist_git_identity_mapping(
     identity_clusters: list[IdentityCluster],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_identity_clusters(context.run.run_id, identity_clusters)
@@ -241,6 +247,7 @@ def persist_file_ownership(
     file_ownership: list[FileOwnership],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_file_ownership(context.run.run_id, file_ownership)
@@ -260,6 +267,7 @@ def persist_member_repository_ownership(
     member_repository_ownership: list[MemberRepositoryOwnership],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_member_repository_ownership(
@@ -282,6 +290,7 @@ def persist_member_ownership(
     member_ownership: list[MemberOwnership],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_member_ownership(context.run.run_id, member_ownership)
@@ -301,6 +310,7 @@ def persist_eligible_file_ownership(
     eligible_file_ownership: list[EligibleFileOwnership],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_eligible_file_ownership(
@@ -323,6 +333,7 @@ def persist_engineering_contribution(
     engineering_contribution: list[EngineeringContribution],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_engineering_contribution(
@@ -345,6 +356,7 @@ def persist_member_pr_review_counts(
     member_pr_review_counts: PullRequestReviewCounts,
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_member_pr_review_counts(
@@ -368,6 +380,7 @@ def persist_pr_linked_commit_messages(
     pr_linked_commit_messages: list[PRLinkedCommitMessage],
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = postgres.write_pr_linked_commit_messages(
@@ -407,6 +420,7 @@ def pipeline_run_completed(
     persist_git_commit_history: dict[str, int],
     postgres: PostgresResource,
 ) -> str:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     counts = {
         "blame_records": persist_blame_records,
         "blame_commit_summary": persist_blame_commit_summary,
@@ -446,6 +460,7 @@ def prune_blame_lines(
     pipeline_run_completed: str,
     postgres: PostgresResource,
 ) -> int:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     deleted = postgres.prune_blame_lines(pipeline_run_completed, postgres.blame_line_retention_runs)
     context.log.info("Pruned %d old blame line rows", deleted)
     return _finish(

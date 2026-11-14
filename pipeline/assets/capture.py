@@ -114,6 +114,7 @@ def blame_capture(
     gitea_repository: Repository,
     workspace: GitWorkspace,
 ) -> BlameCapture:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     if gitea_repository.empty:
         # Gitea already knows there is nothing here. Saying so now costs one
         # comparison; finding out by cloning costs a network round trip and

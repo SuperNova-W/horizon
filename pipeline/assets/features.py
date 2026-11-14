@@ -207,6 +207,7 @@ def file_ownership(
     context: AssetExecutionContext,
     blame_records: list[BlameRecord],
 ) -> list[FileOwnership]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows = calculate_file_ownership(blame_records)
     context.add_output_metadata(
         _feature_metadata(
@@ -239,6 +240,7 @@ def member_repository_ownership(
     context: AssetExecutionContext,
     file_ownership: list[FileOwnership],
 ) -> list[MemberRepositoryOwnership]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows = calculate_member_repository_ownership(file_ownership)
     context.add_output_metadata(
         _feature_metadata(
@@ -273,6 +275,7 @@ def member_ownership(
     file_ownership: list[FileOwnership],
     member_repository_ownership: list[MemberRepositoryOwnership],
 ) -> list[MemberOwnership]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows = calculate_member_ownership(
         blame_records,
         file_ownership,
@@ -314,6 +317,7 @@ def eligible_file_ownership(
     blame_capture: BlameCapture,
     identity_clusters: list[IdentityCluster],
 ) -> list[EligibleFileOwnership]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     if blame_capture.files_failed:
         raise Failure(
             description=(
@@ -365,6 +369,7 @@ def engineering_contribution(
     eligible_file_ownership: list[EligibleFileOwnership],
     identity_clusters: list[IdentityCluster],
 ) -> list[EngineeringContribution]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows = calculate_engineering_contribution(
         blame_records,
         eligible_file_ownership,

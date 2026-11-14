@@ -119,6 +119,7 @@ def gitea_pull_request_reviews(
     gitea_repository: Repository,
     gitea: GiteaClient,
 ) -> PullRequestReviewSnapshot:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     snapshot = gitea.get_pull_request_reviews(gitea_repository)
     context.add_output_metadata(
         {
@@ -161,6 +162,7 @@ def member_pr_review_counts(
     gitea_pull_request_reviews: PullRequestReviewSnapshot,
     authentik_users: AuthentikRoster,
 ) -> PullRequestReviewCounts:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     result = aggregate_member_pr_review_counts(
         gitea_pull_request_reviews,
         authentik_users,
@@ -209,6 +211,7 @@ def gitea_pull_request_commits(
     gitea_repository: Repository,
     gitea: GiteaClient,
 ) -> list[PullRequestCommit]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows = gitea.get_pull_request_commits(gitea_repository)
     context.add_output_metadata(
         {
@@ -248,6 +251,7 @@ def pr_linked_commit_messages(
     gitea_pull_request_commits: list[PullRequestCommit],
     identity_clusters: list[IdentityCluster],
 ) -> list[PRLinkedCommitMessage]:
+    context.add_output_metadata({"dagster_run_id": context.run_id})
     rows = materialize_pr_linked_commit_messages(
         gitea_pull_request_commits,
         identity_clusters,

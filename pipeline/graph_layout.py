@@ -1,0 +1,91 @@
+"""T7.3 presentation metadata for the one real Horizon asset graph.
+
+Key replacement uses Dagster's dependency-aware API and retains compute node
+names, so existing repository run configuration remains valid.
+"""
+
+from dagster import AssetKey
+
+OWNER = "yash.ponnaganti@gmail.com"
+SCHEMA = "horizon_gt_features"
+
+# name: (ordered stage, owning specification, plain-English purpose)
+LAYOUT = {
+    "feature_store_schema": ("01_schema", "T7.2", "Prepare additive private feature tables and public read-model permissions before writes."),
+    "peopleportal_projects": ("02_project_sources", "T1.1", "Fetch the semester project roster from People Portal for shared downstream sources."),
+    "project_repositories": ("02_project_sources", "T1.1", "Discover each project's repositories so weekly processing covers the complete manifest."),
+    "gitea_pull_requests": ("02_project_sources", "T1.1", "Fetch every project pull request, review and review request with pagination evidence."),
+    "persist_project_sources": ("02_project_sources", "T1.1", "Commit the six current project source tables and their complete fetch manifest atomically."),
+    "gitea_repository": ("03_repository_sources", "T2.1", "Clone one selected repository locally for reproducible Git capture."),
+    "authentik_users": ("03_repository_sources", "T1.2", "Fetch the canonical roster used by the shared identity resolver."),
+    "gitea_pull_request_reviews": ("03_repository_sources", "T2.3", "Fetch repository review activity for deterministic collaboration counts."),
+    "gitea_pull_request_commits": ("03_repository_sources", "T2.4", "Fetch PR-linked commits so squash merges retain contribution evidence."),
+    "blame_capture": ("04_capture_and_parse", "T2.1", "Capture tracked files, blame output and default-branch history from the local clone."),
+    "blame_records": ("04_capture_and_parse", "T2.1", "Parse captured blame into auditable surviving-line records."),
+    "git_commit_history": ("04_capture_and_parse", "T2.6", "Parse default-branch commits and resolve authors through the shared roster."),
+    "pipeline_run_started": ("04_capture_and_parse", "T2.1", "Open an incomplete repository manifest that remains unavailable until every required write succeeds."),
+    "identity_clusters": ("05_identity", "T1.2", "Resolve Git author identities using the shared resolver and preserve ambiguous or unmatched evidence."),
+    "persist_authentik_roster_snapshot": ("05_identity", "T1.2", "Persist the canonical roster snapshot used by this repository run."),
+    "persist_git_identity_mapping": ("05_identity", "T1.2", "Persist resolved and unresolved Git identity evidence for transparent attribution."),
+    "persist_blame_records": ("06_blame_and_history", "T2.1", "Persist this run's captured surviving-line records for deterministic ownership analysis."),
+    "persist_blame_commit_summary": ("06_blame_and_history", "T2.5", "Retain compact per-file and per-commit summaries before line-level retention."),
+    "persist_git_commit_history": ("06_blame_and_history", "T2.6", "Persist default-branch history and replace co-author evidence without duplicating credits."),
+    "file_ownership": ("07_ownership", "T2.2", "Calculate raw surviving-line ownership per file from parsed blame evidence."),
+    "member_repository_ownership": ("07_ownership", "T2.2", "Aggregate raw ownership across files within the selected repository."),
+    "member_ownership": ("07_ownership", "T2.2", "Combine raw member ownership evidence for downstream deterministic features."),
+    "eligible_file_ownership": ("07_ownership", "T2.2", "Calculate eligible file ownership using resolved identities and explicit unresolved cases."),
+    "engineering_contribution": ("07_ownership", "T2.2", "Calculate eligible engineering contribution while preserving real zeros and missing identity evidence."),
+    "persist_file_ownership": ("07_ownership", "T2.2", "Persist raw per-file ownership for this complete repository snapshot."),
+    "persist_member_repository_ownership": ("07_ownership", "T2.2", "Persist member ownership totals within this repository run."),
+    "persist_member_ownership": ("07_ownership", "T2.2", "Persist the run's member ownership evidence for downstream consumers."),
+    "persist_eligible_file_ownership": ("07_ownership", "T2.2", "Persist eligible file ownership with unresolved identity evidence visible."),
+    "persist_engineering_contribution": ("07_ownership", "T2.2", "Persist deterministic engineering contribution without inventing missing delivery data."),
+    "member_pr_review_counts": ("08_pr_features", "T2.3", "Count repository reviews by resolved member using the shared roster."),
+    "pr_linked_commit_messages": ("08_pr_features", "T2.4", "Build PR-linked commit evidence for future SOW matching without computing project status."),
+    "persist_member_pr_review_counts": ("08_pr_features", "T2.3", "Persist resolved review counts for this repository run."),
+    "persist_pr_linked_commit_messages": ("08_pr_features", "T2.4", "Persist run-scoped PR commit evidence without overwriting earlier complete runs."),
+    "pipeline_run_completed": ("09_run_completion", "T2.6", "Mark the repository manifest complete only after every required feature and history write succeeds."),
+    "prune_blame_lines": ("09_run_completion", "T2.5", "Apply configured local line retention only after complete summaries and manifests exist."),
+}
+
+
+def key_replacements(assets):
+    """Map all registered keys to their actual Postgres schema namespace."""
+    return {
+        key: AssetKey([SCHEMA, key.path[-1]])
+        for asset in assets for key in asset.keys
+    }
+
+
+def normalize_assets(assets):
+    """Retain real computation and dependencies while providing consistent UI labels."""
+    replacements = key_replacements(assets)
+    normalized = []
+    for asset in assets:
+        renamed = asset.with_attributes(asset_key_replacements=replacements)
+
+        def describe(spec):
+            name = spec.key.path[-1]
+            if name not in LAYOUT:
+                raise ValueError(f"Asset lacks explicit graph presentation metadata: {name}")
+            group, feature, purpose = LAYOUT[name]
+            kinds = set(spec.kinds) | {"python"}
+            if name.startswith("persist_") or name in {"feature_store_schema", "pipeline_run_started", "pipeline_run_completed", "prune_blame_lines"}:
+                kinds.add("postgres")
+            return spec.replace_attributes(
+                group_name=group,
+                description=f"{feature}: {purpose}",
+                owners=[OWNER],
+                kinds=kinds,
+                tags={**spec.tags, "spec": feature},
+                metadata={**spec.metadata, "schema": SCHEMA, "stage": group},
+            )
+
+        normalized.append(renamed.map_asset_specs(describe))
+    return normalized
+
+
+def normalize_checks(checks, original_assets):
+    """Keep every existing check attached to the same renamed real asset."""
+    replacements = key_replacements(original_assets)
+    return [check.with_attributes(asset_key_replacements=replacements) for check in checks]
