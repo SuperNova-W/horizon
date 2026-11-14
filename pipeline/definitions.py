@@ -51,9 +51,12 @@ from .checks import (
     projects_are_non_empty,
     pull_request_pages_are_complete,
     summary_matches_blame,
+    project_source_freshness,
+    pull_request_source_freshness,
 )
 from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
+from .sensors import horizon_run_failure_sensor
 
 PROJECT_SOURCE_ASSETS = [
     peopleportal_projects,
@@ -129,6 +132,9 @@ defs = Definitions(
         project_orgs_have_repositories,
         pull_request_pages_are_complete,
         summary_matches_blame,
+        project_source_freshness,
+        pull_request_source_freshness,
     ],
     resources=build_resources(),
+    sensors=[horizon_run_failure_sensor],
 )

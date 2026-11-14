@@ -137,6 +137,8 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_gt_features", "peopleportal_projects"]), "projects_are_non_empty"),
         (AssetKey(["horizon_gt_features", "project_repositories"]), "project_orgs_have_repositories"),
         (AssetKey(["horizon_gt_features", "gitea_pull_requests"]), "pull_request_pages_are_complete"),
+        (AssetKey(["horizon_gt_features", "peopleportal_projects"]), "project_source_freshness"),
+        (AssetKey(["horizon_gt_features", "gitea_pull_requests"]), "pull_request_source_freshness"),
     }
     source_check_names = {
         "projects_are_non_empty",

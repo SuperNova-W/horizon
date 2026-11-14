@@ -94,6 +94,23 @@ Implementation choices worth knowing:
 - Audit: middleware writes a row for 401/403 responses on `/api/rankings*` (allowed requests are
   audited in the route), through `run_in_threadpool`.
 - The one-time `CREATE ROLE ... LOGIN PASSWORD` steps are in `horizon/docs/auth-setup.md`.
+
+## 2026-11-14 — T7.2 monitoring boundaries
+
+- Source retries cover current Gitea, Authentik and People Portal network assets. No Claude
+  network asset exists in this branch; the shared policy is documented for future Claude assets.
+- Blocking freshness checks cover current People Portal project and Gitea PR source assets.
+  The reusable gate selects T3.4 survey timestamps by joining answers to season-bearing rounds,
+  T5.3 SOW timestamps by project and semester, and complete T2 `pipeline_runs` by repository.
+  Those external source assets and the production project/ranking publishers are not present here.
+- The project-run gate writes only `failed` through a caller-supplied adapter and returns neutral
+  `allowed` on success; it never fabricates a production success status. Contract-fixture tests
+  prove a failed write leaves the prior fixture publication untouched and invokes the stub alert.
+- Public read grants in `schema.sql` are limited to the six named, existing `horizon_api` tables
+  and the existing `anon` role; missing roles/schemas/tables are skipped. Raw feature schemas
+  are not granted. No live Supabase connection or schema application was made.
+- Optional integer settings ignore blank values and retain defaults (FALL 2026 and one retained
+  blame run); malformed non-empty values still fail validation.
 # 2026-11-14 — T2.5 shared schema application safety
 
 While adding the T2.5 summary table, schema review found existing `schema.sql` normalization

@@ -483,3 +483,43 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.gitea_pr_review_requests (
     requested_login TEXT NOT NULL, requested_pk TEXT, requested_at TIMESTAMPTZ NOT NULL,
     retrieved_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (organization, repository, pr_number, event_id)
 );
+
+-- T7.2: anonymous access is limited to the published API read models.  This
+-- block intentionally skips schemas/tables/roles that have not landed yet.
+DO $t72_public_reads$
+DECLARE
+    read_table TEXT;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+       AND EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'horizon_api') THEN
+        GRANT USAGE ON SCHEMA horizon_api TO anon;
+        FOREACH read_table IN ARRAY ARRAY[
+            'publications', 'ranking_leaderboard', 'ranking_member_detail',
+            'project_summaries', 'project_detail', 'project_sow_timeline'
+        ] LOOP
+            IF EXISTS (
+                SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'horizon_api' AND c.relname = read_table
+                  AND c.relkind IN ('r', 'p', 'v', 'm')
+            ) THEN
+                EXECUTE format('GRANT SELECT ON TABLE horizon_api.%I TO anon', read_table);
+                IF EXISTS (
+                    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'horizon_api' AND c.relname = read_table
+                      AND c.relrowsecurity
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'horizon_api' AND c.relname = read_table
+                      AND p.polname = 'horizon_public_read'
+                ) THEN
+                    EXECUTE format(
+                        'CREATE POLICY horizon_public_read ON horizon_api.%I FOR SELECT TO anon USING (true)',
+                        read_table
+                    );
+                END IF;
+            END IF;
+        END LOOP;
+    END IF;
+END
+$t72_public_reads$;

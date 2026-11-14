@@ -10,6 +10,8 @@ data.
 # No `from __future__ import annotations` in this module: Dagster resolves the
 # context and asset-input annotations at decoration time, and PEP 563 turns them
 # into strings it then refuses.
+from datetime import datetime, timezone
+
 from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, AssetIn, asset_check
 
 from .assets import (
@@ -32,6 +34,7 @@ from .pull_requests import PullRequestReviewCounts
 from .project_sources import ProjectRepositoryRow, ProjectSources, PullRequestSources
 from .resources import AuthentikRoster
 from .storage import PostgresResource
+from .monitoring import is_fresh
 
 
 @asset_check(
@@ -454,4 +457,65 @@ def pull_request_pages_are_complete(
             else f"PR count mismatch in {len(mismatched)} repositories."
         ),
         metadata={"mismatched": mismatched, "repositories": len(gitea_pull_requests.pull_request_totals)},
+    )
+
+
+def _check_as_of(context: AssetCheckExecutionContext) -> datetime:
+    """Honor the caller's reporting instant; latest-state runs use evaluation time."""
+    value = context.run.tags.get("horizon/as_of")
+    if value:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+@asset_check(
+    asset=peopleportal_projects,
+    blocking=True,
+    description="People Portal project roster was retrieved within eight days of horizon/as_of.",
+)
+def project_source_freshness(
+    context: AssetCheckExecutionContext,
+    peopleportal_projects: ProjectSources,
+) -> AssetCheckResult:
+    retrieved_at = peopleportal_projects.retrieved_at
+    as_of = _check_as_of(context)
+    passed = is_fresh(retrieved_at, as_of)
+    return AssetCheckResult(
+        passed=passed,
+        severity=AssetCheckSeverity.ERROR,
+        description="Project source is fresh." if passed else "Project source is missing, stale, or future-dated.",
+        metadata={"as_of": as_of.isoformat(), "retrieved_at": retrieved_at.isoformat()},
+    )
+
+
+@asset_check(
+    asset=gitea_pull_requests,
+    blocking=True,
+    description="Gitea pull request fetch is complete and fresh within eight days of horizon/as_of.",
+)
+def pull_request_source_freshness(
+    context: AssetCheckExecutionContext,
+    gitea_pull_requests: PullRequestSources,
+) -> AssetCheckResult:
+    retrieved_at = gitea_pull_requests.retrieved_at
+    as_of = _check_as_of(context)
+    pages_complete = all(
+        reported == fetched
+        for reported, fetched in gitea_pull_requests.pull_request_totals.values()
+    )
+    passed = is_fresh(retrieved_at, as_of) and pages_complete
+    return AssetCheckResult(
+        passed=passed,
+        severity=AssetCheckSeverity.ERROR,
+        description=(
+            "Pull request source is fresh and complete."
+            if passed else "Pull request source is missing, stale, future-dated, or incomplete."
+        ),
+        metadata={
+            "as_of": as_of.isoformat(),
+            "retrieved_at": retrieved_at.isoformat() if retrieved_at else "unavailable",
+            "complete_repository_manifests": pages_complete,
+            "repositories": len(gitea_pull_requests.pull_request_totals),
+        },
     )

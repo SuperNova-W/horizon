@@ -23,6 +23,7 @@ from dagster import (
 )
 
 from ..config import get_pipeline_settings
+from ..monitoring import SOURCE_RETRY_POLICY
 from ..identity import resolve_gitea_login
 from ..project_sources import (
     ProjectRepositoryRow,
@@ -55,6 +56,7 @@ def _season(config: ProjectSourcesConfig) -> tuple[str, int]:
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     key_prefix=["horizon_gt_features"],
     group_name="1_sources",
     kinds={"peopleportal", "python"},
@@ -87,6 +89,7 @@ def peopleportal_projects(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     key_prefix=["horizon_gt_features"],
     group_name="1_sources",
     kinds={"gitea", "python"},
@@ -133,6 +136,7 @@ def project_repositories(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     key_prefix=["horizon_gt_features"],
     group_name="1_sources",
     kinds={"gitea", "python"},

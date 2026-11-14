@@ -1,4 +1,6 @@
 import pytest
+from pathlib import Path
+from pydantic import ValidationError
 
 from pipeline.config import PipelineConfigError, PipelineSettings
 
@@ -9,6 +11,24 @@ def test_settings_load_with_nothing_configured():
 
     assert settings.gitea_url is None
     assert settings.database_url is None
+    assert settings.season_year == 2026
+    assert settings.blame_line_retention_runs == 1
+
+
+def test_copied_env_example_keeps_optional_integer_defaults_and_rejects_invalid(tmp_path):
+    example = Path(__file__).parents[1] / ".env.example"
+    copied = tmp_path / ".env"
+    copied.write_text(example.read_text(encoding="utf8"), encoding="utf8")
+    settings = PipelineSettings(_env_file=copied)
+    assert settings.season_year == 2026
+    assert settings.blame_line_retention_runs == 1
+
+    copied.write_text(
+        copied.read_text(encoding="utf8").replace("HORIZON_SEASON_YEAR=", "HORIZON_SEASON_YEAR=not-a-year"),
+        encoding="utf8",
+    )
+    with pytest.raises(ValidationError):
+        PipelineSettings(_env_file=copied)
 
 
 def test_settings_read_horizon_and_legacy_phi_variable_names(monkeypatch):

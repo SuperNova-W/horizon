@@ -43,6 +43,7 @@ class PipelineSettings(BaseSettings):
         # Only the explicit Horizon/legacy feature-store names are valid.
         populate_by_name=False,
         extra="ignore",
+        env_ignore_empty=True,
         env_file=_ENV_FILE,
         env_file_encoding="utf-8",
     )
@@ -113,7 +114,7 @@ class PipelineSettings(BaseSettings):
         description="Semester to ingest: FALL or SPRING.",
     )
     season_year: int | None = Field(
-        default=None,
+        default=2026,
         validation_alias=AliasChoices("HORIZON_SEASON_YEAR"),
         description="Semester year to ingest, e.g. 2026.",
     )

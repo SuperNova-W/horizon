@@ -7,6 +7,7 @@ from dataclasses import asdict
 from dagster import AssetExecutionContext, MetadataValue, TableRecord, asset
 
 from ..metadata import table_schema_from
+from ..monitoring import SOURCE_RETRY_POLICY
 from ..pull_requests import (
     MemberPRReviewCount,
     PRLinkedCommitMessage,
@@ -99,6 +100,7 @@ def _sample(rows, schema, *, serialize_datetime: bool = False):
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"gitea"},
     description=(
@@ -188,6 +190,7 @@ def member_pr_review_counts(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"gitea"},
     description=(
