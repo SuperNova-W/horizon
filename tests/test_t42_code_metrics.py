@@ -15,6 +15,7 @@ def test_t42_three_members_two_repositories_code_consistency_tenure_and_missing_
     summary = [
         dict(run_id="r1", organization="org-a", repository="api", commit_sha="c1", authentik_user_pk="a", eligible=True),
         dict(run_id="r1", organization="org-a", repository="api", commit_sha="c1", authentik_user_pk="a", eligible=True),
+        dict(run_id="r1", organization="org-a", repository="api", commit_sha="c2", authentik_user_pk="a", eligible=True),
         dict(run_id="r2", organization="org-b", repository="api", commit_sha="c9", authentik_user_pk="a", eligible=True),
         dict(run_id="r1", organization="org-a", repository="api", commit_sha="docs", authentik_user_pk="b", eligible=False),
         dict(run_id="r1", organization="org-a", repository="api", commit_sha="uneligible-c", authentik_user_pk="c", eligible=False),
@@ -36,7 +37,7 @@ def test_t42_three_members_two_repositories_code_consistency_tenure_and_missing_
     assert a["files_majority_owned"].raw_value == 3
     assert a["non_boundary_lines"].raw_value == 22
     assert a["non_boundary_lines"].evidence["log1p"] > 3.13
-    assert a["surviving_commits"].raw_value == 2  # duplicate c1 and same repo name do not collide
+    assert a["surviving_commits"].raw_value == 3  # same as the Scope fixture: duplicate-file c1 counts once.
     assert a["active_week_ratio"].raw_value == .5  # ISO week 36–45 includes partial ends
     assert a["active_week_ratio"].evidence["active_weeks"] == ["2026-W36", "2026-W37", "2026-W40", "2026-W41", "2026-W45"]
     final = metric_map(member={**common_member, "authentik_user_pk": "a", "role": "engineer"}, team_member_pks={"a", "b"}, **{**base, "as_of": datetime(2026, 12, 12, tzinfo=timezone.utc)})
@@ -71,3 +72,36 @@ def test_t42_team_end_loading_partial_year_iso_week_and_real_window_end():
     assert complete["team_end_loading"].raw_value == 1
     assert complete["team_end_loading"].evidence["late_window_start"] == "2026-12-23"
     assert "active_week_ratio" not in complete and "surviving_commits" not in complete
+
+
+def test_t42_end_loading_uses_exact_as_of_and_inclusive_21_day_window_for_member_and_team():
+    as_of = datetime(2026, 12, 11, 17, tzinfo=timezone.utc)
+    base = dict(organization="org", repository="api", on_default_branch=True)
+    commits = [
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 10, 1, 12, tzinfo=timezone.utc), eligible_lines_added=100),
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 11, 20, 12, tzinfo=timezone.utc), eligible_lines_added=300),
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 11, 21, 12, tzinfo=timezone.utc), eligible_lines_added=100),
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 12, 11, 16, tzinfo=timezone.utc), eligible_lines_added=100),
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 12, 11, 18, tzinfo=timezone.utc), eligible_lines_added=800),
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 12, 5, 12, tzinfo=timezone.utc), eligible_lines_added=900, on_default_branch=False),
+        dict(base, authentik_user_pk="outside", authored_at=datetime(2026, 12, 5, 12, tzinfo=timezone.utc), eligible_lines_added=1000),
+        dict(base, authentik_user_pk="u", authored_at=datetime(2026, 7, 31, 12, tzinfo=timezone.utc), eligible_lines_added=500),
+    ]
+    common = dict(repositories=[dict(organization="org", repository="api")], source_runs={"org/api": "r"}, contributions=[], blame_summaries=[], activities=[], commits=commits, as_of=as_of)
+    engineer = metric_map(member=dict(authentik_user_pk="u", project_pk="p", role="engineer", window_start=date(2026, 8, 31), window_end=date(2026, 12, 11), tenure_semesters=1), team_member_pks={"u"}, **common)
+    assert engineer["end_loading"].raw_value == 1 / 3  # Nov 20 is early; Nov 21 and Dec 11 are late; 18Z is after as_of.
+    tech_lead = metric_map(member=dict(authentik_user_pk="lead", project_pk="p", role="tech_lead", window_start=date(2026, 8, 31), window_end=date(2026, 12, 11), tenure_semesters=1), team_member_pks={"u", "lead"}, **common)
+    assert tech_lead["team_end_loading"].raw_value == 1 / 3
+
+
+def test_t42_compute_rejects_naive_as_of_or_source_timestamps():
+    import pytest
+
+    args = dict(member=dict(authentik_user_pk="u", project_pk="p", role="engineer", window_start=date(2026, 8, 31), window_end=date(2026, 12, 11), tenure_semesters=1), team_member_pks={"u"}, repositories=[], source_runs={}, contributions=[], blame_summaries=[], activities=[], commits=[], as_of=datetime(2026, 12, 12))
+    with pytest.raises(ValueError, match="timezone-aware"):
+        compute_code_and_tenure_metrics(**args)
+    args["as_of"] = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    args["commits"] = [dict(organization="org", repository="api", authentik_user_pk="u", authored_at=datetime(2026, 12, 11), eligible_lines_added=10, on_default_branch=True)]
+    args["repositories"] = [dict(organization="org", repository="api")]
+    with pytest.raises(ValueError, match="timezone-aware"):
+        compute_code_and_tenure_metrics(**args)

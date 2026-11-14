@@ -5,8 +5,8 @@
 - Added a reusable `MetricValue` dataclass and a shared metric-row replacement helper. The
   T4.2 asset takes a row lock and calls T4.1's `assert_run_writable` before writing metrics
   for a running run. Replays of a terminal run with previously persisted T4.2 rows are
-  read-only; a terminal run with no prior T4.2 rows fails closed. Only T4.2 metric keys are
-  replaced.
+  read-only; an empty terminal T4.1 roster replays with zero rows, while nonempty terminal
+  rosters must have complete role-applicable T4.2 rows. Only T4.2 metric keys are replaced.
 - Resolved identity is separate from eligible activity weeks: a docs/lockfile-only resolved
   row establishes a real zero for eligible code, while it does not add an active week. A
   member with no resolved rows gets `no_resolved_git_identity`; their activity ratio is NULL
@@ -16,7 +16,7 @@
 - Hand-checked fixtures cover the exact 36–45 ISO-week range, an after-as_of PR, default
   branch zero-line activity, distinct commit/repository identity, inclusive 21-day start,
   no-eligible-lines and no-resolved-identity reasons, actual semester end, team denominator,
-  and tenure. `horizon-dag:check`: 162 passed, zero failed/skipped.
+  and tenure. `horizon-dag:check`: 168 passed, zero failed/skipped.
 - Actual Dagster fixture `horizon_weekly` persisted T2.5/T2.6 rows, then the T4.1 snapshot
   and T4.2 metrics; no computed metric rows were seeded. See status.md for run IDs. The
   primary project's data came from actual source assets and temporary Git. The broader
@@ -32,6 +32,15 @@
   repository source run; latest activity presence remains latest-state and counts any resolved
   row at or before `as_of`, including zero-eligible-lines default-branch activity. Regression
   fixtures cover both same-day-after-as_of activity and ineligible/unpinned blame rows.
+
+- Review iteration 2 passes exact `as_of` into the pure end-loading calculation, excluding
+  later same-day commits for member and team metrics. Unit and DB fixtures pin the local late
+  window start inclusively and the exact end-day cutoff. DB coverage changes current
+  `projects.window_start` after the T4.1 snapshot and verifies the saved `ranked_members` start
+  drives the active-week denominator; `projects.window_end` still controls completion. Terminal
+  tests cover scored/published/final empty snapshots, incomplete nonempty snapshots, and no
+  mutation; writer tests confirm peer-feature preservation and rollback after a forced insert
+  failure. Fresh fixture materialized 38/38 available assets. Run IDs are in status.md.
 
 ## T3.1 local implementation (2026-11-14)
 

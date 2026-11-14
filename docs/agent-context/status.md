@@ -4,20 +4,24 @@
 
 Feature branch `t4-2-code-consistency-tenure` (base `a9aa2aba3f64867cc8eaf723c25475f0fc2a0e12`)
 implements pure T4.2 metrics, a guarded transactional writer and the `horizon_ranking/code_and_tenure_metrics`
-Dagster asset. The full `./nx run horizon-dag:check` passed 162 tests, 0 failed, 0 skipped,
-with build and Ruff clean using the feature suite database `127.0.0.1:55455/horizon_t42_agent`.
-The actual `./nx run horizon-dag:fixture-t73` materialized 38/38 available assets and all
+Dagster asset. Review iteration 2 fixes exact `as_of` filtering for end-loading, permits valid
+empty terminal snapshot replay while rejecting incomplete nonempty terminal rows, and uses the
+T4.1 frozen `ranked_members.window_start` while retaining the real project end. The full
+`./nx run horizon-dag:check` passed 168 tests, 0 failed, 0 skipped, with build and Ruff clean
+on feature suite `127.0.0.1:55455/horizon_t42_agent`. Targeted regressions passed 8/8.
+The fresh actual `./nx run horizon-dag:fixture-t73` materialized 38/38 available assets and all
 required source/ranking/T4.2 checks passed on the separate fixture database
-`127.0.0.1:55458/horizon_t42_agent_fixture`. Final main run:
-`313b8b30-e8a3-4656-9e1a-c6b17ab59cb5`; multi-project metrics run:
-`9f02aa59-71e3-4514-a19b-4e4586d9f304` (four ranked rows). SQL spot checks confirmed
-one row per applicable metric/member, selected organization/repository source run IDs, real
-values for the resolved fixture engineer, and reasoned NULLs for unresolved / unfinished metrics.
-The optional survey and SOW source-contract freshness checks were false because those source
-features are not yet registered; they are outside T4.2's metric inputs. CUA review on isolated
-Dagster port 3055 covered global lineage, both ranking groups, `horizon_weekly`, T4.2 definition
-metadata and the successful 38-asset/21-check run timeline. Root's 3054 tab is untouched. No
-live database or external source was used.
+`127.0.0.1:55458/horizon_t42_agent_fixture`. Main Dagster run:
+`500a724d-3e2b-46d5-bd45-9a85cecff4ac`, ranking snapshot:
+`393655fd-7bd2-4d47-83a6-07234198bcc5`; multi-project Dagster run:
+`a7860a8c-cc55-44bc-8b86-5dbdf60e3dfc`, ranking snapshot:
+`bbdfdcb6-831d-4970-829c-de1706193612` (four ranked rows, 20 T4.2 metric rows). Fixture output confirmed real T2.5/T2.6
+dependencies feeding T4.1 then T4.2, with no computed metric rows seeded. SQL assertions in DB
+regressions verified frozen-start denominator, exact end-loading boundary/as_of cutoff, empty
+terminal replay and integrity check, incomplete terminal rejection, peer metric preservation,
+writer rollback, and terminal immutability. Optional survey and SOW source-contract freshness
+checks remain false because those source features are unregistered and outside T4.2 inputs. No
+live database or external source was used. CUA visual review is pending independent review.
 
 ## Full active-ladder work resumed — 2026-11-14
 

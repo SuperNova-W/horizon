@@ -27,12 +27,19 @@ def _day(value: date | datetime) -> date:
     return value
 
 
+def _timestamp(value: datetime) -> datetime:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("timestamps must be timezone-aware")
+    return value
+
+
 def _value(key: str, value: float | int | None, reason: str | None, evidence: dict) -> MetricValue:
     return MetricValue(key, float(value) if value is not None else None, reason, evidence)
 
 
 def compute_code_and_tenure_metrics(*, member: dict, team_member_pks: set[str], repositories: list[dict], source_runs: dict[str, str], contributions: list[dict], blame_summaries: list[dict], activities: list[dict], commits: list[dict], as_of: datetime) -> list[MetricValue]:
     """Calculate T4.2 rows from plain mappings; repos carry org/name/run_id."""
+    as_of = _timestamp(as_of)
     member_pk = str(member["authentik_user_pk"])
     role = member["role"]
     window_start, window_end = member["window_start"], member["window_end"]
@@ -64,26 +71,27 @@ def compute_code_and_tenure_metrics(*, member: dict, team_member_pks: set[str], 
     for activity in activities:
         if activity.get("authentik_user_pk") != member_pk or (activity["organization"], activity["repository"]) not in repo_pairs:
             continue
-        if activity["activity_at"] > as_of:
+        activity_at = _timestamp(activity["activity_at"])
+        if activity_at > as_of:
             continue
-        day = _day(activity["activity_at"])
+        day = _day(activity_at)
         if window_start <= day <= effective_end and (activity["source"] == "pr_branch" or (activity["source"] == "default_branch" and (activity.get("eligible_lines_changed") or 0) > 0)):
             iso = day.isocalendar(); active.add((iso.year, iso.week)); source_counts[activity["source"]] += 1
     if role == "engineer":
         ratio = len(active) / len(touched_weeks) if touched_weeks else None
         result.append(_value("active_week_ratio", ratio if resolved else None, None if resolved and touched_weeks else "no_resolved_git_identity", {**common, "active_weeks": [f"{y}-W{w:02d}" for y, w in sorted(active)], "active_week_count": len(active), "weeks_in_window": len(touched_weeks), "activity_rows_by_source": dict(source_counts)}))
-        result.extend(_end_loading("end_loading", member_pk, {member_pk}, repositories, commits, window_start, window_end, end, common))
+        result.extend(_end_loading("end_loading", member_pk, {member_pk}, repositories, commits, window_start, window_end, end, as_of, common))
     elif role == "tech_lead":
-        result.extend(_end_loading("team_end_loading", member_pk, team_member_pks, repositories, commits, window_start, window_end, end, common))
+        result.extend(_end_loading("team_end_loading", member_pk, team_member_pks, repositories, commits, window_start, window_end, end, as_of, common))
     result.append(_value("tenure_semesters", member.get("tenure_semesters"), None, {"source": "project_members.tenure_semesters", "project_pk": member["project_pk"]}))
     return result
 
 
-def _end_loading(key: str, member_pk: str, authors: set[str], repositories: list[dict], commits: list[dict], start: date, real_end: date, as_of_day: date, common: dict) -> list[MetricValue]:
+def _end_loading(key: str, member_pk: str, authors: set[str], repositories: list[dict], commits: list[dict], start: date, real_end: date, as_of_day: date, as_of: datetime, common: dict) -> list[MetricValue]:
     if as_of_day < real_end:
         return [_value(key, None, "semester_not_finished", {**common, "real_window_end": real_end.isoformat()})]
     pairs = {(r["organization"], r["repository"]) for r in repositories}
-    selected = [c for c in commits if c.get("on_default_branch") and c.get("authentik_user_pk") in authors and (c["organization"], c["repository"]) in pairs and start <= _day(c["authored_at"]) <= real_end]
+    selected = [c for c in commits if c.get("on_default_branch") and c.get("authentik_user_pk") in authors and (c["organization"], c["repository"]) in pairs and _timestamp(c["authored_at"]) <= as_of and start <= _day(c["authored_at"]) <= real_end]
     total = sum(c["eligible_lines_added"] for c in selected)
     late_start = date.fromordinal(real_end.toordinal() - 20)
     late = sum(c["eligible_lines_added"] for c in selected if _day(c["authored_at"]) >= late_start)

@@ -29,12 +29,26 @@ def code_and_tenure_metrics(context: AssetExecutionContext, postgres: PostgresRe
         if run is None:
             raise RuntimeError(f"No T4.1 ranking run for Dagster run {context.run.run_id}.")
         if run.status != "running" or run.is_final:
-            existing = connection.execute("""SELECT count(*),count(*) FILTER (WHERE raw_value IS NULL)
+            members = connection.execute("""SELECT authentik_user_pk,project_pk,role
+                FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s""", (run.ranking_run_id,)).fetchall()
+            existing = connection.execute("""SELECT count(*),count(*) FILTER (WHERE raw_value IS NULL AND missing_reason IS NULL)
                 FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)""",
                 (run.ranking_run_id, list(CODE_TENURE_METRIC_KEYS))).fetchone()
-            if existing[0] == 0:
-                raise RuntimeError("Terminal ranking run has no prior T4.2 rows; refusing immutable writes.")
-            context.add_output_metadata({"ranking_run_id": MetadataValue.text(run.ranking_run_id), "persisted_rows": MetadataValue.int(existing[0]), "null_rows": MetadataValue.int(existing[1]), "retry": MetadataValue.text("read-only terminal replay")})
+            if members:
+                expected = {
+                    "engineer": {"files_majority_owned","non_boundary_lines","surviving_commits","active_week_ratio","end_loading","tenure_semesters"},
+                    "tech_lead": {"files_majority_owned","non_boundary_lines","team_end_loading","tenure_semesters"},
+                }
+                prior = connection.execute("""SELECT authentik_user_pk,project_pk,array_agg(metric_key)
+                    FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)
+                    GROUP BY authentik_user_pk,project_pk""", (run.ranking_run_id,list(CODE_TENURE_METRIC_KEYS))).fetchall()
+                keys_by_member = {(user, project): set(keys) for user, project, keys in prior}
+                member_keys = {(user, project) for user, project, _role in members}
+                if set(keys_by_member) != member_keys or any(keys_by_member.get((user, project), set()) != expected[role] for user, project, role in members) or existing[1]:
+                    raise RuntimeError("Terminal ranking run has incomplete T4.2 rows; refusing immutable replay.")
+            elif existing[0]:
+                raise RuntimeError("Terminal empty ranking snapshot unexpectedly has T4.2 rows; refusing immutable replay.")
+            context.add_output_metadata({"ranking_run_id": MetadataValue.text(run.ranking_run_id), "persisted_rows": MetadataValue.int(existing[0]), "ranked_members": MetadataValue.int(len(members)), "null_rows": MetadataValue.int(existing[0] - existing[1]), "retry": MetadataValue.text("read-only terminal replay")})
             return existing[0]
         # The run lock is held through reads and replacement. Immutable T4.1
         # runs fail before any metric rows are touched; transaction rolls back.
@@ -44,7 +58,7 @@ def code_and_tenure_metrics(context: AssetExecutionContext, postgres: PostgresRe
                 FROM horizon_ranking.ranked_members r
                 JOIN horizon_gt_features.projects p USING (project_pk)
                 WHERE r.ranking_run_id=%s ORDER BY r.project_pk,r.authentik_user_pk""", (run.ranking_run_id,)).fetchall()
-        members = [dict(authentik_user_pk=x[0], project_pk=x[1], role=x[2], tenure_semesters=x[3], window_start=x[6], window_end=x[7]) for x in ranked]
+        members = [dict(authentik_user_pk=x[0], project_pk=x[1], role=x[2], tenure_semesters=x[3], window_start=x[4], window_end=x[7]) for x in ranked]
         team_by_project: dict[str, set[str]] = {}
         for project_pk, user_pk, roles in connection.execute("""SELECT project_pk,authentik_user_pk,roles
             FROM horizon_gt_features.project_members WHERE project_pk = ANY(%s)""", ([m["project_pk"] for m in members],)).fetchall():
