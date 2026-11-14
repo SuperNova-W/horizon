@@ -110,3 +110,13 @@ Master applied the verified T1.1 + T2.5 `horizon/pipeline/schema.sql` at revisio
   T7.2 work, not evidence that the missing publishers or full weekly pipeline are implemented.
 - No application hosting/deployment was performed. Credentials were supplied only through an
   environment reference and are absent from the SQL, logs and handoff.
+
+Master applied the independently verified T2.6 schema at revision
+`a471a3cd7590520d20efd8ad57092af11e599cdd` through the same schema-only asset on
+2026-11-14 at 06:20:07 America/New_York (11:20:07 UTC). Run:
+`e1ec1b7d-7cd7-4181-977c-b0d208e61619`. The additive change creates `git_commits`,
+`git_commit_coauthors`, the member activity view and the identity evidence count column.
+Schema SHA-256: `c88b2baa8c1a834e9cc71a84466efb2493122a8b1345c82cda32da0aa5c0539a`.
+Exact SQL and before/after metadata are in `horizon-land/evidence/t26-live-schema.sql`
+and `supabase-schema-t26.json`. Every preexisting table count was preserved; anonymous
+source-schema access remains denied. No source execution, live backfill or pruning occurred.
