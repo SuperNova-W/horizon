@@ -7,6 +7,7 @@ import { AppLayout } from '../components/layout/AppLayout'
 import { EmptyState } from '../components/ui/States'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import { horizonRoutes, type HorizonRoute } from './routes'
+import type { Appearance } from '../theme/appearance'
 import { AppearanceProvider } from '../theme/AppearanceProvider'
 import { PortfolioProvider } from '../features/portfolio/PortfolioProvider'
 
@@ -16,14 +17,14 @@ export interface AppExperience {
   banner?: ReactNode
   PortfolioProvider?: ComponentType<{ children: ReactNode }>
 }
-export function App({ experience }: { experience?: AppExperience } = {}) {
+export function App({ experience, defaultAppearance }: { experience?: AppExperience; defaultAppearance?: import('../theme/types').Appearance } = {}) {
   const [queryClient] = useState(createHorizonQueryClient)
   const ReadProvider = experience?.ReadProvider ?? HorizonReadProvider
   const routes = experience?.routes ?? horizonRoutes
   const PortfolioBoundary = experience?.PortfolioProvider ?? PortfolioProvider
   return (
     <AppErrorBoundary>
-      <AppearanceProvider>
+      <AppearanceProvider defaultAppearance={defaultAppearance}>
         <QueryClientProvider client={queryClient}>
           <ReadProvider>
             <PortfolioBoundary>

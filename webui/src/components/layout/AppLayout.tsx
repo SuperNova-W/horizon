@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, matchPath } from 'react-router-dom'
-import { PanelsTopLeft, PanelLeft, ChevronRight, X, Monitor, Moon, Sun } from 'lucide-react'
+import { PanelLeft, ChevronRight, X, Monitor, Moon, Sun } from 'lucide-react'
+import portalLogo from '../../../../../peopleportal/webui/src/assets/logo.svg'
 import { horizonRoutes, type HorizonRoute } from '../../app/routes'
 import { useAppearance } from '../../theme/context'
 import { SnapshotControl } from '../../features/portfolio/PortfolioPages'
@@ -76,14 +77,18 @@ export function AppLayout({
     mainRef.current?.focus({ preventScroll: true })
   }, [title])
   return (
-    <div className="portfolio-shell portal-shell" data-sidebar-collapsed={collapsed}>
+    <div
+      className="portfolio-shell portal-shell"
+      data-sidebar-collapsed={collapsed}
+      data-workspace={location.pathname.startsWith('/projects/') ? 'project' : undefined}
+    >
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
       <aside className="portal-sidebar">
         <Link className="portfolio-brand" to="/dashboard" aria-label="Horizon dashboard">
           <span className="portfolio-logo" aria-hidden="true">
-            <PanelsTopLeft size={17} />
+            <img src={portalLogo} width={32} height={32} alt="" />
           </span>
           <span className="portal-brand-label">
             <strong>App Dev Club</strong>
@@ -120,7 +125,7 @@ export function AppLayout({
             <span aria-current="page">{title}</span>
           </nav>
           <div className="portfolio-header-actions">
-          {['/dashboard', '/insights', '/project-health'].includes(location.pathname) && <SnapshotControl />}
+          {(banner || ['/dashboard', '/insights', '/project-health'].includes(location.pathname)) && <SnapshotControl />}
           <Link
             to="/settings"
             className="icon-button"

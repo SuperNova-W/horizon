@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, StaleState } from './States'
 import type { PublicationFreshness } from '../../api/publication'
 
@@ -43,7 +44,15 @@ export function QueryState<T>({
       />
     )
   if (data === undefined) {
-    if (error) return <ErrorState onRetry={onRefresh} />
+    if (error)
+      return (
+        <ErrorState
+          description={
+            error instanceof ReadApiError && error.kind === 'network' ? error.message : undefined
+          }
+          onRetry={onRefresh}
+        />
+      )
     if (pending) return <LoadingState />
     return <EmptyState description="No published result is available yet." />
   }
