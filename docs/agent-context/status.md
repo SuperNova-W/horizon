@@ -37,6 +37,21 @@ What that means in code:
 - Not on master yet: T1.1, T1.3, T2.5 (independently verified on `t2-5-blame-commit-summary`), T2.6 (independently verified on `t2-6-commit-history` on 2026-11-14; 68 tests passed, no skips), any of Track 3, Track 4 (no `horizon_ranking`
   schema yet), Track 5 beyond the T5.1/T5.2 PRs below, T7.1 to T7.3.
 
+## T6.2 published ranking API — feature branch `t6-2-published-ranking-api`
+
+2026-11-14: implementation and independent Boss6 review approved at `22c888e`.
+The public `/api/v1` ranking endpoints read published `horizon_api` rows through an async,
+read-only `anon` boundary. The additive `publication_runs` ledger supplies historical
+`publishedAt` and stale metadata; future publishers must write it atomically with serving rows
+and the pointer. Canonical T4.5 ranking document validation lives in the pure
+`horizon/pipeline/ranking/read_models.py` contract.
+
+Fixture-backed acceptance passed: `horizonserver:test` 37 passed, 0 skipped; API lint passed.
+The disposable local PostgreSQL fixture verifies endpoint behavior and database boundaries; it
+does not establish that real T4.5/T5.8 publishers or published production rows exist. Retest the
+API with those publishers' actual rows when available. No live schema application, hosting, or
+deployment was performed.
+
 ## Ready but not pushed (Yash must push; agents here cannot)
 
 Both were built and tested on 2026-11-13/14 and are committed locally as Yash. Git bundles are
