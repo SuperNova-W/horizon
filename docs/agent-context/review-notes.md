@@ -121,9 +121,9 @@ Requested changes:
 # T6.4, rankings page (2026-11-14)
 
 Implemented a live adapter for the approved public T6.2 endpoints, with strict response parsing
-and URL-persisted filters. Project filtering uses a directly entered stable project PK because a
-single rankings page cannot truthfully supply a complete project list and T6.3's project listing
-API is not yet available. Bucket labels and v1 weights use the allowed static rubric map.
+and URL-persisted filters. Project choices come from complete, paginated engineering rankings
+pinned to the resolved run ID because T6.3's project listing API is not yet available. Bucket
+labels and v1 weights use the allowed static rubric map.
 
 The shared public-read flag is enabled for the integrated T6.2 read surface; live calls still use
 same-origin `/api/v1` requests with `credentials: omit`. Vite proxies `/api` to the reserved
@@ -140,6 +140,18 @@ tech-lead weights now sum to 100 with `code_ownership` at 0; and delayed respons
 back/forward restoration are covered by tests. `horizonui:lint`, `horizonui:test` (110 passed),
 and `horizonui:build` pass. Local CUA observed current rankings, final rankings, and honest empty
 Spring 2027 rankings. Synthetic fixture only; real publisher outputs remain unverified.
+
+Round-two Boss findings fixed on 2026-11-14: every run now has a dated option, including the
+current publication UUID, separate from the moving `current` alias; project-choice query failures
+show a retry action, disable incomplete choices, and retain a selected project without exposing its
+identifier; ordinary choice labels show names only, with comparison-group context for duplicate
+names and IDs only if duplicate names also have identical context. Regressions cover explicit UUID
+selection/history, failed later-page retry without partial choices, meaningful duplicate-name
+context and the identical-context fallback. `horizonui:lint`, `horizonui:test` (114 passed across
+15 files), and `horizonui:build` pass. Local CUA verified the real fixture's explicit current UUID
+selection/date and exact-run member links, the `current` alias plus back restoration, the final run
+and stale notice, omitted-season default to Spring 2027, and named project `Alpha`. Synthetic fixture
+only; real publisher output remains unverified.
 
 ## T6.2, published ranking API (2026-11-14)
 

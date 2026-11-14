@@ -113,6 +113,7 @@ export function RankingsPage() {
     }),
     enabled: client.isAvailable() && role === 'engineer' && Boolean(resolvedRunId),
     staleTime: 0,
+    retry: false,
     queryFn: async ({ signal }) => {
       const first = await client.get(
         rankingsOperation({
@@ -146,13 +147,45 @@ export function RankingsPage() {
           throw new Error('The published run changed while loading project choices. Please retry.')
         rows.push(...page.data)
       }
-      const byProject = new Map<string, { projectPk: string; projectName: string }>()
-      for (const row of rows)
-        byProject.set(row.projectPk, { projectPk: row.projectPk, projectName: row.projectName })
-      return [...byProject.values()].sort(
-        (a, b) =>
-          a.projectName.localeCompare(b.projectName) || a.projectPk.localeCompare(b.projectPk),
-      )
+      const byProject = new Map<
+        string,
+        { projectPk: string; projectName: string; contexts: Set<string> }
+      >()
+      for (const row of rows) {
+        const project = byProject.get(row.projectPk) ?? {
+          projectPk: row.projectPk,
+          projectName: row.projectName,
+          contexts: new Set<string>(),
+        }
+        if (row.comparisonGroupLabel) project.contexts.add(row.comparisonGroupLabel)
+        byProject.set(row.projectPk, project)
+      }
+      const projects = [...byProject.values()]
+      const nameCounts = new Map<string, number>()
+      for (const project of projects)
+        nameCounts.set(project.projectName, (nameCounts.get(project.projectName) ?? 0) + 1)
+      const contextCounts = new Map<string, number>()
+      for (const project of projects) {
+        const context = [...project.contexts].sort().join(', ')
+        const key = JSON.stringify([project.projectName, context])
+        contextCounts.set(key, (contextCounts.get(key) ?? 0) + 1)
+      }
+      return projects
+        .map((project) => ({
+          ...project,
+          optionLabel: (() => {
+            if (nameCounts.get(project.projectName) === 1) return project.projectName
+            const context = [...project.contexts].sort().join(', ')
+            const contextKey = JSON.stringify([project.projectName, context])
+            const disambiguator =
+              context && contextCounts.get(contextKey) === 1 ? context : project.projectPk
+            return `${project.projectName} · ${disambiguator}`
+          })(),
+        }))
+        .sort(
+          (a, b) =>
+            a.projectName.localeCompare(b.projectName) || a.projectPk.localeCompare(b.projectPk),
+        )
     },
   })
   const groups = useMemo(() => {
@@ -263,17 +296,19 @@ export function RankingsPage() {
               <select
                 aria-label="Project"
                 value={projectPk}
-                disabled={projectChoices.isLoading}
+                disabled={projectChoices.isLoading || projectChoices.isError}
                 onChange={(event) => update({ projectPk: event.target.value || null })}
               >
                 <option value="">All projects</option>
                 {projectPk &&
                   !projectChoices.data?.some((project) => project.projectPk === projectPk) && (
-                    <option value={projectPk}>Loading selected project…</option>
+                    <option value={projectPk}>
+                      {projectChoices.isError ? 'Selected project' : 'Loading selected project…'}
+                    </option>
                   )}
                 {projectChoices.data?.map((project) => (
                   <option key={project.projectPk} value={project.projectPk}>
-                    {project.projectName} · {project.projectPk}
+                    {project.optionLabel}
                   </option>
                 ))}
               </select>
@@ -289,17 +324,22 @@ export function RankingsPage() {
             >
               <option value="current">Current run</option>
               {hasFinal && <option value="final">Final run</option>}
-              {runOptions
-                .filter((item) => !item.isCurrent)
-                .map((item) => (
-                  <option key={item.runId} value={item.runId}>
-                    {dateLabel(item.asOf)}
-                    {item.isFinal ? ' · Final' : ''}
-                  </option>
-                ))}
+              {runOptions.map((item) => (
+                <option key={item.runId} value={item.runId}>
+                  {dateLabel(item.asOf)}
+                  {item.isCurrent ? ' · Current publication' : ''}
+                  {item.isFinal ? ' · Final' : ''}
+                </option>
+              ))}
             </select>
           </label>
         </div>
+        {role === 'engineer' && projectChoices.isError && (
+          <ErrorState
+            description={`Could not load the complete project list. ${errorMessage(projectChoices.error)}`}
+            onRetry={() => void projectChoices.refetch()}
+          />
+        )}
         {semesters.isLoading ? (
           <LoadingState label="Loading semesters" />
         ) : semesters.isError ? (

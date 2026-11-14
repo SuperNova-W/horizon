@@ -41,9 +41,13 @@ function setup(
     }[]
     runs?: { runId: string; asOf: string; isFinal: boolean; isCurrent: boolean }[]
     choiceCount?: number
-    projectsBySeason?: Record<string, { projectPk: string; projectName: string }[]>
+    projectsBySeason?: Record<
+      string,
+      { projectPk: string; projectName: string; comparisonGroupLabel?: string }[]
+    >
     rowsBySeason?: Record<string, unknown[]>
     deferSeason?: string
+    failChoiceSecondPageOnce?: boolean
   } = {},
 ) {
   const requests: { url: string; init?: RequestInit }[] = []
@@ -77,8 +81,9 @@ function setup(
     ],
   }
   const pendingResponses: { url: string; signal?: AbortSignal; release: () => void }[] = []
-  const makeResponse = (body: unknown) =>
-    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  const makeResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  let allowChoicePageRetry = false
   const bodyForUrl = (url: string) => {
     const params = new URL(url).searchParams
     const isProjectChoicePage = params.get('limit') === '200' && !params.has('projectPk')
@@ -100,6 +105,9 @@ function setup(
         name: `Choice User ${index}`,
         projectPk: project.projectPk,
         projectName: project.projectName,
+        comparisonGroupLabel:
+          ('comparisonGroupLabel' in project && project.comparisonGroupLabel) ||
+          `${project.projectName} engineers`,
       }),
     )
     const rows =
@@ -138,6 +146,7 @@ function setup(
     const url = String(input)
     requests.push({ url, init })
     const params = new URL(url).searchParams
+    const isProjectChoicePage = params.get('limit') === '200' && !params.has('projectPk')
     const isRankingResponse = !url.includes('/semesters') && !url.includes('/rankings/runs')
     if (
       overrides.deferSeason &&
@@ -151,6 +160,14 @@ function setup(
           release: () => resolve(makeResponse(bodyForUrl(url))),
         })
       })
+    }
+    if (
+      overrides.failChoiceSecondPageOnce &&
+      isProjectChoicePage &&
+      params.get('offset') === '200' &&
+      !allowChoicePageRetry
+    ) {
+      return makeResponse({ detail: 'Temporary project page failure' }, 503)
     }
     return makeResponse(bodyForUrl(url))
   })
@@ -182,7 +199,15 @@ function setup(
     </QueryClientProvider>
   )
   render(<RankingsPage />, { wrapper })
-  return { requests, fetcher, queryClient, pendingResponses }
+  return {
+    requests,
+    fetcher,
+    queryClient,
+    pendingResponses,
+    enableChoicePageRetry: () => {
+      allowChoicePageRetry = true
+    },
+  }
 }
 
 describe('T6.4 rankings page', () => {
@@ -281,7 +306,8 @@ describe('T6.4 rankings page', () => {
     const user = userEvent.setup()
     const { requests, queryClient } = setup(undefined, { choiceCount: 450 })
     const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
-    await screen.findByRole('option', { name: 'Project 449 · project-449' })
+    await screen.findByRole('option', { name: 'Project 449' })
+    expect(screen.queryByRole('option', { name: /project-449/ })).not.toBeInTheDocument()
     expect(projectSelect.querySelectorAll('option')).toHaveLength(451)
     const choicePages = requests
       .map(({ url }) => new URL(url))
@@ -431,6 +457,106 @@ describe('T6.4 rankings page', () => {
     queryClient.clear()
   })
 
+  it('keeps an explicit current-run UUID selected separately from the moving current alias', async () => {
+    const user = userEvent.setup()
+    const { requests, queryClient } = setup(
+      '/rankings?season=FALL-2026&role=engineer&run=run-current',
+    )
+    const runSelect = await screen.findByRole('combobox', { name: 'Published run' })
+    await screen.findByRole('region', { name: 'Project A engineers rankings' })
+    expect(runSelect).toHaveValue('run-current')
+    expect(screen.getByRole('option', { name: /Current publication/ })).toHaveValue('run-current')
+    await user.selectOptions(runSelect, 'current')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=current'))
+    expect(runSelect).toHaveValue('current')
+    await user.click(screen.getByRole('button', { name: 'Test back' }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=run-current'))
+    expect(runSelect).toHaveValue('run-current')
+    await user.click(screen.getByRole('button', { name: 'Test forward' }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=current'))
+    expect(runSelect).toHaveValue('current')
+    expect(requests.some(({ url }) => new URL(url).searchParams.get('run') === 'run-current')).toBe(
+      true,
+    )
+    queryClient.clear()
+  })
+
+  it('shows a retry state when a later project-choice page fails and does not expose a partial list', async () => {
+    const user = userEvent.setup()
+    const { requests, queryClient, enableChoicePageRetry } = setup(
+      '/rankings?season=FALL-2026&role=engineer&run=current&projectPk=project-001',
+      { choiceCount: 450, failChoiceSecondPageOnce: true },
+    )
+    const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
+    await waitFor(() =>
+      expect(
+        requests.some(
+          ({ url }) =>
+            new URL(url).searchParams.get('limit') === '200' &&
+            new URL(url).searchParams.get('offset') === '200',
+        ),
+      ).toBe(true),
+    )
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getByRole('alert')).toHaveTextContent('complete project list')
+    expect(projectSelect).toBeDisabled()
+    expect(projectSelect).toHaveValue('project-001')
+    expect(projectSelect.querySelectorAll('option')).toHaveLength(2)
+    expect(projectSelect.querySelector('option[value="project-001"]')).toHaveTextContent(
+      'Selected project',
+    )
+    expect(projectSelect.textContent).not.toContain('project-001')
+    enableChoicePageRetry()
+    await user.click(retry)
+    await screen.findByRole('option', { name: 'Project 449' })
+    await waitFor(() => expect(projectSelect).toBeEnabled())
+    expect(projectSelect).toHaveValue('project-001')
+    expect(
+      requests.filter(
+        ({ url }) =>
+          new URL(url).searchParams.get('limit') === '200' &&
+          new URL(url).searchParams.get('offset') === '200',
+      ),
+    ).toHaveLength(2)
+    queryClient.clear()
+  })
+
+  it('disambiguates duplicate project names with comparison-group context only', async () => {
+    const { queryClient } = setup(undefined, {
+      projectsBySeason: {
+        'FALL-2026': [
+          { projectPk: 'proj-a', projectName: 'Platform', comparisonGroupLabel: 'Platform Team A' },
+          { projectPk: 'proj-b', projectName: 'Platform', comparisonGroupLabel: 'Platform Team B' },
+        ],
+      },
+    })
+    const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
+    expect(
+      await screen.findByRole('option', { name: 'Platform · Platform Team A' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Platform · Platform Team B' })).toBeInTheDocument()
+    expect(projectSelect.textContent).not.toMatch(/proj-[ab]/)
+    queryClient.clear()
+  })
+
+  it('uses project identifiers only when duplicate names have identical context', async () => {
+    const { queryClient } = setup(undefined, {
+      projectsBySeason: {
+        'FALL-2026': [
+          { projectPk: 'proj-a', projectName: 'Platform', comparisonGroupLabel: 'Platform Team' },
+          { projectPk: 'proj-b', projectName: 'Platform', comparisonGroupLabel: 'Platform Team' },
+          { projectPk: 'proj-c', projectName: 'Research', comparisonGroupLabel: 'Research Team' },
+        ],
+      },
+    })
+    const projectSelect = await screen.findByRole('combobox', { name: 'Project' })
+    expect(await screen.findByRole('option', { name: 'Platform · proj-a' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Platform · proj-b' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Research' })).toBeInTheDocument()
+    expect(projectSelect.textContent).not.toContain('proj-c')
+    queryClient.clear()
+  })
+
   it('cancels stale ranking and choice queries across filters and ignores late responses', async () => {
     const user = userEvent.setup()
     const { pendingResponses, queryClient } = setup(
@@ -477,9 +603,7 @@ describe('T6.4 rankings page', () => {
     )
     await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'engineer')
     expect(await screen.findByRole('link', { name: 'Spring member' })).toBeInTheDocument()
-    expect(
-      await screen.findByRole('option', { name: 'Spring Project · spring-proj' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'Spring Project' })).toBeInTheDocument()
     expect(pendingResponses.every(({ signal }) => signal?.aborted)).toBe(true)
     for (const pending of pendingResponses) pending.release()
     await waitFor(() =>

@@ -90,11 +90,14 @@ strict T6.2 response parsing; grouped ranking tables; null/unranked handling; fr
 publication badges; and exact-run member links. Round-one review fixes add API-latest semester
 defaulting, complete paginated project choices pinned to a resolved run, stable rubric columns,
 composite user/project row keys, corrected tech-lead weights and delayed-response/history tests.
-`./nx run horizonui:lint`, `test` (110 passed across 15 files), and `build` pass. The approved
-disposable API fixture also passed `horizonserver:test` (37 passed), and API8054/web5176 were
-reviewed in CUA for current, final and rankings-empty semesters. Evidence remains synthetic; no
-actual Track 4 publisher output is available yet. Round-one Boss findings are addressed; awaiting
-independent re-review.
+Round-two review fixes retain explicit current-publication UUIDs as dated choices distinct from the
+moving current alias, expose project-choice failures with retry and no partial list, and show project
+names with context only for duplicate-name disambiguation. `./nx run horizonui:lint`, `test`
+(114 passed across 15 files), and `build` pass. The approved disposable API fixture previously
+passed `horizonserver:test` (37 passed); API8054/web5176 CUA confirmed explicit current UUID,
+moving alias and history restoration, final freshness, default latest semester and ordinary named
+project choices. Evidence remains synthetic; no actual Track 4 publisher output is available yet.
+Review rounds one and two are addressed; awaiting independent re-review.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
 
