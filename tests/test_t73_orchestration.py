@@ -127,7 +127,7 @@ def test_registered_fanout_sensor_caps_actual_run_requests_across_ticks():
         instance.dispose()
 
 
-def test_fanout_reservations_from_older_source_cycle_still_consume_capacity():
+def test_fanout_old_reservations_are_released_when_source_runs_finish():
     repository = defs.get_repository_def()
     instance = DagsterInstance.ephemeral()
     repos = [("club", f"repo{i}") for i in range(5)]
@@ -142,7 +142,39 @@ def test_fanout_reservations_from_older_source_cycle_still_consume_capacity():
                     {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
         newer = build_sensor_context(instance=instance, definitions=defs, cursor=initial.cursor,
             resources={"postgres": _FakePostgres(repos)})
-        assert weekly_repository_fanout_sensor.evaluate_tick(newer).run_requests == []
+        newer_tick = weekly_repository_fanout_sensor.evaluate_tick(newer)
+        assert newer_tick.run_requests == []
+        # Materialize and finish A after B has completed. A's reservations must
+        # be released, not copied into B's per-source cursor entry.
+        old_runs = [_create_run(instance, repository, req.job_name, DagsterRunStatus.NOT_STARTED,
+                                req.tags) for req in initial.run_requests]
+        for run in old_runs:
+            instance.report_run_failed(run)
+        retry = build_sensor_context(instance=instance, definitions=defs, cursor=newer_tick.cursor,
+            resources={"postgres": _FakePostgres(repos)})
+        launched = weekly_repository_fanout_sensor.evaluate_tick(retry).run_requests
+        assert len(launched) == 4
+        assert all(req.tags["horizon/source_run_id"] != old_runs[0].tags["horizon/source_run_id"]
+                   for req in launched)
+    finally:
+        instance.dispose()
+
+
+def test_fanout_older_source_reservations_consume_cross_cycle_capacity():
+    repository = defs.get_repository_def()
+    instance = DagsterInstance.ephemeral()
+    repos = [("club", f"repo{i}") for i in range(5)]
+    try:
+        _create_run(instance, repository, "weekly_sources", DagsterRunStatus.SUCCESS,
+                    {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
+        context = build_sensor_context(instance=instance, definitions=defs,
+            resources={"postgres": _FakePostgres(repos)})
+        source_a = weekly_repository_fanout_sensor.evaluate_tick(context)
+        _create_run(instance, repository, "weekly_sources", DagsterRunStatus.SUCCESS,
+                    {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
+        context_b = build_sensor_context(instance=instance, definitions=defs, cursor=source_a.cursor,
+            resources={"postgres": _FakePostgres(repos)})
+        assert weekly_repository_fanout_sensor.evaluate_tick(context_b).run_requests == []
     finally:
         instance.dispose()
 

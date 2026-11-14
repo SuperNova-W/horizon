@@ -190,7 +190,8 @@ def weekly_repository_fanout_sensor(context: SensorEvaluationContext):
         return SkipReason("No selected project repositories are available from the current source manifest.")
     all_runs = context.instance.get_runs(filters=RunsFilter(job_name="blame_ownership"))
     active_statuses = {DagsterRunStatus.NOT_STARTED, DagsterRunStatus.QUEUED,
-                       DagsterRunStatus.STARTING, DagsterRunStatus.STARTED}
+                       DagsterRunStatus.STARTING, DagsterRunStatus.STARTED,
+                       DagsterRunStatus.CANCELING}
     active = [run.run_id for run in all_runs
               if run.status in active_statuses and run.tags.get("horizon/repository")]
     active_repository_slugs = {run.tags.get("horizon/repository") for run in all_runs
@@ -205,10 +206,11 @@ def weekly_repository_fanout_sensor(context: SensorEvaluationContext):
         for source_id, slugs in pending_by_source.items()
     }
     reserved_by_source = {key: sorted(value) for key, value in reserved_by_source.items() if value}
-    reserved = {slug for slugs in reserved_by_source.values() for slug in slugs}
+    reserved_count = sum(len(slugs) for slugs in reserved_by_source.values())
+    reserved_slugs = {slug for slugs in reserved_by_source.values() for slug in slugs}
     pending = repository_fanout_batch(
-        repos, active + list(reserved),
-        {pair for pair in launched if pair} | reserved | active_repository_slugs, limit=4
+        repos, active + ["pending-reservation"] * reserved_count,
+        {pair for pair in launched if pair} | reserved_slugs | active_repository_slugs, limit=4
     )
     requests = []
     for req in blame_run_requests(pending):
@@ -217,10 +219,12 @@ def weekly_repository_fanout_sensor(context: SensorEvaluationContext):
             run_config=req.run_config,
             tags={**req.tags, "horizon/week": iso_week, "horizon/season": season,
                   "horizon/phase": "repository", "horizon/source_run_id": source_run.run_id}))
-    reserved.update(req.tags["horizon/repository"] for req in requests)
-    reserved.update(req.tags["horizon/repository"] for req in requests)
-    if reserved:
-        reserved_by_source[source_run.run_id] = sorted(reserved)
+    current_reservations = set(reserved_by_source.get(source_run.run_id, []))
+    current_reservations.update(req.tags["horizon/repository"] for req in requests)
+    if current_reservations:
+        reserved_by_source[source_run.run_id] = sorted(current_reservations)
+    else:
+        reserved_by_source.pop(source_run.run_id, None)
     pending_by_source = reserved_by_source
     next_cursor = json.dumps({"pending": pending_by_source}, separators=(",", ":"))
     return SensorResult(run_requests=requests, cursor=next_cursor,
