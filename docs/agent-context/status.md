@@ -198,6 +198,13 @@ Both PRs target `master` and need Ian's approval (see `workflow.md`).
 | #124 | mamidannaarshia (Arshia) | T5.1 project health rubric proposal | Waiting on Yash's rubric decision. Decide, then merge or request changes. |
 | #123 | tvworks22 (Taran) | T6.1 + partial T6.2 (original PR) | Superseded by #132/#133 and #140. Close it with a short thank-you comment pointing at those PRs. |
 
+T5.2 reuse/repair is frozen on local branch `t5-2-sow-upload-reuse` from approved base
+`b915e07`. PR134's implementation remains its original Arshia-authored commit; the Yash-authored
+repair commit carries the T3.1 role, immutable storage-key, DOCX, persistence and failure-handling
+fixes. Local Mongo/HTTP acceptance and regenerated SDK acceptance use synthetic fixtures only; no
+peer branch or remote was changed. CUA could not reach the loopback card harness; component tests
+cover upload-card states.
+
 ## Staging cleanup still to do (Ian's box, ask first)
 
 Staging is still running Arshia's #134 build (`people-portal:branch-staging/pr-134-sow-upload`).

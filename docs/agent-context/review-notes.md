@@ -427,3 +427,27 @@ Master extended the API fixture safety correction to pipeline pytest after confi
 ## 2026-11-14 — T3.2 survey multi-role contract
 
 T3.2 implements the Root-approved multi-role policy from `integration-contracts.md`: tech-lead duties suppress engineer duties, project-lead duties remain independent, and PL+engineer without TL contributes both valid question sets while using `project_lead` as its representative respondent label. Exact question keys are unioned in immutable survey order and downstream consumers must read keys and canonical identities, not infer eligibility from the label. This deliberate clarification overrides a simple one-role-per-person reading of the original feature spec.
+
+## 2026-11-14 — T5.2 local reuse repairs
+
+- Reused PR134 (`cc9d889`) as its original Arshia-authored commit. Its T3.1 shared token helper,
+  `expressAuthentication` branch, and `tsoa` service scheme overlapped the approved base; the
+  existing canonical T3.1 code was retained unchanged.
+- Presigned uploads use a random per-issuance temporary key under
+  `sows/{seasonYear}-{seasonType}/{projectPk}/{uploadId}.{ext}`. Confirmation copies verified
+  content to a separate random confirmed key and removes the temporary object. This deliberate key
+  drift is required because a previously issued POST URL remains capable of overwriting its own
+  object until expiry; a confirmed SOW must not refer to that mutable object. A Mongo unique index
+  still guarantees one confirmed document per project and semester.
+- Uploader Authentik PKs are string-valued through Mongoose, API and UI. Leadership uses the
+  approved T3.1 `normalizeRole` mapping on project owner and Leadership membership role titles;
+  suffix matching on arbitrary team names is removed.
+- DOCX checks validate bounded ZIP central/local records, CRCs, required OOXML content types,
+  package relationships and `word/document.xml`. Storage absence is distinguished from other S3
+  failures. Confirm/delete operations propagate failed storage operations; delete removes S3 first
+  so Mongo metadata survives an S3 deletion failure. S3 and Mongo cannot share a transaction: a
+  Mongo failure after successful S3 deletion can leave a metadata row with a missing object and is
+  surfaced for repair.
+- Verification is local only: synthetic Authentik and S3 doubles, valid generated PDF/OOXML bytes,
+  task-owned Mongo on loopback 27026, HTTP handlers on loopback 3311, and regenerated SDK client.
+  No real People Portal, Authentik, S3 or service endpoint was contacted.
