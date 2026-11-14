@@ -167,12 +167,12 @@ def test_database_gate_and_logical_sensor_use_exact_future_contracts(monkeypatch
         conn.execute("""CREATE TABLE IF NOT EXISTS horizon_gt_features.survey_rounds (
             round_id text PRIMARY KEY, season_type text NOT NULL, season_year int NOT NULL,
             month text NOT NULL, opens_at timestamptz NOT NULL, closes_at timestamptz NOT NULL,
-            status text NOT NULL, retrieved_at timestamptz)""")
+            status text NOT NULL, retrieved_at timestamptz, last_seen_fetch_run_id text NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS horizon_gt_features.survey_answers (
             response_id text NOT NULL, question_key text NOT NULL, round_id text NOT NULL,
             project_pk text NOT NULL, respondent_pk text NOT NULL, respondent_role text NOT NULL,
             ratee_pk text NOT NULL, ratee_role text NOT NULL, value smallint,
-            submitted_at timestamptz NOT NULL, retrieved_at timestamptz,
+            submitted_at timestamptz NOT NULL, retrieved_at timestamptz, last_seen_fetch_run_id text NOT NULL,
             PRIMARY KEY(response_id, question_key))""")
         conn.execute("""CREATE TABLE IF NOT EXISTS horizon_projects.sow_documents (
             sow_id text PRIMARY KEY, project_pk text NOT NULL, season_type text NOT NULL,
@@ -209,8 +209,9 @@ def test_database_gate_and_logical_sensor_use_exact_future_contracts(monkeypatch
                 (f"t72-{repo}", org, repo, AS_OF, AS_OF, AS_OF))
         # A season round with no responses is a completed T3.4 export; a SOW-free
         # project is valid when a different project has a fresh season document.
-        conn.execute("""INSERT INTO horizon_gt_features.survey_rounds VALUES
-            ('round-1','FALL',2026,'2026-11',%s,%s,'closed',%s)
+        conn.execute("""INSERT INTO horizon_gt_features.survey_rounds
+            (round_id,season_type,season_year,month,opens_at,closes_at,status,retrieved_at,last_seen_fetch_run_id) VALUES
+            ('round-1','FALL',2026,'2026-11',%s,%s,'closed',%s,'t72-survey')
             ON CONFLICT(round_id) DO UPDATE SET retrieved_at=excluded.retrieved_at""", (AS_OF, AS_OF, AS_OF))
         conn.execute("""INSERT INTO horizon_projects.sow_documents VALUES
             ('sow-b','project-b','FALL',2026,'sow.pdf','application/pdf','sha','uploader',%s,%s)
@@ -258,9 +259,9 @@ def test_database_gate_and_logical_sensor_use_exact_future_contracts(monkeypatch
         assert conn.execute("SELECT status FROM horizon_projects.project_runs WHERE run_id='gate-ok'").fetchone() == ("running",)
         assert conn.execute("SELECT run_id FROM horizon_api.publications WHERE domain='projects'").fetchone() == ("last-good-run",)
         # A stale season answer/round is not masked by newer rows.
-        conn.execute("INSERT INTO horizon_gt_features.survey_rounds VALUES ('round-stale','FALL',2026,'2026-10',%s,%s,'closed',%s)",
+        conn.execute("INSERT INTO horizon_gt_features.survey_rounds VALUES ('round-stale','FALL',2026,'2026-10',%s,%s,'closed',%s,'t72-stale')",
                      (AS_OF - timedelta(days=10), AS_OF, AS_OF - timedelta(days=9)))
-        conn.execute("INSERT INTO horizon_gt_features.survey_answers VALUES ('answer-stale','q','round-stale','project-a','r','engineer','m','engineer',2,%s,%s)",
+        conn.execute("INSERT INTO horizon_gt_features.survey_answers VALUES ('answer-stale','q','round-stale','project-a','r','engineer','m','engineer',2,%s,%s,'t72-stale')",
                      (AS_OF, AS_OF - timedelta(days=9)))
     failed = apply_project_run_gate_from_database(
         postgres, run_id="gate-fail", season_type="FALL", season_year=2026, as_of=AS_OF,

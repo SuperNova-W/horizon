@@ -1,7 +1,7 @@
 """Optional empty exports need real fetch proof, not fabricated data rows."""
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import psycopg
@@ -108,5 +108,8 @@ def test_scope_lock_rejects_out_of_order_first_fetch_and_allows_newer_scope():
         assert latest_complete_source_fetch(connection, "sows", "FALL", year).dagster_run_id == newer["dagster_run_id"]
         # The same completed fetch is a read-only retry, and other seasons have
         # independent serialization scopes.
-        assert lock_source_fetch_scope(connection, **newer).dagster_run_id == newer["dagster_run_id"]
+        replay = {**newer, "retrieved_at": newer["retrieved_at"] + timedelta(minutes=5)}
+        proof = lock_source_fetch_scope(connection, **replay)
+        assert proof.dagster_run_id == newer["dagster_run_id"]
+        assert proof.retrieved_at == newer["retrieved_at"]
         assert lock_source_fetch_scope(connection, **{**older, "season_year": 2027}) is None

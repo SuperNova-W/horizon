@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlparse
+from psycopg.conninfo import conninfo_to_dict
 
 from dagster import DagsterInstance
 from psycopg import connect
@@ -27,6 +28,25 @@ from pipeline.resources import (
 from pipeline.ranking.store import assert_run_writable
 
 NOW = datetime.now(timezone.utc)
+_LOCAL_ACTOR_DATABASES = {
+    ("55473", "horizon_t34_feature"), ("55474", "horizon_t34_boss"),
+    ("55475", "horizon_t34_master"), ("55476", "horizon_t34_feature_fixture"),
+    ("55477", "horizon_t34_boss_fixture"), ("55478", "horizon_t34_master_fixture"),
+}
+
+
+def _validate_fixture_database(value: str) -> None:
+    parsed = urlparse(value)
+    try:
+        parameters = conninfo_to_dict(value)
+        host = parameters.get("host", "")
+        local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except (ValueError, TypeError):
+        raise SystemExit("T7.3 fixture requires one exact registered local Postgres actor pair.") from None
+    if (parsed.scheme not in {"postgres", "postgresql"} or parsed.query or parsed.fragment
+            or set(parameters) - {"host", "port", "dbname", "user", "password"}
+            or not local or (parameters.get("port"), parameters.get("dbname")) not in _LOCAL_ACTOR_DATABASES):
+        raise SystemExit("T7.3 fixture requires one exact registered local Postgres actor pair.")
 
 
 class LaterDateTime(datetime):
@@ -52,6 +72,11 @@ class FakePeoplePortal:
                     "roleTitles": {"fixture-weekly": "Engineer"}, "tenureSemesters": 1}],
             }],
         }, "FALL", 2026, NOW)
+
+    def get_survey_responses(self, season_type, season_year):
+        if (season_type, season_year) != ("FALL", 2026):
+            raise ValueError("fixture supports FALL 2026")
+        return {"surveyVersion": "fixture-v1", "rounds": [], "responses": []}
 
 
 class FakeAuthentik:
@@ -82,13 +107,7 @@ class FakeGitea:
 
 def main() -> int:
     database_url = os.environ.get("HORIZON_TEST_DATABASE_URL", "")
-    hostname = urlparse(database_url).hostname or ""
-    try:
-        local = ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        local = hostname == "localhost"
-    if not database_url or not local:
-        raise SystemExit("Set HORIZON_TEST_DATABASE_URL to loopback-only throwaway Postgres.")
+    _validate_fixture_database(database_url)
 
     disposable_postgres = PostgresResource(database_url=database_url)
     disposable_postgres.ensure_schema()
@@ -117,6 +136,7 @@ def main() -> int:
         result = job.execute_in_process(
             run_config={"ops": {
                 "horizon_gt_features__peopleportal_projects": {"config": {"season_type": "FALL", "season_year": 2026}},
+                "horizon_gt_features__survey_responses": {"config": {"season_type": "FALL", "season_year": 2026}},
                 "gitea_repository": {"config": {"org": "fixture-weekly", "repo": "demo"}},
                 "horizon_ranking__ranking_run": {"config": {
                     "season_type": "FALL", "season_year": 2026,

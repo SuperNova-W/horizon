@@ -27,6 +27,7 @@ from pipeline.resources import (
     GiteaClient,
     GiteaError,
     PeoplePortalClient,
+    PeoplePortalError,
 )
 from pipeline.config import PipelineConfigError
 
@@ -301,6 +302,43 @@ def test_people_portal_client_sends_bearer_token_and_validates(monkeypatch):
     assert len(sources.members) == 2
     with pytest.raises(PipelineConfigError, match="SERVICE_TOKEN"):
         PeoplePortalClient(base_url="https://pp.example").get_projects("FALL", 2026)
+
+
+def test_people_portal_survey_client_validates_full_export_and_preserves_na(monkeypatch):
+    response = {
+        "surveyVersion": "2026-11-v1",
+        "rounds": [{"roundId": "round-1", "month": "2026-11", "opensAt": "2026-11-01T00:00:00Z",
+                    "closesAt": "2026-11-30T23:59:00Z", "status": "closed"}],
+        "responses": [{"responseId": "text-id", "roundId": "round-1", "projectPk": "p", "respondentPk": "a",
+                       "respondentRole": "engineer", "rateePk": "b", "rateeRole": "tech_lead",
+                       "questionKey": "lead_design", "value": None, "submittedAt": "2026-11-20T12:00:00Z"}],
+    }
+    use_transport(monkeypatch, lambda _request: httpx.Response(200, json=response))
+    client = PeoplePortalClient(base_url="https://pp.example", service_token="token")
+    result = client.get_survey_responses("FALL", 2026)
+    assert result["responses"][0]["value"] is None
+    assert result["responses"][0]["respondentRole"] == "engineer"
+
+
+@pytest.mark.parametrize("change", [
+    {"value": 4},
+    {"respondentPk": "b"},
+    {"roundId": "unknown"},
+    {"submittedAt": "2026-11-20T12:00:00"},
+])
+def test_people_portal_survey_client_rejects_invalid_exports_before_persistence(monkeypatch, change):
+    response = {
+        "surveyVersion": "2026-11-v1",
+        "rounds": [{"roundId": "round-1", "month": "2026-11", "opensAt": "2026-11-01T00:00:00Z",
+                    "closesAt": "2026-11-30T23:59:00Z", "status": "closed"}],
+        "responses": [{"responseId": "text-id", "roundId": "round-1", "projectPk": "p", "respondentPk": "a",
+                       "respondentRole": "engineer", "rateePk": "b", "rateeRole": "tech_lead",
+                       "questionKey": "lead_design", "value": None, "submittedAt": "2026-11-20T12:00:00Z"}],
+    }
+    response["responses"][0].update(change)
+    use_transport(monkeypatch, lambda _request: httpx.Response(200, json=response))
+    with pytest.raises(PeoplePortalError, match="Invalid People Portal survey export"):
+        PeoplePortalClient(base_url="https://pp.example", service_token="token").get_survey_responses("FALL", 2026)
 
 
 def test_blame_run_requests_one_per_repository():

@@ -22,6 +22,41 @@ CREATE INDEX IF NOT EXISTS source_fetch_runs_latest_idx
     ON horizon_gt_features.source_fetch_runs
     (source_key, season_type, season_year, completed_at DESC);
 
+-- T3.4 private survey export. Fetch markers reconcile empty/removal state without deleting history.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.survey_rounds (
+    round_id TEXT PRIMARY KEY,
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INTEGER NOT NULL CHECK (season_year BETWEEN 2000 AND 2200),
+    month TEXT NOT NULL,
+    opens_at TIMESTAMPTZ NOT NULL,
+    closes_at TIMESTAMPTZ NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('scheduled', 'open', 'closed')),
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    last_seen_fetch_run_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS survey_rounds_season_idx
+    ON horizon_gt_features.survey_rounds (season_type, season_year, last_seen_fetch_run_id);
+
+CREATE TABLE IF NOT EXISTS horizon_gt_features.survey_answers (
+    response_id TEXT NOT NULL,
+    question_key TEXT NOT NULL,
+    round_id TEXT NOT NULL REFERENCES horizon_gt_features.survey_rounds(round_id),
+    project_pk TEXT NOT NULL,
+    respondent_pk TEXT NOT NULL,
+    respondent_role TEXT NOT NULL,
+    ratee_pk TEXT NOT NULL,
+    ratee_role TEXT NOT NULL,
+    value SMALLINT CHECK (value IN (1, 2, 3)),
+    submitted_at TIMESTAMPTZ NOT NULL,
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    last_seen_fetch_run_id TEXT NOT NULL,
+    PRIMARY KEY (response_id, question_key)
+);
+CREATE INDEX IF NOT EXISTS survey_answers_ratee_question_idx
+    ON horizon_gt_features.survey_answers (project_pk, ratee_pk, question_key, round_id);
+CREATE INDEX IF NOT EXISTS survey_answers_fetch_idx
+    ON horizon_gt_features.survey_answers (last_seen_fetch_run_id);
+
 -- T1.1 season-wide source ingestion has no repository pipeline_runs row. Keep
 -- its Dagster run and completeness counts in a separate additive manifest.
 CREATE TABLE IF NOT EXISTS horizon_gt_features.project_source_runs (

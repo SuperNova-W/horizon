@@ -1171,6 +1171,73 @@ class PeoplePortalClient(ConfigurableResource):
                     return bytes(data)
         except httpx.HTTPError as exc:
             raise PeoplePortalError(f"SOW file download failed: {type(exc).__name__}.") from exc
+    def get_survey_responses(self, season_type: str, season_year: int) -> dict:
+        """Fetch and validate the private T3.4 survey export."""
+        base = (self.base_url or "").strip().rstrip("/")
+        token = (self.service_token or "").strip()
+        if not base or not token:
+            raise PipelineConfigError("People Portal URL and Horizon service token are required for survey export.")
+        url = f"{base}/api/horizon/survey-responses"
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                response = client.get(url, params={"seasonType": season_type, "seasonYear": str(season_year)},
+                                      headers={"Accept": "application/json", "Authorization": f"Bearer {token}"})
+        except httpx.HTTPError as exc:
+            raise PeoplePortalError(f"People Portal survey request failed: {type(exc).__name__}.") from exc
+        if response.status_code >= 400:
+            raise PeoplePortalError(f"GET {url} returned {response.status_code}.")
+        try:
+            payload = response.json()
+            if (season_type not in {"FALL", "SPRING"} or type(season_year) is not int or
+                not 2000 <= season_year <= 2200):
+                raise ValueError("invalid requested season")
+            if (not isinstance(payload, dict) or not isinstance(payload.get("surveyVersion"), str)
+                or not payload["surveyVersion"].strip()):
+                raise ValueError("surveyVersion is required")
+            rounds, rows = payload.get("rounds"), payload.get("responses")
+            if not isinstance(rounds, list) or not isinstance(rows, list):
+                raise ValueError("rounds and responses must be arrays")
+            round_ids = set()
+            round_by_id = {}
+            for item in rounds:
+                if (not isinstance(item, dict) or not isinstance(item.get("roundId"), str) or
+                    item["roundId"] in round_ids or not isinstance(item.get("month"), str) or
+                    not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", item["month"]) or
+                    int(item["month"][:4]) != season_year or
+                    item.get("status") not in {"scheduled", "open", "closed"}):
+                    raise ValueError("invalid or duplicate survey round")
+                round_ids.add(item["roundId"])
+                opened = datetime.fromisoformat(item["opensAt"].replace("Z", "+00:00"))
+                closed = datetime.fromisoformat(item["closesAt"].replace("Z", "+00:00"))
+                if opened.utcoffset() is None or closed.utcoffset() is None or closed <= opened:
+                    raise ValueError("survey round timestamps must be aware and ordered")
+                round_by_id[item["roundId"]] = item
+            response_identity = {}
+            for row in rows:
+                required = ("responseId", "roundId", "projectPk", "respondentPk", "respondentRole", "rateePk", "rateeRole", "questionKey", "submittedAt")
+                if not isinstance(row, dict) or any(not isinstance(row.get(key), str) or not row[key] for key in required):
+                    raise ValueError("invalid survey answer row")
+                if row["roundId"] not in round_ids or row.get("value") not in (None, 1, 2, 3) or isinstance(row.get("value"), bool):
+                    raise ValueError("answer references unknown round or invalid value")
+                if row["respondentPk"] == row["rateePk"]:
+                    raise ValueError("self-ratings are not valid survey exports")
+                submitted = datetime.fromisoformat(row["submittedAt"].replace("Z", "+00:00"))
+                if submitted.utcoffset() is None:
+                    raise ValueError("submittedAt must be timezone-aware")
+                if not round_by_id[row["roundId"]]["month"].startswith(str(season_year)):
+                    raise ValueError("answer season does not match the requested season")
+                identity = tuple(row.get(key) for key in ("roundId", "projectPk", "respondentPk", "respondentRole", "rateePk", "rateeRole", "submittedAt"))
+                prior_identity = response_identity.setdefault(row["responseId"], identity)
+                if prior_identity != identity:
+                    raise ValueError("answer rows for one response disagree on immutable identity")
+            payload["rounds"] = sorted(rounds, key=lambda item: item["roundId"])
+            payload["responses"] = sorted(rows, key=lambda item: (item["roundId"], item["responseId"], item["questionKey"]))
+            keys = [(row["responseId"], row["questionKey"]) for row in payload["responses"]]
+            if len(keys) != len(set(keys)):
+                raise ValueError("duplicate response/question row")
+            return payload
+        except (ValueError, KeyError, TypeError) as exc:
+            raise PeoplePortalError(f"Invalid People Portal survey export: {exc}") from exc
 
 
 class GitWorkspace(ConfigurableResource):

@@ -55,6 +55,8 @@ from .assets import (
     project_repositories,
     ranking_run,
     ranked_members,
+    survey_responses,
+    persist_survey_responses,
 )
 from .checks import (
     capture_is_non_empty,
@@ -132,6 +134,8 @@ _ORIGINAL_ASSETS = [
         sow_documents,
         project_run,
         sow_tasks,
+        survey_responses,
+        persist_survey_responses,
     ]
 (
     peopleportal_projects,
@@ -177,6 +181,8 @@ _ORIGINAL_ASSETS = [
     sow_documents,
     project_run,
     sow_tasks,
+    survey_responses,
+    persist_survey_responses,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -222,6 +228,8 @@ ALL_ASSETS = [
     sow_documents,
     project_run,
     sow_tasks,
+    survey_responses,
+    persist_survey_responses,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -258,6 +266,7 @@ PROJECT_SOURCE_ASSETS = [
     persist_project_sources,
     sow_documents,
 ]
+SURVEY_SOURCE_ASSETS = [survey_responses, persist_survey_responses]
 
 PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks]
 
@@ -287,8 +296,8 @@ weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
 # are intentionally absent until their owning tracks land.
 weekly_sources = define_asset_job(
     "weekly_sources",
-    selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS),
-    description="T7.3: Weekly project, PR and SOW sources; survey ingestion remains unavailable until T3.4 lands.",
+    selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS),
+    description="T7.3: Weekly project, PR, SOW and private survey source ingestion.",
 )
 horizon_weekly = define_asset_job(
     "horizon_weekly",
@@ -313,7 +322,7 @@ def weekly_sources_schedule(context):
 blame_ownership = define_asset_job(
     "blame_ownership",
     selection=AssetSelection.assets(*ALL_ASSETS)
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, *PROJECT_CALCULATION_ASSETS,
+    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS, *PROJECT_CALCULATION_ASSETS,
                             ranking_run, ranked_members, code_and_tenure_metrics,
                             member_scores, publish_ranking),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",

@@ -19,6 +19,7 @@ from .assets import (
     BlameCapture,
     gitea_pull_requests,
     peopleportal_projects,
+    persist_survey_responses,
     project_repositories,
     authentik_users,
     blame_capture,
@@ -770,18 +771,18 @@ def expected_repository_pipeline_freshness(
 
 
 @asset_check(
-    asset=persist_project_sources,
+    asset=persist_survey_responses,
     blocking=False,
     description="Checks the exact T3.4 survey source contracts when available.",
     additional_ins={"peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"])},
 )
 def survey_source_contract_freshness(
     context: AssetCheckExecutionContext,
-    persist_project_sources: dict[str, int],
+    persist_survey_responses: dict[str, int],
     peopleportal_projects: ProjectSources,
     postgres: PostgresResource,
 ) -> AssetCheckResult:
-    del persist_project_sources
+    del persist_survey_responses
     as_of = _check_as_of(context)
     if as_of is None:
         return _unavailable_check("Survey freshness rejected invalid or timezone-naive horizon/as_of.")
@@ -790,29 +791,25 @@ def survey_source_contract_freshness(
         if not all(connection.execute("SELECT to_regclass(%s) IS NOT NULL", (table,)).fetchone()[0]
                    for table in ("horizon_gt_features.survey_rounds", "horizon_gt_features.survey_answers")):
             return _unavailable_check("Survey source unavailable: T3.4 survey_rounds/survey_answers tables missing.")
-        rounds = connection.execute(
-            "SELECT round_id, season_type, season_year, retrieved_at "
-            "FROM horizon_gt_features.survey_rounds WHERE season_type=%s AND season_year=%s",
-            (season_type, season_year),
-        ).fetchall()
-        answers = connection.execute(
-            "SELECT a.round_id, a.retrieved_at FROM horizon_gt_features.survey_answers a "
-            "JOIN horizon_gt_features.survey_rounds r USING(round_id) "
-            "WHERE r.season_type=%s AND r.season_year=%s",
-            (season_type, season_year),
-        ).fetchall()
-    timestamp = survey_source_timestamp(
-        [{"round_id": r[0], "season_type": r[1], "season_year": r[2], "retrieved_at": r[3]} for r in rounds],
-        [{"round_id": a[0], "retrieved_at": a[1]} for a in answers],
-        season_type=season_type, season_year=season_year, as_of=as_of,
-    )
-    passed = is_fresh(timestamp, as_of)
+        proof = connection.execute("""SELECT dagster_run_id,retrieved_at,row_counts FROM horizon_gt_features.source_fetch_runs
+            WHERE source_key='survey' AND season_type=%s AND season_year=%s AND status='complete'
+            ORDER BY completed_at DESC,dagster_run_id DESC LIMIT 1""", (season_type, season_year)).fetchone()
+        if proof is None:
+            return _unavailable_check("Survey source has no successful validated fetch proof.")
+        proof_run, timestamp, counts = proof
+        actual_rounds = connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds WHERE season_type=%s AND season_year=%s AND last_seen_fetch_run_id=%s", (season_type, season_year, proof_run)).fetchone()[0]
+        actual_answers = connection.execute("""SELECT count(*) FROM horizon_gt_features.survey_answers a
+            JOIN horizon_gt_features.survey_rounds r USING(round_id)
+            WHERE r.season_type=%s AND r.season_year=%s AND a.last_seen_fetch_run_id=%s""", (season_type, season_year, proof_run)).fetchone()[0]
+        counts_match = counts == {"survey_rounds": actual_rounds, "survey_answers": actual_answers}
+    passed = counts_match and is_fresh(timestamp, as_of)
     return AssetCheckResult(
         passed=passed, severity=AssetCheckSeverity.ERROR,
         description=("Survey source is fresh; zero answers is valid when season rounds prove fetch."
                      if passed else "Survey source unavailable or stale: season fetch proof/rounds are missing or invalid."),
         metadata={"as_of": as_of.isoformat(), "season": f"{season_type}-{season_year}",
-                  "rounds": len(rounds), "answers": len(answers)},
+                  "rounds": actual_rounds, "answers": actual_answers, "fetch_run_id": proof_run,
+                  "counts_reconciled": counts_match},
     )
 
 
