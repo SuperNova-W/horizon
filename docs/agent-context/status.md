@@ -133,3 +133,15 @@ Schema SHA-256: `c88b2baa8c1a834e9cc71a84466efb2493122a8b1345c82cda32da0aa5c0539
 Exact SQL and before/after metadata are in `horizon-land/evidence/t26-live-schema.sql`
 and `supabase-schema-t26.json`. Every preexisting table count was preserved; anonymous
 source-schema access remains denied. No source execution, live backfill or pruning occurred.
+
+Master applied the verified T7.2 schema adjunct at revision
+`4990095d16eb33b62243ed180abf4a6852eec934` on 2026-11-14 at 06:23:39
+America/New_York (11:23:39 UTC) through `feature_store_schema` run
+`ada5079c-ecf5-480f-8ab3-0fd4d4035184`. SHA-256:
+`d3d600c5575eb1b197bd69265c896fcdf8d8958c3d68c4f0f6c46fc040c37d45`.
+This prepares the empty `horizon_api` namespace and anonymous usage; its six known
+published read-model tables do not exist yet, so no published rows or successful
+public app are claimed. Existing source/legacy row counts and raw privacy were
+preserved. Exact SQL and metadata: `horizon-land/evidence/t72-live-schema.sql` and
+`supabase-schema-t72.json`. Reapply the schema after the real publisher tables land
+to grant those existing tables SELECT only. No default wildcard grants were added.
