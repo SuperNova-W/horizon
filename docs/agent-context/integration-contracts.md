@@ -34,3 +34,7 @@ The exact T4.5 rule gives nonranked rows NULL `overallScore`, `rankInGroup` and 
 
 ## Destructive database test isolation
 Pipeline pytest validates the effective libpq URI before collection. Only explicitly registered task-owned loopback database/port pairs in tests/conftest.py are accepted; routing overrides, remote hosts, unknown databases and the separate API fixture clusters are rejected before any test can connect. New feature test clusters must be registered deliberately. API fixtures retain their separate strict target guard. This fixes a real gap in the former schema/role cleanup tests, rather than changing production database behavior. Local validation passed 154 tests with zero skips.
+
+## Public metric evidence references
+
+T4.5 publishes metric-specific allowlisted evidence, preserving aggregate counts, safe repository/run identifiers, task keys and survey round IDs without raw respondent IDs, contacts or arbitrary nested source JSON. PR evidence uses `pr_refs: [{organization, repository, number, url}]`; number is a positive integer. A supplied URL must be credential-free HTTP(S), have valid authority/port, and exactly match the canonical path for the validated organization/repository/PR number. Reject arbitrary or encoded private paths and query/fragment payloads. Positive numeric `pr_numbers` may be retained for compatibility. T4.3/T4.4 produce this common shape and T6.5 renders these references; no separate evidence contract.

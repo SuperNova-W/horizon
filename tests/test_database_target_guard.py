@@ -27,6 +27,12 @@ from conftest import validate_local_test_database
     "postgresql://postgres@127.0.0.1:55470/horizon_t53_feature_fixture",
     "postgresql://postgres@127.0.0.1:55471/horizon_t53_boss_fixture",
     "postgresql://postgres@127.0.0.1:55472/horizon_t53_master_fixture",
+    "postgresql://postgres@127.0.0.1:55473/horizon_t34_feature",
+    "postgresql://postgres@127.0.0.1:55474/horizon_t34_boss",
+    "postgresql://postgres@127.0.0.1:55475/horizon_t34_master",
+    "postgresql://postgres@127.0.0.1:55476/horizon_t34_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55477/horizon_t34_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55478/horizon_t34_master_fixture",
 ])
 def test_reserved_disposable_pipeline_targets_are_accepted_without_connecting(monkeypatch, dsn):
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Validation must not connect."))
