@@ -1,5 +1,9 @@
 # Binding delivery decisions — 2026-11-14
 
+## Latest user instruction: reuse Taran's code
+
+The user explicitly reiterated: “Use Taran's existing frontend and backend code. Dont redo any work that was already part of the repo.” Keep the existing Horizon frontend/backend as the base. Extend existing components, routes, providers, transport, query hooks and FastAPI lifecycle/database seams; implement only missing features and necessary contract/bug fixes. Audit and consolidate duplicate interfaces/adapters instead of creating parallel stacks or redesigning completed work. Previously approved public-access removals and all other session exclusions remain in force. The Track6 reuse audit must map changes to the existing source before further frontend/backend work.
+
 ## Scope correction from Yash — 2026-11-14
 
 Yash clarified that completion means the entire active Horizon feature ladder, not only the five features delivered previously. All remaining active Tracks3–6 features are now authorized, including local integration and fixes to reused peer work. Reuse merged code, supplied bundles and existing PR implementations; do not duplicate or overwrite remote work. The prior exclusion of teammate features is superseded. The previous delivery remains a verified dependency baseline at641d8fa.
