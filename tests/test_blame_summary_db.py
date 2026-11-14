@@ -233,3 +233,34 @@ def test_schema_rejects_malformed_constraint_even_with_expected_name_and_literal
         with connect(url) as connection:
             connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_status_allowed_check")
         store.ensure_schema()
+
+
+def test_schema_preserves_parentheses_when_recognizing_completion_check():
+    url = _url()
+    store = PostgresResource(database_url=url)
+    store.ensure_schema()
+    with connect(url) as connection:
+        before = connection.execute("SELECT count(*) FROM horizon_gt_features.pipeline_runs").fetchone()[0]
+        connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT pipeline_runs_completion_check")
+        connection.execute("""
+            ALTER TABLE horizon_gt_features.pipeline_runs
+            ADD CONSTRAINT pipeline_runs_completion_check
+            CHECK (((status='incomplete' AND completed_at IS NULL) OR status='complete')
+                   AND completed_at IS NOT NULL) NOT VALID
+        """)
+    try:
+        with pytest.raises(Exception, match="completion constraint.*migration required"):
+            store.ensure_schema()
+        with connect(url) as connection:
+            after = connection.execute("SELECT count(*) FROM horizon_gt_features.pipeline_runs").fetchone()[0]
+            definition = connection.execute("""
+                SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                WHERE conrelid='horizon_gt_features.pipeline_runs'::regclass
+                  AND conname='pipeline_runs_completion_check'
+            """).fetchone()[0]
+            assert after == before
+            assert definition == "CHECK (((((status = 'incomplete'::text) AND (completed_at IS NULL)) OR (status = 'complete'::text)) AND (completed_at IS NOT NULL))) NOT VALID"
+    finally:
+        with connect(url) as connection:
+            connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_completion_check")
+        store.ensure_schema()

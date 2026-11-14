@@ -354,17 +354,17 @@ BEGIN
         WHERE conrelid = 'horizon_gt_features.pipeline_runs'::regclass
           AND contype = 'c'
     LOOP
-        normalized_constraint := regexp_replace(lower(constraint_def), '[[:space:]()]', '', 'g');
+        -- Remove whitespace only. Parentheses encode CHECK semantics and must
+        -- remain part of the compatibility comparison.
+        normalized_constraint := regexp_replace(lower(constraint_def), '[[:space:]]', '', 'g');
         IF position('completed_at' IN constraint_def) > 0 AND normalized_constraint <>
-           'checkstatus=''incomplete''::textandcompleted_atisnullorstatus=''complete''::textandcompleted_atisnotnull' THEN
+           'check((((status=''incomplete''::text)and(completed_atisnull))or((status=''complete''::text)and(completed_atisnotnull))))' THEN
             RAISE EXCEPTION 'Incompatible legacy pipeline_runs completion constraint (%); migration required before applying Horizon schema', constraint_def;
         END IF;
         IF position('completed_at' IN constraint_def) = 0
            AND position('status' IN constraint_def) > 0 AND normalized_constraint NOT IN (
-            'checkstatus=anyarray[''incomplete''::text,''complete''::text]',
-            'checkstatus=anyarray[''complete''::text,''incomplete''::text]',
-            'checkstatusin''incomplete''::text,''complete''::text',
-            'checkstatusin''complete''::text,''incomplete''::text'
+            'check((status=any(array[''incomplete''::text,''complete''::text])))',
+            'check((status=any(array[''complete''::text,''incomplete''::text])))'
         ) THEN
             RAISE EXCEPTION 'Incompatible legacy pipeline_runs status constraint (%); migration required before applying Horizon schema', constraint_def;
         END IF;
