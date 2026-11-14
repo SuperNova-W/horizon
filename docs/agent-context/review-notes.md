@@ -44,6 +44,13 @@
   match is attempted. The role mapping version and taxonomy are unchanged. Current fixture
   acceptance uses `OrionFALL2026`, `OrionLeadershipFALL2026`, and
   `OrionEngineeringFALL2026`; see `horizon-land/t3-1-context-fix-acceptance-spaces.log`.
+- Iteration 5 strips the exact sanitized `<seasonType><seasonYear>` suffix from the raw root
+  technical name to recover the original managed parent prefix. This keeps existing generated
+  children classifiable after the root's friendlyName changes. Since `createSubTeam` passes the
+  current root friendlyName as `parentName`, a child whose exact technical name uses that current
+  prefix is also recognized after a rename. Child friendlyName is never used to infer context;
+  unrelated prefixes remain unknown. Acceptance tests a renamed root and both old/new child forms;
+  updated output is `horizon-land/t3-1-context-fix-acceptance-spaces.log`.
 
 ## #140 (merged 2026-11-14): Track 4 integration bugs in the API and web UI
 

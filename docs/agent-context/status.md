@@ -61,6 +61,15 @@ failures/skips, `pplserver:build`, `pplserver:prettier-check`, SDK generation an
 loopback acceptance pass. Evidence is in `horizon-land/t3-1-context-fix-unit.log`,
 `t3-1-context-fix-build.log`, `t3-1-context-fix-prettier.log`, and
 `t3-1-context-fix-acceptance-spaces.log`.
+Iteration 5 derives the original managed parent prefix by stripping the exact season/year suffix
+from the raw root technical name, preserving existing child roles after root display-name changes.
+It also recognizes children created after a root rename when their technical name exactly uses the
+current root friendlyName prefix passed to `createSubTeam`; child friendly names and unrelated
+prefixes cannot override or invent context.
+Reverification: 155 unit tests passed with zero skips; build, pinned Prettier, generated SDK and
+loopback HTTP/SDK/T1.1/Dagster acceptance passed. Logs:
+`horizon-land/t3-1-rename-prefix-unit.log`, `t3-1-rename-prefix-build.log`,
+`t3-1-rename-prefix-prettier.log`, and `t3-1-rename-prefix-acceptance.log`.
 
 ## On `master`
 
