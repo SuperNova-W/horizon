@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { ChartNoAxesCombined, LayoutDashboard, Settings2, UsersRound } from 'lucide-react'
+import { MemberPage } from '../features/rankings/MemberPage'
 import { RankingsPage } from '../features/rankings/RankingsPage'
 import {
   PortfolioDashboard,
@@ -51,12 +52,7 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   {
     path: '/rankings/members/:userPk',
     title: 'Member profile',
-    element: (
-      <EmptyState
-        title="Member detail pending"
-        description="Published member detail is not connected yet."
-      />
-    ),
+    element: <MemberPage />,
   },
   {
     path: '/projects/:projectPk',
