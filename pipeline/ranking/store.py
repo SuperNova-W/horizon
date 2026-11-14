@@ -9,6 +9,7 @@ change, the change stays here.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 import psycopg
@@ -21,6 +22,69 @@ from .sources import CompleteRun
 
 class RubricChangedError(RuntimeError):
     """A stored rubric version no longer matches its file."""
+
+
+class RunConfigMismatchError(ValueError):
+    """An existing Dagster run ID was retried with incompatible configuration."""
+
+
+@dataclass(frozen=True)
+class RankingRunRecord:
+    ranking_run_id: str
+    dagster_run_id: str
+    season_type: str
+    season_year: int
+    as_of: datetime
+    rubric_version: str
+    role_mapping_version: str
+    project_run_id: str | None
+    source_runs: dict[str, str]
+    selection_evidence: dict
+    status: str
+    failure_reason: str | None
+    is_final: bool
+    snapshot_complete: bool
+
+
+def read_ranking_run(
+    connection: psycopg.Connection, dagster_run_id: str, *, for_update: bool = False
+) -> RankingRunRecord | None:
+    suffix = " FOR UPDATE" if for_update else ""
+    row = connection.execute(
+        """SELECT ranking_run_id::text, dagster_run_id, season_type, season_year,
+                  as_of, rubric_version, role_mapping_version, project_run_id,
+                  source_runs, selection_evidence, status, failure_reason, is_final,
+                  snapshot_complete
+           FROM horizon_ranking.ranking_runs WHERE dagster_run_id = %s""" + suffix,
+        (dagster_run_id,),
+    ).fetchone()
+    return _ranking_run_record(row) if row else None
+
+
+def read_ranking_run_by_id(
+    connection: psycopg.Connection, ranking_run_id: str, *, for_update: bool = False
+) -> RankingRunRecord | None:
+    suffix = " FOR UPDATE" if for_update else ""
+    row = connection.execute(
+        """SELECT ranking_run_id::text, dagster_run_id, season_type, season_year,
+                  as_of, rubric_version, role_mapping_version, project_run_id,
+                  source_runs, selection_evidence, status, failure_reason, is_final,
+                  snapshot_complete
+           FROM horizon_ranking.ranking_runs WHERE ranking_run_id = %s""" + suffix,
+        (ranking_run_id,),
+    ).fetchone()
+    return _ranking_run_record(row) if row else None
+
+
+def _ranking_run_record(row) -> RankingRunRecord:
+    return RankingRunRecord(
+        ranking_run_id=row[0], dagster_run_id=row[1], season_type=row[2],
+        season_year=row[3], as_of=row[4], rubric_version=row[5],
+        role_mapping_version=row[6], project_run_id=row[7],
+        source_runs=dict(row[8]), selection_evidence=dict(row[9]),
+        status=row[10], failure_reason=row[11], is_final=row[12],
+        snapshot_complete=row[13],
+    )
 
 
 def upsert_rubric(connection: psycopg.Connection, loaded: LoadedRubric) -> None:
@@ -151,13 +215,28 @@ def start_ranking_run(
     season_type: str,
     season_year: int,
     as_of: datetime,
+    explicit_as_of: datetime | None,
     rubric_version: str,
-    role_mapping_version: str,
+    explicit_rubric_version: str | None,
+    role_mapping_version: str | None,
     project_run_id: str | None,
-    source_runs: dict[str, str],
-) -> str:
-    """Open (or reopen, on a retry of the same Dagster run) a ranking run."""
+    source_runs: dict[str, str] | None,
+) -> tuple[RankingRunRecord, bool]:
+    """Create once, or lock and validate persisted provenance on retry.
 
+    Failed rows are terminal; rerunning the same Dagster ID replays the stored
+    failure. Start a new Dagster run ID after correcting upstream data.
+    """
+    existing = read_ranking_run(connection, dagster_run_id, for_update=True)
+    if existing is not None:
+        _validate_retry(
+            existing, season_type=season_type, season_year=season_year,
+            explicit_as_of=explicit_as_of, rubric_version=explicit_rubric_version,
+        )
+        return existing, False
+
+    if role_mapping_version is None or source_runs is None:
+        raise ValueError("New ranking runs require role and source provenance.")
     row = connection.execute(
         """
         INSERT INTO horizon_ranking.ranking_runs (
@@ -173,22 +252,45 @@ def start_ranking_run(
         ),
     ).fetchone()
     if row is not None:
-        return row[0]
-    existing = connection.execute(
-        "SELECT ranking_run_id::text FROM horizon_ranking.ranking_runs WHERE dagster_run_id = %s",
-        (dagster_run_id,),
-    ).fetchone()
+        record = read_ranking_run(connection, dagster_run_id, for_update=True)
+        return record, True
+    existing = read_ranking_run(connection, dagster_run_id, for_update=True)
     if existing is None:
         raise RuntimeError("Ranking run insert conflicted but the existing row was not found.")
-    return existing[0]
+    _validate_retry(
+        existing, season_type=season_type, season_year=season_year,
+        explicit_as_of=explicit_as_of, rubric_version=explicit_rubric_version,
+    )
+    return existing, False
 
 
-def record_selection_evidence(connection, ranking_run_id: str, evidence: dict) -> None:
-    """Persist private primary and omitted tech-lead contexts while the run is open."""
-    connection.execute(
-        """UPDATE horizon_ranking.ranking_runs SET selection_evidence = %s
-           WHERE ranking_run_id = %s AND status = 'running'""",
-        (Jsonb(evidence), ranking_run_id),
+def _validate_retry(
+    existing: RankingRunRecord, *, season_type: str, season_year: int,
+    explicit_as_of: datetime | None, rubric_version: str | None,
+) -> None:
+    mismatches = []
+    if existing.season_type != season_type:
+        mismatches.append("season_type")
+    if existing.season_year != season_year:
+        mismatches.append("season_year")
+    if rubric_version is not None and existing.rubric_version != rubric_version:
+        mismatches.append("rubric_version")
+    if explicit_as_of is not None and existing.as_of != explicit_as_of:
+        mismatches.append("as_of")
+    if mismatches:
+        raise RunConfigMismatchError(
+            "Existing Dagster run ID has incompatible explicit configuration: "
+            + ", ".join(mismatches)
+        )
+
+
+def validate_retry_config(
+    existing: RankingRunRecord, *, season_type: str, season_year: int,
+    explicit_as_of: datetime | None, rubric_version: str | None,
+) -> None:
+    _validate_retry(
+        existing, season_type=season_type, season_year=season_year,
+        explicit_as_of=explicit_as_of, rubric_version=rubric_version,
     )
 
 
@@ -205,21 +307,41 @@ def fail_ranking_run(
     )
 
 
+def assert_run_writable(connection: psycopg.Connection, ranking_run_id: str) -> RankingRunRecord:
+    """Guard Track 4 metric writers: only a non-final running run is writable."""
+    record = read_ranking_run_by_id(connection, ranking_run_id, for_update=True)
+    if record is None or record.status != "running" or record.is_final:
+        state = "missing" if record is None else f"status={record.status}, is_final={record.is_final}"
+        raise RuntimeError(
+            f"Ranking run {ranking_run_id!r} is immutable for writes ({state})."
+        )
+    return record
+
+
+def count_ranked_members(connection: psycopg.Connection, ranking_run_id: str) -> int:
+    row = connection.execute(
+        "SELECT count(*) FROM horizon_ranking.ranked_members WHERE ranking_run_id = %s",
+        (ranking_run_id,),
+    ).fetchone()
+    return row[0]
+
+
 def replace_ranked_members(
     connection: psycopg.Connection,
     ranking_run_id: str,
     members: Sequence[RankedMember],
+    selection_evidence: dict,
 ) -> int:
     """Replace a running run's member snapshot, including with an empty one."""
 
     status = connection.execute(
         """
-        SELECT status FROM horizon_ranking.ranking_runs
+        SELECT status, snapshot_complete, is_final FROM horizon_ranking.ranking_runs
         WHERE ranking_run_id = %s FOR UPDATE
         """,
         (ranking_run_id,),
     ).fetchone()
-    if status is None or status[0] != "running":
+    if status is None or status[0] != "running" or status[1] or status[2]:
         raise RuntimeError(
             f"Cannot snapshot members for ranking run {ranking_run_id!r}: "
             "the run is missing or no longer running."
@@ -228,6 +350,17 @@ def replace_ranked_members(
         "DELETE FROM horizon_ranking.ranked_members WHERE ranking_run_id = %s",
         (ranking_run_id,),
     )
+    updated = connection.execute(
+        """UPDATE horizon_ranking.ranking_runs
+           SET selection_evidence = %s, snapshot_complete = true
+           WHERE ranking_run_id = %s AND status = 'running' AND NOT snapshot_complete""",
+        (Jsonb(selection_evidence), ranking_run_id),
+    )
+    if updated.rowcount != 1:
+        raise RuntimeError(
+            f"Cannot replace snapshot for ranking run {ranking_run_id!r}: "
+            "snapshot is already complete or the run is no longer running."
+        )
     with connection.cursor() as cursor:
         cursor.executemany(
             """

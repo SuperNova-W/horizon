@@ -12,7 +12,7 @@ data.
 # into strings it then refuses.
 from datetime import datetime, timezone
 
-from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, AssetIn, asset_check
+from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, AssetIn, AssetKey, asset_check
 from psycopg import sql
 
 from .assets import (
@@ -26,6 +26,8 @@ from .assets import (
     identity_clusters,
     member_pr_review_counts,
     persist_project_sources,
+    ranking_run as ranking_run_asset,
+    ranked_members as ranked_members_asset,
 )
 from .assets.persistence import persist_blame_commit_summary
 from .blame_parser import BlameRecord
@@ -43,6 +45,168 @@ from .monitoring import (
     sow_source_timestamp,
     survey_source_timestamp,
 )
+from .ranking.members import RankedMember, select_ranked_members, tech_lead_selection_evidence
+from .ranking.sources import check_source_freshness
+from .ranking import store as ranking_store
+from .assets.ranking import RankingRun
+
+
+def _snapshot_mismatches(
+    expected: list[RankedMember],
+    actual: list[tuple],
+    expected_evidence: dict,
+    actual_evidence: dict,
+    reported_count: int,
+) -> dict:
+    expected_rows = [
+        (
+            row.authentik_user_pk, row.project_pk, row.role, row.display_name,
+            row.role_title, row.project_name, row.comparison_group,
+            row.tenure_semesters, row.window_start, row.window_end,
+        )
+        for row in expected
+    ]
+    expected_rows.sort(key=lambda row: (row[1], row[0]))
+    actual_rows = sorted(actual, key=lambda row: (row[1], row[0]))
+    tech_lead_pks = [row[0] for row in actual if row[2] == "tech_lead"]
+    invalid_groups = [
+        (row[0], row[1], row[2], row[6])
+        for row in actual
+        if row[2] not in {"engineer", "tech_lead"}
+        or (row[2] == "tech_lead" and row[6] != "club:tech_lead")
+        or (row[2] == "engineer" and row[6] != f"project:{row[1]}:engineer")
+    ]
+    null_rows = sum(
+        any(row[index] is None for index in (0, 1, 3, 5, 6, 8, 9)) for row in actual
+    )
+    return {
+        "expected_row_count": len(expected),
+        "actual_row_count": len(actual),
+        "reported_row_count": reported_count,
+        "rows_match_roster": actual_rows == expected_rows,
+        "one_tech_lead_row_per_person": len(tech_lead_pks) == len(set(tech_lead_pks)),
+        "valid_role_comparison_groups": not invalid_groups,
+        "selection_evidence_matches": expected_evidence == actual_evidence,
+        "invalid_groups": invalid_groups,
+        "null_rows": null_rows,
+    }
+
+
+@asset_check(
+    asset=ranking_run_asset,
+    name="ranking_source_provenance",
+    blocking=False,
+    description=(
+        "Checks the ranking run's persisted source IDs against the latest complete "
+        "repository runs at its persisted as_of and verifies the eight-day freshness window."
+    ),
+    metadata={
+        "spec": "T4.1", "owner": "team:MichaelHiddenMB",
+        "track_owner": "team:MichaelHiddenMB",
+    },
+)
+def ranking_source_provenance(
+    ranking_run: RankingRun,
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    with postgres.connect() as connection:
+        record = ranking_store.read_ranking_run_by_id(connection, ranking_run.ranking_run_id)
+        if record is None:
+            return AssetCheckResult(
+                passed=False, severity=AssetCheckSeverity.ERROR,
+                description="The ranking run row is missing after materialization.",
+                metadata={"ranking_run_id": ranking_run.ranking_run_id,
+                          "ranking_run_rows": 0, "source_repo_count": 0,
+                          "stale_repo_count": 0, "null_rows": 1},
+            )
+        repositories = ranking_store.read_project_repositories(
+            connection, record.season_type, record.season_year
+        )
+        latest = ranking_store.latest_complete_runs(connection, record.as_of)
+        freshness = check_source_freshness(repositories, latest, record.as_of)
+        matches = freshness.source_runs == record.source_runs
+        passed = bool(repositories) and freshness.is_fresh and matches
+        return AssetCheckResult(
+            passed=passed,
+            severity=AssetCheckSeverity.ERROR,
+            description=(
+                "Persisted repository provenance is complete and fresh."
+                if passed else
+                "Persisted source provenance is incomplete, stale, or does not match source manifests."
+            ),
+            metadata={
+                "ranking_run_id": record.ranking_run_id,
+                "ranking_run_rows": 1,
+                "source_repo_count": len(repositories),
+                "persisted_source_count": len(record.source_runs),
+                "stale_repo_count": len(freshness.stale),
+                "source_runs_match_latest": matches,
+                "null_rows": int(not bool(record.source_runs)),
+                "stale_repositories": list(freshness.stale),
+            },
+        )
+
+
+@asset_check(
+    asset=ranked_members_asset,
+    name="ranked_member_snapshot_integrity",
+    blocking=False,
+    description=(
+        "Checks persisted snapshot rows against the run roster, role/group contract, "
+        "capped project windows, club-wide tech-lead uniqueness and private selection evidence."
+    ),
+    additional_ins={"ranking_run": AssetIn(AssetKey(["horizon_ranking", "ranking_run"]))},
+    metadata={
+        "spec": "T4.1", "owner": "team:MichaelHiddenMB",
+        "track_owner": "team:MichaelHiddenMB",
+    },
+)
+def ranked_member_snapshot_integrity(
+    ranked_members: int,
+    ranking_run: RankingRun,
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    with postgres.connect() as connection:
+        record = ranking_store.read_ranking_run_by_id(connection, ranking_run.ranking_run_id)
+        if record is None:
+            return AssetCheckResult(
+                passed=False, severity=AssetCheckSeverity.ERROR,
+                description="The ranking run row is missing for the member snapshot.",
+                metadata={"ranking_run_id": ranking_run.ranking_run_id,
+                          "expected_row_count": ranked_members,
+                          "actual_row_count": 0, "null_rows": 1},
+            )
+        projects = ranking_store.read_season_projects(connection, record.season_type, record.season_year)
+        members = ranking_store.read_season_members(connection, record.season_type, record.season_year)
+        expected = select_ranked_members(projects, members, record.as_of)
+        actual = connection.execute(
+            """SELECT authentik_user_pk, project_pk, role, display_name, role_title,
+                      project_name, comparison_group, tenure_semesters, window_start, window_end
+               FROM horizon_ranking.ranked_members WHERE ranking_run_id = %s
+               ORDER BY project_pk, authentik_user_pk""",
+            (record.ranking_run_id,),
+        ).fetchall()
+        mismatch = _snapshot_mismatches(
+            expected, actual, tech_lead_selection_evidence(projects, members),
+            record.selection_evidence, ranked_members,
+        )
+        passed = (
+            mismatch["rows_match_roster"]
+            and mismatch["one_tech_lead_row_per_person"]
+            and mismatch["valid_role_comparison_groups"]
+            and mismatch["selection_evidence_matches"]
+            and mismatch["actual_row_count"] == mismatch["reported_row_count"]
+            and mismatch["null_rows"] == 0
+        )
+        return AssetCheckResult(
+            passed=passed,
+            severity=AssetCheckSeverity.ERROR,
+            description=(
+                "Ranked member rows match the roster and snapshot contract."
+                if passed else "Ranked member snapshot failed an integrity check."
+            ),
+            metadata={"ranking_run_id": record.ranking_run_id, **mismatch},
+        )
 
 
 @asset_check(

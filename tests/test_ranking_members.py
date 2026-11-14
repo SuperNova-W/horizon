@@ -10,6 +10,7 @@ from pipeline.ranking.members import (
     select_ranked_members,
     tech_lead_selection_evidence,
 )
+from pipeline.checks import _snapshot_mismatches
 
 AS_OF = datetime(2026, 11, 9, 15, 0, tzinfo=timezone.utc)
 
@@ -72,12 +73,12 @@ def test_engineers_are_grouped_by_project():
 
 
 def test_multi_project_tech_lead_has_one_order_independent_context_and_keeps_engineer_rows():
-    projects = [_project("p2"), _project("p1"), _project("p3")]
+    projects = [_project("p2"), _project("p1"), _project("p3"), _project("p4")]
     members = [
         _member("lead", ["tech_lead"], "p2"),
         _member("lead", ["tech_lead"], "p1"),
         _member("lead", ["tech_lead", "engineer"], "p3"),
-        _member("lead", ["engineer"], "p2"),
+        _member("lead", ["engineer"], "p4"),
         _member("other", ["tech_lead"], "p3"),
     ]
     expected = select_ranked_members(projects, members, AS_OF)
@@ -86,14 +87,37 @@ def test_multi_project_tech_lead_has_one_order_independent_context_and_keeps_eng
     assert expected == reversed_result
     assert [(row.authentik_user_pk, row.project_pk, row.role) for row in expected] == [
         ("lead", "p1", "tech_lead"),
-        ("lead", "p2", "engineer"),
         ("other", "p3", "tech_lead"),
+        ("lead", "p4", "engineer"),
     ]
     assert tech_lead_selection_evidence(projects, members)["lead"] == {
         "selected_project_pk": "p1",
         "omitted_project_pks": ["p2", "p3"],
         "selection_rule": "lexicographically_first_project_pk; memberships_preserved",
     }
+
+
+def test_snapshot_integrity_reports_corrupt_group_and_duplicate_tech_lead():
+    projects = [_project("p1"), _project("p2")]
+    members = [_member("lead", ["tech_lead"], "p1"), _member("eng", ["engineer"], "p2")]
+    expected = select_ranked_members(projects, members, AS_OF)
+    evidence = tech_lead_selection_evidence(projects, members)
+    correct = [
+        (row.authentik_user_pk, row.project_pk, row.role, row.display_name,
+         row.role_title, row.project_name, row.comparison_group, row.tenure_semesters,
+         row.window_start, row.window_end)
+        for row in expected
+    ]
+    corrupt = [
+        (*correct[0][:6], "project:p1:engineer", *correct[0][7:]),
+        correct[0],
+        correct[1],
+    ]
+
+    mismatches = _snapshot_mismatches(expected, corrupt, evidence, evidence, len(corrupt))
+    assert mismatches["rows_match_roster"] is False
+    assert mismatches["one_tech_lead_row_per_person"] is False
+    assert mismatches["valid_role_comparison_groups"] is False
 
 
 @pytest.mark.parametrize(

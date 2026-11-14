@@ -68,11 +68,39 @@ regenerated.
 - Same-Dagster-ID retries now leave existing run provenance and state unchanged. Latest complete
   source-run ties are ordered by `run_id` descending. T4.1 scope tables are created additively and
   the shared publication table exists before the T7.2 permissions block runs.
-- Verification on 2026-11-14: `./nx run horizon-dag:check` passed 131 tests with zero skips;
-  the isolated `fixture-t73` applied the schema twice, materialized 37/37 assets, selected the real
-  fixture repository completion, persisted one engineer snapshot, and committed a stale-source
-  ranking row as failed. Run IDs and exact commands are in the feature handoff. No live database,
-  external service, or real member data was used.
+- Iteration 1 verification on 2026-11-14: `./nx run horizon-dag:check` passed 132 tests with zero
+  skips. A fresh single-database Postgres at loopback `55447` applied the schema twice; the
+  `fixture-t73` full Dagster run materialized 37/37 assets and passed both ranking checks.
+  Same-ID retry reused its stored timestamp/source/project pointer after a real second repository
+  run and project-pointer update; four explicit mismatches were rejected without DB mutation.
+  Read-only retries preserved scored, published and final snapshots; a committed stale-source
+  failure remained failed after a real recovery run. A valid six-membership roster fixture
+  preserved all source rows and produced four ranked contexts, including one TL per person and a
+  separate engineer context. The exact run IDs and commands are in the handoff. Local synthetic
+  sources only; no live DB, external API, hosting or real member data.
+- Retry contract: same Dagster ID locks and reuses the stored config and provenance. Omitted
+  `as_of` reads the persisted timestamp; conflicting explicit season/year/as_of/rubric inputs fail
+  before mutation. Failed rows are terminal; corrected upstream data requires a new Dagster ID.
+  Snapshot assets are read-only after `snapshot_complete`, `scored`, `published`, or `is_final`.
+  T4.2–T4.4 metric writers must call `ranking.store.assert_run_writable` inside their write
+  transaction. T4.5 may transition running→scored→published only in its transaction; finalization
+  changes only publication/final metadata and must never reopen calculation writes.
+- The registered `ranking_source_provenance` and `ranked_member_snapshot_integrity` checks validate
+  source manifests/freshness, expected row count, one club-wide TL per person, TL precedence,
+  comparison group, capped windows and private context evidence. Their DB fixture also injects a
+  corrupt row and verifies a failed check without allowing a terminal retry to repair/overwrite it.
+- The multi-project DB fixture uses valid unique `(project_pk, authentik_user_pk)` keys and confirms
+  the source memberships remain present while the snapshot selects one TL context and retains a
+  separate engineer context. The selection rule remains an inferred product decision from the
+  current session override.
+- Additive private schema drift: `ranking_runs.selection_evidence` retains the selected/omitted
+  TL contexts, and `ranking_runs.snapshot_complete` prevents replacement of even an empty completed
+  roster snapshot. Neither column is exposed through `horizon_api`.
+- Iteration 1 fixture Dagster run IDs: full graph `3843c619-6a40-487d-9266-edb0370825a6`,
+  later real repository run `cfdd64c3-5d83-432c-a6d4-2c0daffeebf2`, terminal stale failure
+  `a410e274-d2e1-4552-b365-6b1c4a165090`, recovery repository run
+  `d011b852-2cae-4187-93e4-427980c8f6db`, multi-project ranking run
+  `e1908cfe-8493-4c2e-9d78-57ec46280e7a`.
 
 ## #134, Arshia: T5.2 SOW upload (approved 2026-11-14, not merged)
 

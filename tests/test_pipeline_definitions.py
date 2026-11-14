@@ -96,7 +96,12 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     for key, definition in assets.items():
         spec = definition.get_asset_spec(key)
         assert key.path[0] in {"horizon_gt_features", "horizon_ranking"} and len(key.path) == 2
-        assert spec.owners == ["yash.ponnaganti@gmail.com"]
+        expected_owner = (
+            "team:MichaelHiddenMB"
+            if key.path[0] == "horizon_ranking"
+            else "yash.ponnaganti@gmail.com"
+        )
+        assert spec.owners == [expected_owner]
         assert spec.tags["spec"].startswith("T")
         assert spec.description.startswith(spec.tags["spec"] + ": ")
         assert spec.kinds and "python" in spec.kinds
@@ -131,6 +136,8 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_gt_features", "peopleportal_projects"]), "project_source_freshness"),
         (AssetKey(["horizon_gt_features", "gitea_pull_requests"]), "pull_request_source_freshness"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "expected_repository_pipeline_freshness"),
+        (AssetKey(["horizon_ranking", "ranking_run"]), "ranking_source_provenance"),
+        (AssetKey(["horizon_ranking", "ranked_members"]), "ranked_member_snapshot_integrity"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "survey_source_contract_freshness"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "sow_source_contract_freshness"),
     }

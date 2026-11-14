@@ -125,7 +125,7 @@ Both PRs target `master` and need Ian's approval (see `workflow.md`).
 | PR | Author | Feature | State and next step |
 |---|---|---|---|
 | #134 | mamidannaarshia (Arshia) | T5.2 SOW upload + `/api/horizon/sows` | **Approved by Yash 2026-11-14.** Tested end to end on staging (upload, confirm, S3 object, delete, 401s). Before merging: someone with access clicks "Approve workflows to run" so CI runs; Arshia runs prettier on 5 files (CI will fail otherwise) and stops swallowing S3 delete errors. Merging deploys People Portal to prod. Overlaps Mohammed's T3.1 service-token auth. |
-| #135 | MichaelHiddenMB (Michael) | T4.1 ranking schema and runs | Closed automatically; peer implementation replayed locally as `d39dce9`, separate Yash repair committed on `t4-1-ranking-schema-reuse`, ready for local review. No remote branch or PR changed. See `review-notes.md`. |
+| #135 | MichaelHiddenMB (Michael) | T4.1 ranking schema and runs | Closed automatically; peer implementation replayed locally as `d39dce9`, iteration 1 fixes committed on `t4-1-ranking-schema-reuse`, ready for root review. No remote branch or PR changed. See `review-notes.md`. |
 | #141 | innovateshah | T5.3 SOW ingestion and Claude breakdown | Opened 2026-11-14. **Not reviewed yet.** 150 files / ~23k added lines, so it is probably based on an old branch rather than master; check the diff against master first. |
 | #124 | mamidannaarshia (Arshia) | T5.1 project health rubric proposal | Waiting on Yash's rubric decision. Decide, then merge or request changes. |
 | #123 | tvworks22 (Taran) | T6.1 + partial T6.2 (original PR) | Superseded by #132/#133 and #140. Close it with a short thank-you comment pointing at those PRs. |

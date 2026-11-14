@@ -43,7 +43,7 @@ class RankingRunConfig(Config):
     season_type: str
     season_year: int
     as_of: Optional[str] = None
-    rubric_version: str = "v1"
+    rubric_version: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -52,13 +52,21 @@ class RankingRun:
     season_type: str
     season_year: int
     as_of: datetime
+    rubric_version: str
+    role_mapping_version: str
+    project_run_id: str | None
+    source_runs: dict[str, str]
+    status: str
+    is_final: bool
+    snapshot_complete: bool
+    failure_reason: str | None
 
 
 def _resolve_as_of(value: Optional[str]) -> datetime:
     if value is None:
         return datetime.now(timezone.utc)
     as_of = datetime.fromisoformat(value)
-    if as_of.tzinfo is None:
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise Failure(description=f"as_of {value!r} must include a UTC offset.")
     return as_of
 
@@ -71,7 +79,7 @@ def _resolve_as_of(value: Optional[str]) -> datetime:
     ],
     group_name="20_ranking_setup",
     kinds={"postgres"},
-    owners=["yash.ponnaganti@gmail.com"],
+    owners=["team:MichaelHiddenMB"],
     tags={"spec": "T4.1"},
     description=(
         "T4.1: Opens a ranking run for one semester: stores the rubric version, the "
@@ -79,7 +87,7 @@ def _resolve_as_of(value: Optional[str]) -> datetime:
         "projects run. Fails the run when a repository has no complete run in "
         "the 8 days before as_of."
     ),
-    metadata={"table": "horizon_ranking.ranking_runs"},
+    metadata={"table": "horizon_ranking.ranking_runs", "track_owner": "team:MichaelHiddenMB"},
 )
 def ranking_run(
     context: AssetExecutionContext,
@@ -91,81 +99,119 @@ def ranking_run(
         raise Failure(
             description=f"season_type must be FALL or SPRING, not {config.season_type!r}."
         )
-    as_of = _resolve_as_of(config.as_of)
-    loaded = load_rubric(config.rubric_version)
+    explicit_as_of = _resolve_as_of(config.as_of) if config.as_of is not None else None
+    requested_as_of = explicit_as_of or datetime.now(timezone.utc)
     season = (config.season_type, config.season_year)
 
     try:
         with postgres.connect() as connection:
-            store.upsert_rubric(connection, loaded)
-            projects = store.read_season_projects(connection, *season)
-            members = store.read_season_members(connection, *season)
-            role_mapping_version = resolve_role_mapping_version(projects, members)
-            freshness = check_source_freshness(
-                store.read_project_repositories(connection, *season),
-                store.latest_complete_runs(connection, as_of),
-                as_of,
+            existing = store.read_ranking_run(
+                connection, context.run.run_id, for_update=True
             )
-            project_run_id = store.published_project_run(connection, *season)
-            ranking_run_id = store.start_ranking_run(
+            if existing is not None:
+                store.validate_retry_config(
+                    existing,
+                    season_type=config.season_type,
+                    season_year=config.season_year,
+                    explicit_as_of=explicit_as_of,
+                    rubric_version=config.rubric_version,
+                )
+            effective_rubric_version = (
+                config.rubric_version
+                or (existing.rubric_version if existing else "v1")
+            )
+            loaded = load_rubric(effective_rubric_version)
+            store.upsert_rubric(connection, loaded)
+            freshness = None
+            if existing is None:
+                projects = store.read_season_projects(connection, *season)
+                members = store.read_season_members(connection, *season)
+                role_mapping_version = resolve_role_mapping_version(projects, members)
+                freshness = check_source_freshness(
+                    store.read_project_repositories(connection, *season),
+                    store.latest_complete_runs(connection, requested_as_of),
+                    requested_as_of,
+                )
+                project_run_id = store.published_project_run(connection, *season)
+                source_runs = freshness.source_runs
+            else:
+                role_mapping_version = None
+                project_run_id = None
+                source_runs = None
+
+            record, created = store.start_ranking_run(
                 connection,
                 dagster_run_id=context.run.run_id,
                 season_type=config.season_type,
                 season_year=config.season_year,
-                as_of=as_of,
+                as_of=existing.as_of if existing else requested_as_of,
+                explicit_as_of=explicit_as_of,
                 rubric_version=loaded.version,
+                explicit_rubric_version=config.rubric_version,
                 role_mapping_version=role_mapping_version,
                 project_run_id=project_run_id,
-                source_runs=freshness.source_runs,
+                source_runs=source_runs,
             )
-            failure_reason = None
-            if not freshness.is_fresh:
+            if created and freshness is not None and not freshness.is_fresh:
                 failure_reason = (
                     "No complete feature run in the 8 days before as_of for: "
                     + ", ".join(freshness.stale)
                 )
-                store.fail_ranking_run(connection, ranking_run_id, failure_reason)
+                store.fail_ranking_run(connection, record.ranking_run_id, failure_reason)
+                record = store.read_ranking_run_by_id(connection, record.ranking_run_id)
     except psycopg.errors.UndefinedTable as error:
         raise Failure(description=_T1_1_MISSING) from error
-    except (store.RubricChangedError, RoleMappingError) as error:
+    except (
+        store.RubricChangedError,
+        store.RunConfigMismatchError,
+        RoleMappingError,
+    ) as error:
         raise Failure(description=str(error)) from error
 
     # Raised only after the connection block commits, so the failed row stays.
-    if failure_reason is not None:
+    if record.status == "failed":
         raise Failure(
-            description=failure_reason,
-            metadata={"ranking_run_id": MetadataValue.text(ranking_run_id)},
+            description=record.failure_reason or "This Dagster run ID is terminally failed; retry with a new run ID.",
+            metadata={"ranking_run_id": MetadataValue.text(record.ranking_run_id)},
         )
 
     context.add_output_metadata(
         {
-            "ranking_run_id": MetadataValue.text(ranking_run_id),
-            "season": MetadataValue.text(f"{config.season_type} {config.season_year}"),
-            "as_of": MetadataValue.text(as_of.isoformat()),
-            "rubric_version": MetadataValue.text(loaded.version),
-            "role_mapping_version": MetadataValue.text(role_mapping_version),
-            "source_runs": MetadataValue.int(len(freshness.source_runs)),
-            "source_run_ids": MetadataValue.json(freshness.source_runs),
-            "project_run_id": MetadataValue.text(project_run_id or "none published"),
+            "ranking_run_id": MetadataValue.text(record.ranking_run_id),
+            "season": MetadataValue.text(f"{record.season_type} {record.season_year}"),
+            "as_of": MetadataValue.text(record.as_of.isoformat()),
+            "rubric_version": MetadataValue.text(record.rubric_version),
+            "role_mapping_version": MetadataValue.text(record.role_mapping_version),
+            "source_runs": MetadataValue.int(len(record.source_runs)),
+            "source_run_ids": MetadataValue.json(record.source_runs),
+            "project_run_id": MetadataValue.text(record.project_run_id or "none published"),
+            "status": MetadataValue.text(record.status),
+            "is_final": MetadataValue.bool(record.is_final),
+            "snapshot_complete": MetadataValue.bool(record.snapshot_complete),
             "persisted_rows": MetadataValue.int(1),
             "null_rows": MetadataValue.int(0),
         }
     )
-    return RankingRun(ranking_run_id, config.season_type, config.season_year, as_of)
+    return RankingRun(
+        record.ranking_run_id, record.season_type, record.season_year,
+        record.as_of, record.rubric_version, record.role_mapping_version,
+        record.project_run_id, record.source_runs, record.status,
+        record.is_final, record.snapshot_complete, record.failure_reason,
+    )
 
 
 @asset(
     key=AssetKey(["horizon_ranking", "ranked_members"]),
     group_name="20_ranking_setup",
     kinds={"postgres"},
-    owners=["yash.ponnaganti@gmail.com"],
+    owners=["team:MichaelHiddenMB"],
     tags={"spec": "T4.1"},
     description=(
         "T4.1: Snapshots who is ranked in which role for the run: tech leads in one "
         "club-wide group, engineers per project. PMs, designers and project "
         "leads are not ranked in the pilot; archived projects are skipped."
     ),
-    metadata={"table": "horizon_ranking.ranked_members"},
+    metadata={"table": "horizon_ranking.ranked_members", "track_owner": "team:MichaelHiddenMB"},
 )
 def ranked_members(
     context: AssetExecutionContext,
@@ -174,14 +220,26 @@ def ranked_members(
 ) -> int:
     season = (ranking_run.season_type, ranking_run.season_year)
     with postgres.connect() as connection:
-        projects = store.read_season_projects(connection, *season)
-        members = store.read_season_members(connection, *season)
-        ranked = select_ranked_members(projects, members, ranking_run.as_of)
-        evidence = tech_lead_selection_evidence(projects, members)
-        store.record_selection_evidence(connection, ranking_run.ranking_run_id, evidence)
-        rows = store.replace_ranked_members(connection, ranking_run.ranking_run_id, ranked)
+        persisted = store.read_ranking_run_by_id(connection, ranking_run.ranking_run_id)
+        if persisted is None:
+            raise Failure(description=f"Ranking run {ranking_run.ranking_run_id!r} is missing.")
+        if persisted.snapshot_complete or persisted.status != "running" or persisted.is_final:
+            rows = store.count_ranked_members(connection, ranking_run.ranking_run_id)
+            evidence = persisted.selection_evidence
+            roles = Counter(dict(connection.execute(
+                "SELECT role, count(*) FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s GROUP BY role",
+                (ranking_run.ranking_run_id,),
+            ).fetchall()))
+        else:
+            projects = store.read_season_projects(connection, *season)
+            members = store.read_season_members(connection, *season)
+            ranked = select_ranked_members(projects, members, ranking_run.as_of)
+            evidence = tech_lead_selection_evidence(projects, members)
+            rows = store.replace_ranked_members(
+                connection, ranking_run.ranking_run_id, ranked, evidence
+            )
+            roles = Counter(member.role for member in ranked)
 
-    roles = Counter(member.role for member in ranked)
     context.add_output_metadata(
         {
             "ranking_run_id": MetadataValue.text(ranking_run.ranking_run_id),

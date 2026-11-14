@@ -64,6 +64,8 @@ from .checks import (
     expected_repository_pipeline_freshness,
     survey_source_contract_freshness,
     sow_source_contract_freshness,
+    ranking_source_provenance,
+    ranked_member_snapshot_integrity,
 )
 from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
@@ -211,6 +213,8 @@ ALL_CHECKS = normalize_checks([
         expected_repository_pipeline_freshness,
         survey_source_contract_freshness,
         sow_source_contract_freshness,
+        ranking_source_provenance,
+        ranked_member_snapshot_integrity,
     ], _ORIGINAL_ASSETS)
 
 PROJECT_SOURCE_ASSETS = [
@@ -229,7 +233,7 @@ ingest_project_sources = define_asset_job(
 
 weekly_ranking = define_asset_job(
     "weekly_ranking",
-    selection=AssetSelection.assets(ranking_run, ranked_members),
+    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members),
     description="T4.1: Open one semester ranking run and snapshot the source roster using its configured freshness check.",
 )
 weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)

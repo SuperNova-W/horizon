@@ -585,7 +585,8 @@ CREATE INDEX IF NOT EXISTS publication_runs_season_history_idx
 --   semester, so nothing is partitioned.
 --   horizon_api is the serving layer: read models written only at publish time
 --   and read by the Horizon API. Its shapes are a contract with Track 6.
--- No grants here; T7.1 adds the API roles and their grants.
+-- The public read allowlist and read-only grants are applied below by the
+-- current T7.2 schema block; calculation tables remain private.
 
 CREATE SCHEMA IF NOT EXISTS horizon_ranking;
 
@@ -610,6 +611,7 @@ CREATE TABLE IF NOT EXISTS horizon_ranking.ranking_runs (
     project_run_id TEXT,
     source_runs JSONB NOT NULL,
     selection_evidence JSONB NOT NULL DEFAULT '{}',
+    snapshot_complete BOOLEAN NOT NULL DEFAULT false,
     status TEXT NOT NULL CHECK (status IN ('running', 'scored', 'published', 'failed')),
     failure_reason TEXT,
     is_final BOOLEAN NOT NULL DEFAULT false,
@@ -620,6 +622,8 @@ CREATE TABLE IF NOT EXISTS horizon_ranking.ranking_runs (
 );
 ALTER TABLE horizon_ranking.ranking_runs
     ADD COLUMN IF NOT EXISTS selection_evidence JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE horizon_ranking.ranking_runs
+    ADD COLUMN IF NOT EXISTS snapshot_complete BOOLEAN NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS ranking_runs_one_final
     ON horizon_ranking.ranking_runs (season_type, season_year) WHERE is_final;
 CREATE INDEX IF NOT EXISTS ranking_runs_season
