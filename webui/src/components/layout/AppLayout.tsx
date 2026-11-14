@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, matchPath } from 'react-router-dom'
-import { PanelLeft, ChevronRight, X, Monitor, Moon, Sun } from 'lucide-react'
+import { PanelsTopLeft, PanelLeft, ChevronRight, X, Monitor, Moon, Sun } from 'lucide-react'
 import { horizonRoutes, type HorizonRoute } from '../../app/routes'
 import { useAppearance } from '../../theme/context'
 import { SnapshotControl } from '../../features/portfolio/PortfolioPages'
@@ -59,9 +59,12 @@ export function AppLayout({
       </a>
       <aside className="portal-sidebar">
         <Link className="portfolio-brand" to="/dashboard" aria-label="Horizon dashboard">
-          <span className="portfolio-logo" aria-hidden="true">H</span>
-          <strong>App Dev Horizon</strong>
+          <span className="portfolio-logo" aria-hidden="true">
+            <PanelsTopLeft size={17} />
+          </span>
+          <span className="portal-brand-label"><strong>App Dev Club</strong><span>Horizon</span></span>
         </Link>
+        <p className="portal-nav-label">Workspace</p>
         <Navigation routes={routes} />
       </aside>
       <div className="portal-inset">
