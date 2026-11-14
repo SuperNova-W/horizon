@@ -169,6 +169,8 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_api", "publish_ranking"]), "ranking_publication_integrity"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "survey_source_contract_freshness"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "sow_source_contract_freshness"),
+        (AssetKey(["horizon_projects", "sow_documents"]), "sow_fetch_integrity"),
+        (AssetKey(["horizon_projects", "sow_tasks"]), "sow_task_integrity"),
     }
     source_check_names = {
         "projects_are_non_empty",

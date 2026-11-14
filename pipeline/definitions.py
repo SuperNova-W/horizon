@@ -73,6 +73,8 @@ from .checks import (
     expected_repository_pipeline_freshness,
     survey_source_contract_freshness,
     sow_source_contract_freshness,
+    sow_fetch_integrity,
+    sow_task_integrity,
     ranking_source_provenance,
     ranked_member_snapshot_integrity,
 )
@@ -240,6 +242,8 @@ ALL_CHECKS = normalize_checks([
         expected_repository_pipeline_freshness,
         survey_source_contract_freshness,
         sow_source_contract_freshness,
+        sow_fetch_integrity,
+        sow_task_integrity,
         ranking_source_provenance,
         ranked_member_snapshot_integrity,
         code_tenure_metric_integrity,

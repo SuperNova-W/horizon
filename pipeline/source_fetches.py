@@ -66,9 +66,7 @@ def lock_source_fetch_scope(
     ).fetchone()
     if row is not None:
         completed = SourceFetch(*row)
-        if (completed.season_type, completed.season_year, completed.retrieved_at) != (
-            season_type, season_year, retrieved_at
-        ):
+        if (completed.season_type, completed.season_year) != (season_type, season_year):
             raise ValueError("Completed optional-source fetch scope is immutable.")
         return completed
     latest = connection.execute(

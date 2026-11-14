@@ -33,7 +33,7 @@ def test_empty_exports_have_separate_complete_provenance_and_retry_is_immutable(
             expected_counts={"survey_rounds": 0, "survey_answers": 0},
             actual_counts={"survey_rounds": 0, "survey_answers": 0}, source_version="fixture-v1")
         assert survey.source_version == "fixture-v1"
-        assert latest_complete_source_fetch(connection, "sows", "FALL", 2026) == first
+        assert latest_complete_source_fetch(connection, "sows", "FALL", args["season_year"]) == first
         assert latest_complete_source_fetch(connection, "survey", "FALL", 2026) == survey
         assert latest_complete_source_fetch(connection, "sows", "SPRING", 2026) is None
         assert latest_complete_source_fetch(connection, "sows", "FALL", 2099) is None
@@ -41,7 +41,7 @@ def test_empty_exports_have_separate_complete_provenance_and_retry_is_immutable(
         record_complete_source_fetch(connection, **args,
             expected_counts={"sow_documents": 1}, actual_counts={"sow_documents": 1})
     with psycopg.connect(url) as connection:
-        assert latest_complete_source_fetch(connection, "sows", "FALL", 2026) == first
+        assert latest_complete_source_fetch(connection, "sows", "FALL", args["season_year"]) == first
 
 
 def test_count_mismatch_rolls_back_source_writes_and_creates_no_fetch_proof():
@@ -93,9 +93,10 @@ def test_scope_validation_does_not_touch_connection():
 def test_scope_lock_rejects_out_of_order_first_fetch_and_allows_newer_scope():
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
     PostgresResource(database_url=url).ensure_schema()
-    base = datetime(2026, 11, 14, tzinfo=timezone.utc)
+    year = 2115
+    base = datetime(year, 11, 14, tzinfo=timezone.utc)
     newer = {"dagster_run_id": str(uuid4()), "source_key": "sows", "season_type": "FALL",
-             "season_year": 2026, "retrieved_at": base.replace(day=15)}
+             "season_year": year, "retrieved_at": base.replace(day=15)}
     older = {**newer, "dagster_run_id": str(uuid4()), "retrieved_at": base}
     counts = {"sow_documents": 0}
     with psycopg.connect(url) as connection:
@@ -104,7 +105,7 @@ def test_scope_lock_rejects_out_of_order_first_fetch_and_allows_newer_scope():
     with psycopg.connect(url) as connection, pytest.raises(ValueError, match="Stale"):
         lock_source_fetch_scope(connection, **older)
     with psycopg.connect(url) as connection:
-        assert latest_complete_source_fetch(connection, "sows", "FALL", 2026).dagster_run_id == newer["dagster_run_id"]
+        assert latest_complete_source_fetch(connection, "sows", "FALL", year).dagster_run_id == newer["dagster_run_id"]
         # The same completed fetch is a read-only retry, and other seasons have
         # independent serialization scopes.
         assert lock_source_fetch_scope(connection, **newer).dagster_run_id == newer["dagster_run_id"]

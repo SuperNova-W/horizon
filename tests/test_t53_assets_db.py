@@ -1,6 +1,9 @@
 """Registered-asset T5.3 acceptance against an explicitly task-owned local PG."""
 import hashlib
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from io import BytesIO
 from types import SimpleNamespace
@@ -16,6 +19,8 @@ from psycopg.types.json import Jsonb
 
 from pipeline.assets.persistence import feature_store_schema
 from pipeline.projects.assets import project_run, sow_documents, sow_tasks
+from pipeline.projects.assets import ProjectRun, SowDocumentRef
+from pipeline.checks import sow_fetch_integrity, sow_task_integrity
 from pipeline.storage import PostgresResource
 
 pytestmark = pytest.mark.skipif(not os.environ.get("HORIZON_TEST_DATABASE_URL"), reason="requires task-owned Postgres 55467")
@@ -77,7 +82,10 @@ class FakeMessages:
                 "acceptance_criteria": "Dashboard is reachable.", "deliverable_type": "code", "milestone": "API",
                 "due_date": "2026-11-20", "due_date_source": "stated", "source_ref": "Section API",
                 "assignees": [{"user_pk": None, "username": "alex", "source_text": body, "source_ref": "Section API"}]}
-        return SimpleNamespace(content=[SimpleNamespace(type="tool_use", name="sow_breakdown", input={"tasks": [task], "warnings": []})])
+        tasks = [task]
+        if getattr(self, "two_tasks", False):
+            tasks.append({**task, "task_key": "TASK-2", "title": "Write docs", "assignees": []})
+        return SimpleNamespace(content=[SimpleNamespace(type="tool_use", name="sow_breakdown", input={"tasks": tasks, "warnings": []})])
 
 
 class FakeBreakdownResource:
@@ -145,6 +153,12 @@ def _run(url, portal, breakdown, year, *, fail_at_asset=None):
     return result
 
 
+def _asset_metadata(result, asset_key):
+    event = next(event for event in result.get_asset_materialization_events()
+                 if event.asset_key.to_user_string() == asset_key)
+    return event.event_specific_data.materialization.metadata
+
+
 def _replay_source_asset(url, run_id, rows, contents, year):
     from pipeline.projects.assets import SowRunConfig
 
@@ -200,6 +214,25 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
 
     first = _run(url, portal, breakdown, year)
     first_run_id = first.run_id
+    first_task_metadata = _asset_metadata(first, "horizon_projects/sow_tasks")
+    assert first_task_metadata["tasks"].value == 1
+    assert first_task_metadata["selected_breakdowns"].value == 1
+    assert first_task_metadata["missing_breakdowns"].value == 1
+    with psycopg.connect(url) as connection:
+        sow_rows = connection.execute("""SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,
+            sha256,uploaded_by_pk,uploaded_at FROM horizon_projects.sow_documents
+            WHERE last_seen_fetch_run_id=%s ORDER BY sow_id""", (first_run_id,)).fetchall()
+        project_row = connection.execute("SELECT season_type,season_year,as_of,source_runs,status FROM horizon_projects.project_runs WHERE run_id=%s",
+                                         (first_run_id,)).fetchone()
+    sow_refs = [SowDocumentRef(*row) for row in sow_rows]
+    check_context = SimpleNamespace(run=SimpleNamespace(run_id=first_run_id))
+    source_check = sow_fetch_integrity.op.compute_fn.decorated_fn(
+        check_context, sow_refs, PostgresResource(database_url=url))
+    task_check = sow_task_integrity.op.compute_fn.decorated_fn(
+        check_context, {}, ProjectRun(first_run_id, *project_row), PostgresResource(database_url=url))
+    assert source_check.passed and source_check.metadata["sow_documents"].value == 2
+    assert task_check.passed and task_check.metadata["tasks"].value == 1
+    assert task_check.metadata["missing_breakdowns"].value == 1
     assert portal.get_calls == 3  # source export, then a fresh metadata fetch per uncached project
     assert len(portal.download_urls) == 4  # two source validation downloads plus two fresh breakdown downloads
     assert all("/fresh/" in value for value in portal.download_urls)
@@ -222,6 +255,10 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
 
     before_downloads, before_calls = len(portal.download_urls), len(breakdown.messages.calls)
     retry = _run(url, portal, breakdown, year)
+    retry_task_metadata = _asset_metadata(retry, "horizon_projects/sow_tasks")
+    assert retry_task_metadata["tasks"].value == 2
+    assert retry_task_metadata["selected_breakdowns"].value == 2
+    assert retry_task_metadata["cached_sha_prompt_matches"].value == 1
     assert len(portal.download_urls) == before_downloads + 3  # two source validations; failed SOW retries one fresh download
     assert len(breakdown.messages.calls) == before_calls + 1  # only failed project retries
     with psycopg.connect(url) as connection:
@@ -288,6 +325,87 @@ def test_transport_failure_has_no_success_proof_before_asset_opens_transaction()
         )
     with psycopg.connect(url) as connection:
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE source_key='sows'").fetchone()[0] == before
+
+
+@pytest.mark.parametrize("older_empty", [False, True])
+def test_late_older_fetch_cannot_replace_a_newer_committed_export(older_empty):
+    from pipeline.projects.assets import SowRunConfig
+
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    year = 2026
+    project = f"t53-ordering-{uuid4()}"
+    _seed_project(url, project, "Ordering Project", year)
+    content = _pdf("Section API: replacement delivery")
+    newer_row = _metadata(f"sow-newer-{uuid4()}", project, year, content)
+    entered, release = threading.Event(), threading.Event()
+
+    class PausedProvider(FakePeoplePortal):
+        def get_sows(self, season_type, season_year):
+            entered.set()
+            assert release.wait(timeout=10)
+            return super().get_sows(season_type, season_year)
+
+    old_rows = [] if older_empty else [_metadata(f"sow-older-{uuid4()}", project, year, content)]
+    old_id, new_id = f"t53-old-{uuid4()}", f"t53-new-{uuid4()}"
+    old_portal = PausedProvider(old_rows, {row["sow_id"]: content for row in old_rows})
+    new_portal = FakePeoplePortal([newer_row], {newer_row["sow_id"]: content})
+
+    def run_old():
+        context = SimpleNamespace(run=SimpleNamespace(run_id=old_id), add_output_metadata=lambda _values: None)
+        return sow_documents.op.compute_fn.decorated_fn(
+            context, SowRunConfig(season_type="FALL", season_year=year),
+            old_portal, PostgresResource(database_url=url))
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending_old = executor.submit(run_old)
+        assert entered.wait(timeout=10)
+        time.sleep(0.03)  # guarantee newer retrieval timestamp follows the paused request
+        context = SimpleNamespace(run=SimpleNamespace(run_id=new_id), add_output_metadata=lambda _values: None)
+        sow_documents.op.compute_fn.decorated_fn(context, SowRunConfig(season_type="FALL", season_year=year),
+                                                   new_portal, PostgresResource(database_url=url))
+        release.set()
+        with pytest.raises(ValueError, match="Stale"):
+            pending_old.result(timeout=10)
+    with psycopg.connect(url) as connection:
+        assert connection.execute("SELECT sow_id,is_current,last_seen_fetch_run_id FROM horizon_projects.sow_documents WHERE project_pk=%s",
+                                  (project,)).fetchone() == (newer_row["sow_id"], True, new_id)
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='sows'",
+                                  (old_id,)).fetchone()[0] == 0
+        assert connection.execute("SELECT row_counts FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='sows'",
+                                  (new_id,)).fetchone()[0] == {"sow_documents": 1}
+
+
+def test_later_task_insert_failure_rolls_back_and_reports_committed_sql_counts():
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    year = 2026
+    project = f"t53-rollback-{uuid4()}"
+    _seed_project(url, project, "Rollback Project", year)
+    content = _pdf("Section API: ship a feature and write docs.")
+    sow_id = f"sow-rollback-{uuid4()}"
+    portal = FakePeoplePortal([_metadata(sow_id, project, year, content)], {sow_id: content})
+    breakdown = FakeBreakdownResource()
+    breakdown.messages.two_tasks = True
+    trigger = f"fail_late_task_{uuid4().hex}"
+    function = f"raise_late_task_{uuid4().hex}"
+    with psycopg.connect(url) as connection:
+        connection.execute(f"""CREATE FUNCTION horizon_projects.{function}() RETURNS trigger
+            LANGUAGE plpgsql AS $$ BEGIN IF NEW.task_key='TASK-2' THEN RAISE EXCEPTION 'injected late task failure'; END IF; RETURN NEW; END $$""")
+        connection.execute(f"CREATE TRIGGER {trigger} BEFORE INSERT ON horizon_projects.sow_tasks FOR EACH ROW EXECUTE FUNCTION horizon_projects.{function}()")
+    try:
+        result = _run(url, portal, breakdown, year)
+    finally:
+        with psycopg.connect(url) as connection:
+            connection.execute(f"DROP TRIGGER IF EXISTS {trigger} ON horizon_projects.sow_tasks")
+            connection.execute(f"DROP FUNCTION IF EXISTS horizon_projects.{function}()")
+    metadata = _asset_metadata(result, "horizon_projects/sow_tasks")
+    assert metadata["tasks"].value == 0
+    assert metadata["newly_inserted_tasks"].value == 0
+    assert metadata["missing_breakdowns"].value == 1
+    assert metadata["failed_projects"].value == 1
+    with psycopg.connect(url) as connection:
+        assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks t JOIN horizon_projects.sow_breakdowns b USING (breakdown_id) WHERE b.sow_id=%s AND b.status='complete'", (sow_id,)).fetchone()[0] == 0
+        assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks t JOIN horizon_projects.sow_breakdowns b USING (breakdown_id) WHERE b.sow_id=%s", (sow_id,)).fetchone()[0] == 0
+        assert connection.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND status='failed'", (sow_id,)).fetchone()[0] == 1
 
 
 def test_project_run_rejects_failed_computed_and_published_id_reopens():

@@ -147,13 +147,15 @@ def test_assignees_require_exact_cited_identifier_and_unambiguous_roster_resolut
         Claim("pk-alex", "nobody", "Assign pk-alex and nobody."),
         Claim(None, "alex", "Name only: Alex Smith."),
         Claim(None, "alex", "@alex owns API.", "Section Other"),
+        Claim(None, "alex", "@alex owns API.", "Section Missing"),
     ])
     assigned, evidence, warnings = _resolve_assignees(task,
         "Section API: Implement API with @alex. Implement API for pk-alex. Pair with @sam. "
-        "Owner pk-missing implements it. Assign pk-alex and nobody. Name only: Alex Smith. @alex owns API.",
+        "Owner pk-missing implements it. Assign pk-alex and nobody. Name only: Alex Smith. "
+        "Section Other: @alex owns API.",
         roster)
     assert assigned == ["pk-alex"], evidence
-    assert [item["status"] for item in evidence] == ["resolved", "resolved", "ambiguous", "unresolved", "unresolved", "unresolved", "unresolved"], evidence
+    assert [item["status"] for item in evidence] == ["resolved", "resolved", "ambiguous", "unresolved", "unresolved", "unresolved", "resolved", "unresolved"], evidence
     assert len(warnings) == 5
 
 

@@ -1,5 +1,6 @@
 """T5.3 SOW source ingestion, project runs and task breakdown assets."""
 import json
+import hashlib
 import re
 import tempfile
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from ..config import PipelineConfigError, get_pipeline_settings
 from ..identity import resolve_gitea_login
 from ..monitoring import SOURCE_RETRY_POLICY
 from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient
-from ..source_fetches import record_complete_source_fetch
+from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from ..storage import PostgresResource
 from .sow_breakdown import (
     PROMPT_VERSION, Breakdown, SowPayloadError, build_messages, document_text,
@@ -67,6 +68,17 @@ def _season(config: SowRunConfig) -> tuple[str, int]:
     return season_type, int(season_year)
 
 
+def _sow_export_version(export: list[dict[str, Any]]) -> str:
+    """Fingerprint validated persisted metadata without volatile signed URLs."""
+    stable = sorted(
+        ({key: (value.isoformat() if isinstance(value, datetime) else value)
+          for key, value in row.items() if key != "download_url"} for row in export),
+        key=lambda row: row["sow_id"],
+    )
+    payload = json.dumps(stable, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _aware_as_of(value: Optional[str]) -> datetime:
     if value is None:
         return datetime.now(timezone.utc)
@@ -101,6 +113,7 @@ def sow_documents(
     season_type, season_year = _season(config)
     retrieved_at = datetime.now(timezone.utc)
     export = peopleportal.get_sows(season_type, season_year)
+    source_version = _sow_export_version(export)
     if export:
         with postgres.connect() as connection:
             valid_projects = {row[0] for row in connection.execute(
@@ -120,89 +133,96 @@ def sow_documents(
     refs = [SowDocumentRef(item["sow_id"], item["project_pk"], season_type, season_year,
                            item["file_name"], item["content_type"], item["sha256"],
                            item["uploaded_by"], item["uploaded_at"]) for item, _ in validated]
-    # Preserve the timestamp and exact export on Dagster retries; the source
-    # manifest is immutable once complete.
-    retry_snapshot = None
+    replay = False
     with postgres.connect() as connection:
-        retry_snapshot = connection.execute(
-            """SELECT retrieved_at,row_counts FROM horizon_gt_features.source_fetch_runs
-                 WHERE dagster_run_id=%s AND source_key='sows'""", (context.run.run_id,)
-        ).fetchone()
-        if retry_snapshot:
+        completed = lock_source_fetch_scope(
+            connection, source_key="sows", season_type=season_type, season_year=season_year,
+            retrieved_at=retrieved_at, dagster_run_id=context.run.run_id,
+        )
+        if completed is not None:
             seen = connection.execute(
                 """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
                           uploaded_by_pk,uploaded_at
                      FROM horizon_projects.sow_documents WHERE sow_id = ANY(%s)
-                     ORDER BY sow_id""", ([item["sow_id"] for item, _ in validated],)
+                       AND season_type=%s AND season_year=%s ORDER BY sow_id""",
+                ([item["sow_id"] for item, _ in validated], season_type, season_year),
             ).fetchall()
-            current = sorted((item["sow_id"], item["project_pk"], season_type, season_year,
-                              item["file_name"], item["content_type"], item["sha256"],
-                              item["uploaded_by"], item["uploaded_at"]) for item, _ in validated)
-            stored = sorted(tuple(row) for row in seen)
-            if stored != current or retry_snapshot[1] != {"sow_documents": len(export)}:
+            expected = sorted((item["sow_id"], item["project_pk"], season_type, season_year,
+                               item["file_name"], item["content_type"], item["sha256"],
+                               item["uploaded_by"], item["uploaded_at"]) for item, _ in validated)
+            if (sorted(tuple(row) for row in seen) != expected
+                    or completed.row_counts != {"sow_documents": len(export)}
+                    or completed.source_version != source_version):
                 raise Failure(description="A completed SOW fetch run cannot be replayed with different source metadata.")
-            retrieved_at = retry_snapshot[0]
-            # Completed proof is immutable. A stale retry may observe a later
-            # export, so it may return its verified historical value but never
-            # restore old current markers or overwrite newer last-seen state.
-            context.add_output_metadata({"dagster_run_id": MetadataValue.text(context.run.run_id),
-                "season": MetadataValue.text(f"{season_type}-{season_year}"),
-                "sow_documents": MetadataValue.int(len(refs)),
-                "verified_downloads": MetadataValue.int(len(validated)),
-                "raw_files_or_urls_persisted": MetadataValue.bool(False),
-                "replay": MetadataValue.bool(True)})
-            return refs
-    with postgres.connect() as connection:
-        for item, _content in validated:
-            existing = connection.execute(
-                """SELECT project_pk,season_type,season_year,file_name,content_type,sha256,
-                          uploaded_by_pk,uploaded_at
-                     FROM horizon_projects.sow_documents WHERE sow_id=%s FOR UPDATE""",
-                (item["sow_id"],),
-            ).fetchone()
-            immutable = (item["project_pk"], season_type, season_year, item["file_name"],
-                         item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"])
-            if existing is not None and tuple(existing) != immutable:
-                raise Failure(description=f"Source SOW {item['sow_id']} changed immutable upload metadata; refusing silent mutation.")
-            # A new source ID for the same project/semester is an executive
-            # replacement. The old document remains as immutable history.
+            retrieved_at = completed.retrieved_at
+            replay = True
+        if replay:
+            pass
+        else:
+            # The per-season advisory transaction lock is held through current
+            # marker reconciliation and source proof. A retrieval that began
+            # before a newer completed export cannot rewind that export.
+            for item, _content in validated:
+                existing = connection.execute(
+                    """SELECT project_pk,season_type,season_year,file_name,content_type,sha256,
+                              uploaded_by_pk,uploaded_at
+                         FROM horizon_projects.sow_documents WHERE sow_id=%s FOR UPDATE""",
+                    (item["sow_id"],),
+                ).fetchone()
+                immutable = (item["project_pk"], season_type, season_year, item["file_name"],
+                             item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"])
+                if existing is not None and tuple(existing) != immutable:
+                    raise Failure(description=f"Source SOW {item['sow_id']} changed immutable upload metadata; refusing silent mutation.")
+                connection.execute(
+                    """UPDATE horizon_projects.sow_documents SET is_current=FALSE
+                         WHERE project_pk=%s AND season_type=%s AND season_year=%s
+                           AND sow_id<>%s AND is_current""",
+                    (item["project_pk"], season_type, season_year, item["sow_id"]),
+                )
+                connection.execute(
+                    """INSERT INTO horizon_projects.sow_documents
+                       (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
+                        uploaded_by_pk,uploaded_at,retrieved_at,is_current,last_seen_fetch_run_id)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s)
+                       ON CONFLICT (sow_id) DO UPDATE SET retrieved_at=EXCLUDED.retrieved_at,
+                         is_current=TRUE,last_seen_fetch_run_id=EXCLUDED.last_seen_fetch_run_id""",
+                    (item["sow_id"], item["project_pk"], season_type, season_year, item["file_name"],
+                     item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"],
+                     retrieved_at, context.run.run_id),
+                )
             connection.execute(
                 """UPDATE horizon_projects.sow_documents SET is_current=FALSE
-                     WHERE project_pk=%s AND season_type=%s AND season_year=%s
-                       AND sow_id<>%s AND is_current""",
-                (item["project_pk"], season_type, season_year, item["sow_id"]),
+                     WHERE season_type=%s AND season_year=%s AND is_current
+                       AND last_seen_fetch_run_id<>%s""",
+                (season_type, season_year, context.run.run_id),
             )
-            connection.execute(
-                """INSERT INTO horizon_projects.sow_documents
-                   (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
-                    uploaded_by_pk,uploaded_at,retrieved_at,is_current,last_seen_fetch_run_id)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s)
-                   ON CONFLICT (sow_id) DO UPDATE SET retrieved_at=EXCLUDED.retrieved_at,
-                     is_current=TRUE,last_seen_fetch_run_id=EXCLUDED.last_seen_fetch_run_id""",
-                (item["sow_id"], item["project_pk"], season_type, season_year, item["file_name"],
-                 item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"],
-                 retrieved_at, context.run.run_id),
+            actual = connection.execute(
+                """SELECT count(*) FROM horizon_projects.sow_documents
+                     WHERE last_seen_fetch_run_id=%s AND season_type=%s AND season_year=%s""",
+                (context.run.run_id, season_type, season_year),
+            ).fetchone()[0]
+            record_complete_source_fetch(
+                connection, dagster_run_id=context.run.run_id, source_key="sows", season_type=season_type,
+                season_year=season_year, retrieved_at=retrieved_at,
+                expected_counts={"sow_documents": len(export)}, actual_counts={"sow_documents": actual},
+                source_version=source_version,
             )
-        connection.execute(
-            """UPDATE horizon_projects.sow_documents SET is_current=FALSE
-                 WHERE season_type=%s AND season_year=%s AND is_current
-                   AND last_seen_fetch_run_id<>%s""",
-            (season_type, season_year, context.run.run_id),
-        )
-        actual = connection.execute(
+        persisted_docs = connection.execute(
             """SELECT count(*) FROM horizon_projects.sow_documents
-                 WHERE last_seen_fetch_run_id=%s AND season_type=%s AND season_year=%s""",
-            (context.run.run_id, season_type, season_year),
+                 WHERE sow_id=ANY(%s) AND season_type=%s AND season_year=%s""",
+            ([item["sow_id"] for item, _ in validated], season_type, season_year),
         ).fetchone()[0]
-        record_complete_source_fetch(
-            connection, dagster_run_id=context.run.run_id, source_key="sows", season_type=season_type,
-            season_year=season_year, retrieved_at=retrieved_at,
-            expected_counts={"sow_documents": len(export)}, actual_counts={"sow_documents": actual},
-        )
+        current_docs = connection.execute(
+            """SELECT count(*) FROM horizon_projects.sow_documents
+                 WHERE season_type=%s AND season_year=%s AND is_current""", (season_type, season_year),
+        ).fetchone()[0]
     context.add_output_metadata({"dagster_run_id": MetadataValue.text(context.run.run_id),
                                  "season": MetadataValue.text(f"{season_type}-{season_year}"),
                                  "sow_documents": MetadataValue.int(len(refs)),
+                                 "persisted_sow_documents": MetadataValue.int(persisted_docs),
+                                 "current_sow_documents": MetadataValue.int(current_docs),
                                  "verified_downloads": MetadataValue.int(len(validated)),
+                                 "replay": MetadataValue.bool(replay),
                                  "raw_files_or_urls_persisted": MetadataValue.bool(False)})
     return refs
 
@@ -273,7 +293,7 @@ def _resolve_assignees(task: Any, document_text_value: str, roster: list[Any]) -
     evidence: list[dict[str, Any]] = []
     warnings: list[str] = []
     for claim in task.assignees:
-        ref_ok = claim.source_ref == task.source_ref
+        citation_supported = bool(claim.source_ref.strip()) and claim.source_ref.casefold() in document_text_value.casefold()
         quote_ok = bool(claim.source_text.strip()) and claim.source_text in document_text_value
         if claim.user_pk:
             token_ok = bool(re.search(
@@ -296,7 +316,10 @@ def _resolve_assignees(task: Any, document_text_value: str, roster: list[Any]) -
         pk_resolution = claim.user_pk if claim.user_pk in pk_candidates else None
         login_resolution = resolve_gitea_login(claim.username, roster_members) if claim.username else None
         resolved = pk_resolution or login_resolution
-        status = "resolved" if ref_ok and quote_ok and identifier_supported and resolved else "unresolved"
+        # Assignment evidence can live in a distinct source section from the
+        # task description. The full parsed document proves the quote; keeping
+        # its own source_ref preserves that independent provenance.
+        status = "resolved" if citation_supported and quote_ok and identifier_supported and resolved else "unresolved"
         if claim.username and sum((u or "").casefold() == claim.username.casefold() for u in usernames) > 1:
             status, resolved = "ambiguous", None
         if claim.user_pk and claim.username and (pk_resolution is None or login_resolution is None or claim.user_pk != login_resolution):
@@ -332,6 +355,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
         raise Failure(description=f"Project run {project_run.run_id} is not running; SOW breakdown cannot mutate it.")
     counts = {"cached": 0, "broken_down": 0, "failed_projects": 0, "tasks": 0,
               "resolved_assignees": 0, "unresolved_assignees": 0}
+    newly_inserted_tasks = 0
     failures: list[str] = []
     refs = {row.sow_id: row for row in sow_documents}
     with postgres.connect() as connection:
@@ -395,6 +419,8 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                     pks, assignee_evidence, assignee_warnings = _resolve_assignees(task, private_text or "", roster)
                     all_warnings.extend(assignee_warnings)
                     task_records.append((task, order, pks, assignee_evidence))
+            inserted_sow = False
+            inserted_task_count = 0
             with postgres.connect() as connection:
                 inserted = connection.execute(
                     """INSERT INTO horizon_projects.sow_breakdowns
@@ -405,6 +431,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                     (sow_id, sha256, model, PROMPT_VERSION, Jsonb(all_warnings), Jsonb(raw)),
                 ).fetchone()
                 if inserted:
+                    inserted_sow = True
                     breakdown_id = inserted[0]
                     for task, order, assignee_pks, assignee_evidence in task_records:
                         connection.execute(
@@ -418,12 +445,12 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                              task.due_date, task.due_date_source, task.source_ref, order,
                              assignee_pks, Jsonb(assignee_evidence)),
                         )
-                        counts["tasks"] += 1
-                        counts["resolved_assignees"] += len(assignee_pks)
-                        counts["unresolved_assignees"] += sum(e["status"] != "resolved" for e in assignee_evidence)
-                    counts["broken_down"] += 1
-                else:
-                    counts["cached"] += 1
+                        inserted_task_count += 1
+            # Count attempted inserts only after their transaction has
+            # committed. A later row error rolls back every task for this SOW.
+            if inserted_sow:
+                counts["broken_down"] += 1
+                newly_inserted_tasks += inserted_task_count
         except Exception as exc:
             counts["failed_projects"] += 1
             reason = f"{type(exc).__name__}: structured breakdown failed"
@@ -441,10 +468,60 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
             except Exception as db_exc:
                 context.log.error(f"Could not persist private failure record for {project_pk}: {type(db_exc).__name__}")
             context.log.warning(f"T5.3 breakdown failed for project {project_pk}; continuing ({type(exc).__name__}).")
+    with postgres.connect() as connection:
+        snapshot = connection.execute(
+            """SELECT count(DISTINCT d.sow_id),count(DISTINCT b.breakdown_id),count(t.task_id),
+                      coalesce(sum(cardinality(t.assignee_pks)),0),
+                      coalesce(sum((SELECT count(*) FROM jsonb_array_elements(t.assignee_evidence) e
+                                     WHERE e->>'status'<>'resolved')),0),
+                      count(t.task_id) FILTER (WHERE t.due_date IS NULL),
+                      count(DISTINCT d.sow_id) FILTER (WHERE b.breakdown_id IS NULL),
+                      count(t.task_id) FILTER (WHERE t.task_id IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM unnest(t.assignee_pks) assigned(pk)
+                         WHERE NOT EXISTS (SELECT 1 FROM horizon_gt_features.project_members pm
+                                            WHERE pm.project_pk=t.project_pk AND pm.authentik_user_pk=assigned.pk))),
+                      count(t.task_id) FILTER (WHERE t.due_date IS NOT NULL AND
+                        (t.due_date<p.window_start OR t.due_date>p.window_end)),
+                      count(t.task_id) FILTER (WHERE t.task_id IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(t.assignee_evidence) e
+                         WHERE e->>'status' NOT IN ('resolved','unresolved','ambiguous')))
+                 FROM horizon_projects.sow_documents d
+                 JOIN horizon_gt_features.projects p USING (project_pk)
+                 LEFT JOIN horizon_projects.sow_breakdowns b
+                   ON b.sow_id=d.sow_id AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+                 LEFT JOIN horizon_projects.sow_tasks t ON t.breakdown_id=b.breakdown_id
+                WHERE d.season_type=%s AND d.season_year=%s AND d.is_current AND p.archived=FALSE""",
+            (PROMPT_VERSION, project_run.season_type, project_run.season_year),
+        ).fetchone()
+        (current_sows, selected_breakdowns, selected_tasks, owner_count, unresolved_evidence,
+         null_dates, missing_breakdowns, invalid_assignees, invalid_dates, invalid_evidence) = snapshot
+        (current_sows, selected_breakdowns, selected_tasks, owner_count, unresolved_evidence,
+         null_dates, missing_breakdowns, invalid_assignees, invalid_dates, invalid_evidence) = map(
+            int, (current_sows, selected_breakdowns, selected_tasks, owner_count, unresolved_evidence,
+                  null_dates, missing_breakdowns, invalid_assignees, invalid_dates, invalid_evidence)
+        )
+    counts.update({"current_sows": current_sows,
+                   "cached": max(0, selected_breakdowns - counts["broken_down"]),
+                   "selected_breakdowns": selected_breakdowns,
+                   "tasks": selected_tasks,
+                   "newly_inserted_tasks": newly_inserted_tasks,
+                   "resolved_assignees": owner_count,
+                   "unresolved_assignees": unresolved_evidence,
+                   "missing_breakdowns": missing_breakdowns,
+                   "null_due_dates": null_dates,
+                   "invalid_assignee_roster_refs": invalid_assignees,
+                   "invalid_due_dates": invalid_dates,
+                   "invalid_assignee_evidence": invalid_evidence})
     context.add_output_metadata({"run_id": MetadataValue.text(project_run.run_id),
-        "current_sows": MetadataValue.int(len(current)), "cached_sha_prompt_matches": MetadataValue.int(counts["cached"]),
+        "current_sows": MetadataValue.int(current_sows), "selected_breakdowns": MetadataValue.int(selected_breakdowns),
+        "cached_sha_prompt_matches": MetadataValue.int(counts["cached"]),
         "broken_down": MetadataValue.int(counts["broken_down"]), "failed_projects": MetadataValue.int(counts["failed_projects"]),
-        "tasks": MetadataValue.int(counts["tasks"]), "resolved_assignees": MetadataValue.int(counts["resolved_assignees"]),
+        "tasks": MetadataValue.int(selected_tasks), "newly_inserted_tasks": MetadataValue.int(newly_inserted_tasks),
+        "missing_breakdowns": MetadataValue.int(missing_breakdowns), "null_due_dates": MetadataValue.int(null_dates),
+        "invalid_assignee_roster_refs": MetadataValue.int(invalid_assignees),
+        "invalid_due_dates": MetadataValue.int(invalid_dates),
+        "invalid_assignee_evidence": MetadataValue.int(invalid_evidence),
+        "resolved_assignees": MetadataValue.int(owner_count),
         "unresolved_assignees": MetadataValue.int(counts["unresolved_assignees"]),
         "project_failures": MetadataValue.json(failures)})
     return counts

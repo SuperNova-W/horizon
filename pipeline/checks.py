@@ -49,6 +49,8 @@ from .ranking.members import RankedMember, select_ranked_members, tech_lead_sele
 from .ranking.sources import check_source_freshness
 from .ranking import store as ranking_store
 from .assets.ranking import RankingRun
+from .projects.assets import ProjectRun, SowDocumentRef, project_run as project_run_asset, sow_documents, sow_tasks
+from .projects.sow_breakdown import PROMPT_VERSION
 
 
 def _snapshot_mismatches(
@@ -856,3 +858,98 @@ def sow_source_contract_freshness(
         metadata={"as_of": as_of.isoformat(), "season": f"{season_type}-{season_year}",
                   "documents": len(docs), "projects_checked": len(peopleportal_projects.projects)},
     )
+
+
+@asset_check(
+    asset=sow_documents,
+    blocking=False,
+    description="Reconciles the T5.3 SOW fetch proof against rows written by this Dagster run; empty exports are valid.",
+)
+def sow_fetch_integrity(
+    context: AssetCheckExecutionContext,
+    sow_documents: list[SowDocumentRef],
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    run_id = context.run.run_id
+    with postgres.connect() as connection:
+        proof = connection.execute(
+            """SELECT season_type,season_year,row_counts FROM horizon_gt_features.source_fetch_runs
+                 WHERE dagster_run_id=%s AND source_key='sows' AND status='complete'""", (run_id,)
+        ).fetchone()
+        if proof is None:
+            return AssetCheckResult(passed=False, severity=AssetCheckSeverity.ERROR,
+                description="SOW materialization has no completed same-run source proof.",
+                metadata={"run_id": run_id, "missing_proof": 1, "rows": len(sow_documents)})
+        season_type, season_year, row_counts = proof
+        persisted = connection.execute(
+            """SELECT count(*) FROM horizon_projects.sow_documents
+                 WHERE sow_id=ANY(%s) AND season_type=%s AND season_year=%s""",
+            ([row.sow_id for row in sow_documents], season_type, season_year),
+        ).fetchone()[0]
+        current = connection.execute(
+            """SELECT count(*) FROM horizon_projects.sow_documents
+                 WHERE season_type=%s AND season_year=%s AND is_current""", (season_type, season_year)
+        ).fetchone()[0]
+        wrong_roster = connection.execute(
+            """SELECT count(*) FROM horizon_projects.sow_documents d
+                 WHERE d.sow_id=ANY(%s) AND NOT EXISTS (
+                   SELECT 1 FROM horizon_gt_features.projects p WHERE p.project_pk=d.project_pk
+                     AND p.season_type=d.season_type AND p.season_year=d.season_year)""",
+            ([row.sow_id for row in sow_documents],)
+        ).fetchone()[0]
+    expected = {"sow_documents": len(sow_documents)}
+    passed = row_counts == expected and persisted == len(sow_documents) and wrong_roster == 0
+    return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR,
+        description=("SOW proof and fetched rows reconcile; empty exports are valid." if passed
+                     else "SOW proof, row count, or semester project association does not reconcile."),
+        metadata={"run_id": run_id, "sow_documents": int(persisted), "proof_rows": row_counts.get("sow_documents", -1),
+                  "current_documents": current, "missing_proof": 0, "wrong_roster_projects": wrong_roster,
+                  "valid_empty_export": persisted == 0})
+
+
+@asset_check(
+    asset=sow_tasks,
+    blocking=False,
+    description="Reconciles selected current breakdowns, task rows, due dates and private assignee roster references.",
+    additional_ins={"project_run": AssetIn(["horizon_projects", "project_run"])},
+)
+def sow_task_integrity(
+    context: AssetCheckExecutionContext,
+    sow_tasks: dict[str, int],
+    project_run: ProjectRun,
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    del sow_tasks
+    with postgres.connect() as connection:
+        row = connection.execute(
+            """SELECT count(DISTINCT d.sow_id),count(DISTINCT b.breakdown_id),count(t.task_id),
+                      count(DISTINCT d.sow_id) FILTER (WHERE b.breakdown_id IS NULL),
+                      count(t.task_id) FILTER (WHERE t.due_date IS NOT NULL AND
+                        (t.due_date<p.window_start OR t.due_date>p.window_end)),
+                      count(t.task_id) FILTER (WHERE t.task_id IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM unnest(t.assignee_pks) assigned(pk)
+                         WHERE NOT EXISTS (SELECT 1 FROM horizon_gt_features.project_members pm
+                           WHERE pm.project_pk=t.project_pk AND pm.authentik_user_pk=assigned.pk))),
+                      count(t.task_id) FILTER (WHERE t.task_id IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(t.assignee_evidence) e
+                         WHERE e->>'status' NOT IN ('resolved','unresolved','ambiguous'))),
+                      count(t.task_id) FILTER (WHERE t.due_date IS NULL),
+                      coalesce(sum(cardinality(t.assignee_pks)),0)
+                 FROM horizon_projects.sow_documents d
+                 JOIN horizon_gt_features.projects p USING (project_pk)
+                 LEFT JOIN horizon_projects.sow_breakdowns b
+                   ON b.sow_id=d.sow_id AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+                 LEFT JOIN horizon_projects.sow_tasks t ON t.breakdown_id=b.breakdown_id
+                WHERE d.season_type=%s AND d.season_year=%s AND d.is_current AND p.archived=FALSE""",
+            (PROMPT_VERSION, project_run.season_type, project_run.season_year),
+        ).fetchone()
+        current_sows, selected_breakdowns, tasks, missing, bad_dates, bad_assignees, bad_evidence, null_dates, owners = row
+    passed = not (bad_dates or bad_assignees or bad_evidence or selected_breakdowns + missing != current_sows)
+    owners = int(owners)
+    return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR,
+        description=("Current SOW breakdown and task rows reconcile; failed model calls remain explicit missing rows."
+                     if passed else "Current SOW breakdowns, dates, task rows, or private assignee evidence failed integrity checks."),
+        metadata={"run_id": context.run.run_id, "current_sows": current_sows, "selected_breakdowns": selected_breakdowns,
+                  "tasks": tasks, "missing_breakdowns": missing, "null_due_dates": null_dates,
+                  "resolved_assignees": owners, "invalid_due_dates": bad_dates,
+                  "invalid_assignee_roster_refs": bad_assignees, "invalid_assignee_evidence": bad_evidence})
