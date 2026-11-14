@@ -78,6 +78,27 @@ def _seed_run(connection, dagster_id: str, *, suffix: str = "", season_year: int
                                 "private":{"respondent_email":"private.sentinel@example.test",
                                            "answer":"private.sentinel@example.test"},
                                 "contribution_rows":3}
+                elif metric.key == "prs_reviewed" and member == "A":
+                    evidence = {"pr_numbers":[12], "pr_refs":[
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example/org/repo/pulls/12"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example/org/repo/private.sentinel@example.test"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example/org/repo/pulls/12%2Fprivate.sentinel%40example.test"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://private.sentinel@example.test@gitea.example/org/repo/pulls/12"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example/other/repo/pulls/12"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example/org/other/pulls/12"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example/org/repo/pulls/99"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://gitea.example:99999/org/repo/pulls/12"},
+                        {"organization":"org","repository":"repo","number":12,
+                         "url":"https://[::1/org/repo/pulls/12"},
+                    ]}
                 connection.execute("""INSERT INTO horizon_ranking.metric_values
                     (ranking_run_id,authentik_user_pk,project_pk,bucket_key,metric_key,raw_value,missing_reason,evidence)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -153,6 +174,13 @@ def test_real_dagster_scores_and_publishes_immutable_history_atomically():
         encoded = json.dumps(detail_a,sort_keys=True)
         assert "private.sentinel@example.test" not in encoded
         assert "leak@example.test" not in encoded
+        pr_metric = next(metric for bucket in detail_a["buckets"] for metric in bucket["metrics"]
+                         if metric["key"] == "prs_reviewed")
+        assert pr_metric["evidence"] == {"pr_numbers":[12], "pr_refs":[
+            {"organization":"org","repository":"repo","number":12,
+             "url":"https://gitea.example/org/repo/pulls/12"},
+        ]}
+        assert "private.sentinel" not in json.dumps(pr_metric["evidence"])
         assert detail_a["explanation"]["summary"] == "Safe fixture summary"
         assert detail_a["buckets"][0]["note"] == "Safe note"
         assert detail_a["history"][-1]["rankingRunId"] == run_a
@@ -295,7 +323,8 @@ def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_r
     postgres.ensure_schema()
     dagster_id = str(uuid4())
     with psycopg.connect(url) as connection:
-        run_id, _, _ = _seed_run(connection,dagster_id,suffix=f"fixture{uuid4().hex[:6]}",season_year=2200 + uuid4().int % 100_000)
+        # Keep the real fixture season API-selectable for a follow-up read check.
+        run_id, _, _ = _seed_run(connection,dagster_id,suffix=f"fixture{uuid4().hex[:6]}",season_year=2026)
     result = _run_actual_assets(dagster_id,url)
     assert result.success
     assert result.run_id == dagster_id

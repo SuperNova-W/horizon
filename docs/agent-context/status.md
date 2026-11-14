@@ -159,19 +159,26 @@ definitions, role-applicable metric values, tie-aware percentiles, coverage thre
 comparison-group ranks. Publication validates shared T6.2 documents and writes leaderboard,
 member details, the immutable publication ledger, current/previous pointer and run status in one
 transaction. Published and scored retries are read-only; empty runs retain a ledger. Public metric
-evidence uses a metric-specific allowlist, including validated PR refs, and excludes nested private
-payloads. The existing shared `rankedInGroup` API contract now accepts null for nonranked rows.
+evidence uses a metric-specific allowlist, including PR URLs whose canonical path exactly matches
+their structured organization/repository/number, and excludes nested private payloads. The existing
+shared `rankedInGroup` API contract now accepts null for nonranked rows.
 
 The worked input fixture produces overall scores A 91.25, B 61.6667, C 30.3333 and D 6.6964.
-`horizon-dag:check` passed 207 tests; the real-asset disposable Postgres suite passed 5 tests and
-recorded feature runs `024a532d-39df-4466-b983-7416e3086c42` / `a950bea9-e7ed-4da2-8a62-bec5bf6318db`
-and actual-fixture run `2b09f666-738c-460f-b00c-35be4057cdc4`. `horizonserver:test` passed 40,
+`horizon-dag:check` passed 208 tests; the real-asset disposable Postgres suite passed 14 tests and
+recorded feature runs `04ba0a2e-b83b-4828-b797-d8b67b6773db` / `d14c6f71-c34b-4809-a0a5-ad702502dad0`
+and actual-fixture run `0f0fc72a-4b7f-4a6f-ae86-65d42b909365`. `horizonserver:test` passed 40,
 server lint passed, the existing T6.2 DTO/parser tests passed 8, the full UI suite passed 117 tests,
 and UI lint/build/production verification passed. The current branch API runtime served the actual fixture on loopback port 58045;
 ranking list and member detail returned the expected scores/ranks with no private evidence sentinel.
 These inputs are explicitly metric fixtures, not T4.3/T4.4 source outputs. Final Track 4 approval
 still requires rerunning scoring/publication against the real T4.3 and T4.4 metric assets once they
 land. No hosting, deployment or live-database operation was performed.
+
+Post-freeze privacy review tightened PR URL publication: a ref URL is retained only when its
+canonical `/organization/repository/pulls/number` path exactly matches its structured fields.
+Pure helper/API evidence tests, the published-document regression, the full pipeline check and the
+actual-fixture check all pass. Current-branch API detail on loopback port 58045 returned only the
+canonical PR reference; the temporary API server was stopped after verification.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
 

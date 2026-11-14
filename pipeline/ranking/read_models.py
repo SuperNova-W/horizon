@@ -4,6 +4,7 @@ Importing this module does not load Dagster, source clients, or pipeline resourc
 """
 import re
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -82,6 +83,31 @@ class RankingDocument(Contract):
 
 _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/-]{1,180}$")
 _SAFE_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+def _is_canonical_pr_url(url: str, organization: str, repository: str, number: int) -> bool:
+    """Accept only the exact public path represented by the adjacent PR fields."""
+    if any(ord(char) <= 0x20 or ord(char) == 0x7F for char in url) or "?" in url or "#" in url:
+        return False
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        # urlsplit raises for malformed IPv6 authorities and invalid/out-of-range ports.
+        return False
+    return (
+        parsed.scheme in {"http", "https"}
+        and hostname is not None
+        and parsed.username is None
+        and parsed.password is None
+        and (port is None or port > 0)
+        and not parsed.query
+        and not parsed.fragment
+        and parsed.path == f"/{organization}/{repository}/pulls/{number}"
+    )
+
+
 _SAFE_EVIDENCE_FIELDS: dict[str, set[str]] = {
     "files_majority_owned": {"repositories", "run_ids", "contribution_rows", "majority_owned_files"},
     "non_boundary_lines": {"repositories", "run_ids", "contribution_rows", "non_boundary_lines", "log1p"},
@@ -142,11 +168,7 @@ def public_metric_evidence(metric_key: str, evidence: Any) -> dict[str, Any]:
                             and isinstance(number, int) and not isinstance(number, bool) and number > 0
                             and isinstance(url, str)):
                         continue
-                    from urllib.parse import urlsplit
-                    parsed = urlsplit(url)
-                    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
-                        continue
-                    if parsed.query or parsed.fragment:
+                    if not _is_canonical_pr_url(url, organization, repository, number):
                         continue
                     accepted_refs.append({"organization": organization, "repository": repository,
                                           "number": number, "url": url})

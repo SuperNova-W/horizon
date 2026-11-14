@@ -467,8 +467,12 @@ atomically inserts API leaderboard/details, immutable `publication_runs` history
 current/previous pointer, then transitions the run to published. Failures roll back serving writes
 and the pointer; an already-published run is verified read-only, including when a later run is now
 current. Empty scored runs are published to history. Public evidence passes through the shared
-metric-specific allowlist with positive numeric PR numbers and credential-free HTTP(S) `pr_refs`;
-private raw evidence and arbitrary nested evidence are dropped.
+metric-specific allowlist with positive numeric PR numbers and credential-free HTTP(S) `pr_refs`
+whose exact `/organization/repository/pulls/number` path matches the structured identity. Private
+and percent-encoded paths, credentials, mismatched organization/repository/number, query and
+fragment URLs, and malformed port/IPv6 authorities are rejected. Pure helper and published JSON
+regressions confirm only canonical refs survive; private raw evidence and arbitrary nested evidence
+are dropped.
 
 The shared public document model now permits null `rankedInGroup` for nonranked members. API row
 conversion preserves null, and the existing T6.2 TypeScript DTO/parser accepts it. Score integrity
@@ -478,13 +482,16 @@ schemas. Tests tamper with missing score rows, rank values, leaderboard IDs and 
 unscored Dagster test materializes a test-only input so it exercises the publisher and asserts its
 status refusal rather than failing on a missing upstream IO value.
 
-Verification on isolated loopback databases: `horizon-dag:check` 207 passed; dedicated T4.5
-Postgres integration 5 passed (suite runs `024a532d-39df-4466-b983-7416e3086c42`,
-`a950bea9-e7ed-4da2-8a62-bec5bf6318db`; separate fixture run
-`2b09f666-738c-460f-b00c-35be4057cdc4`). Failure injection confirmed no partial read models or
+Verification on isolated loopback databases: `horizon-dag:check` 208 passed; dedicated T4.5
+Postgres integration 14 passed (suite runs `04ba0a2e-b83b-4828-b797-d8b67b6773db`,
+`d14c6f71-c34b-4809-a0a5-ad702502dad0`; separate fixture run
+`0f0fc72a-4b7f-4a6f-ae86-65d42b909365`). Failure injection confirmed no partial read models or
 ledger rows. The `anon` fixture role read all four public T4.5 relations and was denied private
 metric and feature tables. Current-branch API runtime on temporary port 58045 returned published
 list/detail data with the expected scores, rank count and history, and no private evidence sentinel.
+The post-freeze PR URL privacy regression passed through the current API against actual published
+fixture data at `FALL-2026`: only the exact canonical ref appeared, and the temporary API server was
+stopped after verification.
 `horizonserver:test` 40 passed; server lint passed; T6.2 contract tests 8 passed; the full UI suite
 passed 117 tests across 14 files, and UI lint, build and production verification passed. A no-connect
 harness guard accepts only the three approved effective T4.5 fixture tuples (feature, boss and

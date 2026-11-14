@@ -163,6 +163,27 @@ def test_public_evidence_is_allowlisted_at_each_nesting_level():
     }
 
 
+def test_public_pr_urls_must_match_canonical_structured_identity():
+    valid = {"organization":"org", "repository":"repo", "number":12,
+             "url":"https://gitea.example/org/repo/pulls/12"}
+    urls = [
+        "https://gitea.example/org/repo/private.sentinel@example.test",
+        "https://gitea.example/org/repo/pulls/12%2Fprivate.sentinel%40example.test",
+        "https://private.sentinel@example.test@gitea.example/org/repo/pulls/12",
+        "https://gitea.example/other/repo/pulls/12",
+        "https://gitea.example/org/other/pulls/12",
+        "https://gitea.example/org/repo/pulls/99",
+        "https://gitea.example:99999/org/repo/pulls/12",
+        "https://[::1/org/repo/pulls/12",
+    ]
+    evidence = {"pr_numbers":[12], "pr_refs":[valid] + [
+        {"organization":"org", "repository":"repo", "number":12, "url":url} for url in urls
+    ]}
+    assert public_metric_evidence("prs_reviewed", evidence) == {
+        "pr_numbers":[12], "pr_refs":[valid]
+    }
+
+
 def test_public_explanation_drops_unexpected_private_fields():
     explanation, notes = public_explanation({
         "summary": "Evidence-based summary", "data_gaps": [], "model": "fixture", "generated": False,
