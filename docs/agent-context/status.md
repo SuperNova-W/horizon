@@ -91,3 +91,22 @@ Also leftover on origin: branch `horizon/land-segmented` (from the closed #125);
 
 - A one-shot local dev stack script for People Portal + Slack (`setup-dev-stack.sh`, on Yash's Mac
   in `~/Documents/App Dev/Infra/`). Only syntax-checked; Yash paused this on 2026-11-14.
+
+## Live schema application — 2026-11-14
+
+Master applied the verified T1.1 + T2.5 `horizon/pipeline/schema.sql` at revision
+`51ea0f91358d088ac29ab5a0f1b2eb8298327b8a` through the `feature_store_schema` asset on
+2026-11-14 at 05:47:48 America/New_York (10:47:48 UTC). Schema materialization run:
+`5b91aa69-636b-40f3-b43f-184724742634`.
+
+- Executed SQL SHA-256: `345d5f008aee3cb35a9df31ba5f3c58da249385001546847e19ce4ced6876ce9`.
+  The exact static statements are the file at that revision; a copy accompanies the local handoff
+  as `evidence/t1-t25-live-schema.sql`.
+- Added the dedicated `horizon_gt_features` schema with 19 source/feature/manifest tables,
+  including the six T1.1 source tables, source completion manifest and T2.5 blame summary.
+- Existing legacy `public` tables and all their row counts were preserved. No data was migrated,
+  pruned or deleted. Anonymous source-schema access is denied; legacy raw-table RLS is unchanged.
+- Published project/ranking read models do not exist yet. Public read-model grants are separate
+  T7.2 work, not evidence that the missing publishers or full weekly pipeline are implemented.
+- No application hosting/deployment was performed. Credentials were supplied only through an
+  environment reference and are absent from the SQL, logs and handoff.
