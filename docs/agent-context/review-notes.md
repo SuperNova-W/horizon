@@ -191,3 +191,7 @@ no production operation was performed by this branch.
   nine stage groups, owner/spec descriptions, and run IDs were visually reviewed. A focused
   real sensor regression fixed cross-source reservation release and counts CANCELING as active.
   No real project/ranking publisher or hosting completion is claimed.
+
+## 2026-11-14 — Full-project integration contract decisions
+
+Master recorded deliberate cross-track drifts in `integration-contracts.md`: one deterministic primary project context per club-wide tech lead (all source memberships preserved); immutable serving-only `publication_runs` ledger for historical publication timestamps and empty runs; private successful-fetch manifests for valid empty optional survey/SOW exports; and current-only SOW document uniqueness preserving historical replacements. New domain-prefixed assets retain their own labels and ordered groups. These policies implement the expanded session scope without hosting, extra login roles, private-data grants, or live destructive operations. Each owning feature must test its contract; this note does not claim those features complete. Optional-fetch shared infrastructure passed the local 97-test check with zero skips; live application remains pending.
