@@ -20,7 +20,7 @@ What that means in code:
 - `horizon/server` (FastAPI, Nx `horizonserver`) and `horizon/webui` (React, Nx `horizonui`)
   hold Taran's T6.1 shell and part of T6.2. Note the web app lives at `horizon/webui`, not
   `horizon/web` as the T6.1 spec says.
-- Not on master yet: T1.1, T1.3, T2.5 (implemented on `t2-5-blame-commit-summary`; local verification pending), T2.6 (implemented and locally verified on `t2-6-commit-history`; independent review pending), any of Track 3, Track 4 (no `horizon_ranking`
+- Not on master yet: T1.1, T1.3, T2.5 (independently verified on `t2-5-blame-commit-summary`), T2.6 (independently verified on `t2-6-commit-history` on 2026-11-14; 68 tests passed, no skips), any of Track 3, Track 4 (no `horizon_ranking`
   schema yet), Track 5 beyond the T5.1/T5.2 PRs below, T7.1 to T7.3.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
@@ -70,7 +70,7 @@ Also leftover on origin: branch `horizon/land-segmented` (from the closed #125);
 3. Michael re-opens T4.1; verify, approve, squash-merge.
 4. Review #141 (T5.3).
 5. Close #123; decide on #124.
-6. T2.5 local branch is in independent review; T2.6 is implemented pending independent review, then T1.3 (Nov 20 to 23).
+6. T2.5 and T2.6 passed independent review on 2026-11-14. The combined Track 2 check passed 68 tests with no skips; real offline Dagster runs passed all 10 checks, including force-push replacement, co-author deduplication and persisted-count reconciliation. T1.3 remains deferred by the session decision.
 7. Roll staging back (above).
 
 ## Open questions for Yash
