@@ -46,6 +46,11 @@ Review reruns: `./nx run pplserver:test-unit` (153 passed, 0 failed, 0 skipped),
 `./nx run pplserver:build`, and `./nx run pplserver:prettier-check` with pinned Prettier 3.9.10
 all pass. Logs are saved beside the worktree as `horizon-land/t3-1-review-unit.log`,
 `t3-1-review-build.log`, and `t3-1-review-prettier.log`.
+Iteration 3 reran unit coverage with Discord disabled in the test bootstrap and its configured
+login path stubbed; 153 passed, no failures/skips. Acceptance self-checks blocked non-loopback
+HTTP, HTTPS, TCP, TLS, fetch and DNS calls, then passed the actual loopback route, generated SDK
+and T1.1 Dagster consumer. Evidence: `horizon-land/t3-1-review-local-only-unit.log`,
+`t3-1-review-local-only-prettier.log`, and `t3-1-review-isolated-acceptance.log`.
 
 ## On `master`
 

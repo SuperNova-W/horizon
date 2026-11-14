@@ -24,6 +24,15 @@
 - Iteration 2 adds `pplserver:horizon-acceptance`, a reproducible loopback run over the actual
   registered route and the real T1.1 Dagster asset; saved passing output is
   `horizon-land/t3-1-review-acceptance.log`.
+- Iteration 3 keeps that acceptance local-only. The shared test bootstrap sets Discord's
+  placeholder variables to empty strings so later `loadEnvironmentFiles()` calls cannot restore
+  `.env.test`'s fake token; the configured-path Discord unit test uses a synthetic `login` stub.
+  A test helper blocks non-loopback HTTP, HTTPS, TCP, TLS, fetch and DNS calls; acceptance
+  self-checks each blocked path before it starts the fixture-backed local route. The Python
+  consumer independently blocks DNS/TCP, verifies its block before importing SDK/Dagster, and
+  disables Dagster telemetry. Passing acceptance log:
+  `horizon-land/t3-1-review-isolated-acceptance.log`; isolated unit log:
+  `horizon-land/t3-1-review-local-only-unit.log`.
 
 ## #140 (merged 2026-11-14): Track 4 integration bugs in the API and web UI
 
