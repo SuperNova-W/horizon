@@ -163,11 +163,11 @@ evidence uses a metric-specific allowlist, including validated PR refs, and excl
 payloads. The existing shared `rankedInGroup` API contract now accepts null for nonranked rows.
 
 The worked input fixture produces overall scores A 91.25, B 61.6667, C 30.3333 and D 6.6964.
-`horizon-dag:check` passed 198 tests; the real-asset disposable Postgres suite passed 5 tests and
+`horizon-dag:check` passed 207 tests; the real-asset disposable Postgres suite passed 5 tests and
 recorded feature runs `024a532d-39df-4466-b983-7416e3086c42` / `a950bea9-e7ed-4da2-8a62-bec5bf6318db`
 and actual-fixture run `2b09f666-738c-460f-b00c-35be4057cdc4`. `horizonserver:test` passed 40,
-server lint passed, the existing T6.2 DTO/parser tests passed 8, and UI lint/build/production
-verification passed. The current branch API runtime served the actual fixture on loopback port 58045;
+server lint passed, the existing T6.2 DTO/parser tests passed 8, the full UI suite passed 117 tests,
+and UI lint/build/production verification passed. The current branch API runtime served the actual fixture on loopback port 58045;
 ranking list and member detail returned the expected scores/ranks with no private evidence sentinel.
 These inputs are explicitly metric fixtures, not T4.3/T4.4 source outputs. Final Track 4 approval
 still requires rerunning scoring/publication against the real T4.3 and T4.4 metric assets once they

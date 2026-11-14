@@ -8,6 +8,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from dagster import AssetKey, DagsterInstance, Definitions, SourceAsset, asset
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
 from pipeline.assets.ranking_scores import (_published_read_models_match, _score_integrity_report,
@@ -15,6 +16,21 @@ from pipeline.assets.ranking_scores import (_published_read_models_match, _score
 from pipeline.ranking.rubric import load_rubric
 from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
+
+_T45_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55464", "horizon_t45_feature_fixture"),
+    ("127.0.0.1", "55465", "horizon_t45_boss_fixture"),
+    ("127.0.0.1", "55466", "horizon_t45_master_fixture"),
+}
+
+
+def _validate_t45_fixture_database(value: str) -> None:
+    """Validate effective fixture routing before any connection or schema work."""
+    validate_local_test_database(value)
+    params = conninfo_to_dict(value)
+    effective_target = (params.get("host"), params.get("port"), params.get("dbname"))
+    if effective_target not in _T45_FIXTURE_TARGETS:
+        raise ValueError("T4.5 actual-fixture tests require an explicitly approved loopback fixture database.")
 
 
 def _database() -> str:
@@ -266,13 +282,11 @@ def test_scored_retry_does_not_recalculate_after_metric_source_mutation():
 
 
 def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_rows():
-    """Run this against the separate T4.5 actual-fixture cluster only."""
+    """Run this against one of the separate T4.5 actual-fixture clusters only."""
     url = os.getenv("T45_FIXTURE_DATABASE_URL")
     if not url:
-        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; run the dedicated actual-fixture check with the reserved 55464 database.")
-    validate_local_test_database(url)
-    if "port=55464" not in url and ":55464/" not in url:
-        raise ValueError("Actual T4.5 fixture must use reserved loopback port 55464.")
+        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; set it to an approved T4.5 fixture pair (55464, 55465 or 55466).")
+    _validate_t45_fixture_database(url)
     postgres = PostgresResource(database_url=url)
     with psycopg.connect(url) as connection:
         connection.execute("""DO $$ BEGIN
@@ -296,3 +310,29 @@ def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_r
             connection.execute("SELECT count(*) FROM horizon_ranking.metric_values").fetchone()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute("SELECT count(*) FROM horizon_gt_features.project_members").fetchone()
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55464/horizon_t45_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55465/horizon_t45_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55466/horizon_t45_master_fixture",
+])
+def test_t45_actual_fixture_guard_accepts_registered_pairs_without_connecting(monkeypatch, dsn):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Guard validation must not connect."))
+    _validate_t45_fixture_database(dsn)
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55461/horizon_t45_feature",
+    "postgresql://postgres@127.0.0.1:55462/horizon_t45_boss",
+    "postgresql://postgres@127.0.0.1:55463/horizon_t45_master",
+    "postgresql://postgres@127.0.0.1:55467/horizon_t53_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55465/horizon_t45_boss_fixture?host=remote.example",
+    "postgresql://postgres@127.0.0.1:55465/horizon_t45_boss_fixture?hostaddr=192.0.2.1",
+])
+def test_t45_actual_fixture_guard_rejects_nonfixture_or_rerouted_pairs_without_connecting(monkeypatch, dsn):
+    calls = []
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: calls.append(a))
+    with pytest.raises(ValueError):
+        _validate_t45_fixture_database(dsn)
+    assert calls == []

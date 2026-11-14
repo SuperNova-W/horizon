@@ -478,14 +478,16 @@ schemas. Tests tamper with missing score rows, rank values, leaderboard IDs and 
 unscored Dagster test materializes a test-only input so it exercises the publisher and asserts its
 status refusal rather than failing on a missing upstream IO value.
 
-Verification on isolated loopback databases: `horizon-dag:check` 198 passed; dedicated T4.5
+Verification on isolated loopback databases: `horizon-dag:check` 207 passed; dedicated T4.5
 Postgres integration 5 passed (suite runs `024a532d-39df-4466-b983-7416e3086c42`,
 `a950bea9-e7ed-4da2-8a62-bec5bf6318db`; separate fixture run
 `2b09f666-738c-460f-b00c-35be4057cdc4`). Failure injection confirmed no partial read models or
 ledger rows. The `anon` fixture role read all four public T4.5 relations and was denied private
 metric and feature tables. Current-branch API runtime on temporary port 58045 returned published
 list/detail data with the expected scores, rank count and history, and no private evidence sentinel.
-`horizonserver:test` 40 passed; server lint passed; T6.2 contract tests 8 passed; UI lint, build and
-production verification passed. All inputs are explicitly worked-example metric fixtures. This
+`horizonserver:test` 40 passed; server lint passed; T6.2 contract tests 8 passed; the full UI suite
+passed 117 tests across 14 files, and UI lint, build and production verification passed. A no-connect
+harness guard accepts only the three approved effective T4.5 fixture tuples (feature, boss and
+master) and rejects suite databases and rerouted DSNs. All inputs are explicitly worked-example metric fixtures. This
 does not certify the complete Track 4 path: rerun against real T4.3/T4.4 outputs after those assets
 land. No live DB, external API, hosting or deployment operation was used.
