@@ -13,6 +13,40 @@ is.
 """
 
 import os
+from urllib.parse import urlsplit
+
+from psycopg.conninfo import conninfo_to_dict
+
+
+# These are task-owned disposable clusters, never the user's other local stack.
+# API fixture clusters have a separate allowlist and are intentionally excluded.
+_DISPOSABLE_TARGETS = {
+    ("55432", "horizon_debug"), ("55433", "horizon_t1_1_test"),
+    ("55434", "horizon_t2_agent"), ("55435", "horizon_verify"),
+    ("55436", "horizon_verify"), ("55437", "horizon_verify"),
+    ("55442", "horizon_verify"), ("55443", "horizon_final"),
+    ("55447", "horizon"), ("55448", "horizon_verify"),
+    ("55452", "horizon_ranking_verify"), ("55453", "horizon_t41_boss"),
+    ("55454", "horizon_ranking_fixture"),
+}
+_ROUTING_ENV = {"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
+                "PGSERVICE", "PGSERVICEFILE"}
+
+
+def validate_local_test_database(value: str) -> None:
+    """Reject unsafe effective libpq targets before any test can issue DDL."""
+    if _ROUTING_ENV.intersection(os.environ):
+        raise ValueError("Pipeline database tests reject libpq routing environment overrides.")
+    if not value.startswith(("postgres://", "postgresql://")) or urlsplit(value).scheme not in {"postgres", "postgresql"}:
+        raise ValueError("Pipeline database tests require an explicit disposable PostgreSQL URI.")
+    try:
+        params = conninfo_to_dict(value)
+    except Exception:
+        raise ValueError("Pipeline database test target is not an accepted disposable database.") from None
+    if (set(params) - {"host", "port", "dbname", "user", "password"}
+            or params.get("host") not in {"127.0.0.1", "localhost"}
+            or (params.get("port"), params.get("dbname")) not in _DISPOSABLE_TARGETS):
+        raise ValueError("Pipeline database test target is not an accepted disposable database.")
 
 _LOCAL_TEST_DATABASE_URL = os.environ.get("HORIZON_TEST_DATABASE_URL")
 
@@ -29,7 +63,7 @@ for _name in [
 
 os.environ["HORIZON_ENV_FILE"] = ""
 
-# Database acceptance tests need their explicitly supplied local Postgres. The
-# test itself rejects non-loopback targets before it connects.
+# Validation precedes collection, including tests that drop schemas and roles.
 if _LOCAL_TEST_DATABASE_URL:
+    validate_local_test_database(_LOCAL_TEST_DATABASE_URL)
     os.environ["HORIZON_TEST_DATABASE_URL"] = _LOCAL_TEST_DATABASE_URL
