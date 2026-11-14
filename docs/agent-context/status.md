@@ -34,6 +34,19 @@ on Yash's Mac in `~/Documents/App Dev/Infra/horizon-land/` (`t1-1.bundle`, `t7-1
 | `t7-1-access-control` | `4b65aa3` | **T7.1** access control: `access.sql` (RLS on every Horizon table, revokes from `anon`/`authenticated`, reader and writer grants and `USING (true)` policies), audit log, OIDC alias settings, `docs/auth-setup.md`, `test_grants.sql` | 65 pass with a local Postgres (62 without) |
 | `t7-2-run-monitoring` | Local feature commit | **T7.2** shared source retry policy, registered run/logical-failure sensors, registered source freshness checks, fail-closed project-run adapter, and exact known `horizon_api` anonymous grants | `./nx run horizon-dag:check`: 73 passed, 0 skipped on isolated PG 55435; gitleaks clean; independent review pending |
 
+## T7.3 non-hosting orchestration (current branch)
+
+The local `t7-3-weekly-pipeline` branch adds the Sunday 23:59 America/New_York `weekly_sources`
+schedule, New York ISO week and configured-season tags, `horizon_weekly` as the manually
+reviewable shared graph of currently implemented assets, and a per-repository fanout sensor
+with a four-run active cap and cursor-backed pending reservations. Projects/ranking sensor
+factories emit real RunRequests when exact named target jobs are supplied; production registers
+no fake T4/T5 jobs and reports their unavailable contracts clearly. The complete-pipeline gate
+remains open until the actual project/ranking publishers land. Local verification is
+`./nx run horizon-dag:fixture-t73` (actual shared graph, temporary local Git, fake APIs, local
+Postgres) and `./nx run horizon-dag:check`; see `docs/operations.md` for exact behavior and
+dependencies. Hosting/container acceptance is excluded.
+
 `t7-1-access-control` was stacked on the two #140 commits (`1a6215e`, `053eaad`). #140 is now
 squash-merged, so rebase before opening the PR:
 `git rebase --onto origin/master 053eaad t7-1-access-control`.

@@ -62,6 +62,31 @@ def is_fresh(retrieved_at: datetime | None, as_of: datetime) -> bool:
     return as_of - FRESHNESS_WINDOW <= retrieved_at <= as_of
 
 
+def project_dispatch_ready(
+    expected_repositories: set[str], terminal_repositories: set[str],
+    active_repositories: set[str], fresh_completed_at: dict[str, datetime],
+    as_of: datetime,
+) -> tuple[bool, str | None]:
+    """T7.3 gate: wait for active work; terminal failures count as terminal,
+    while repositories without run evidence may use independent 8-day freshness.
+    """
+    if not expected_repositories:
+        return False, "expected repository manifest is empty"
+    active = expected_repositories & active_repositories
+    if active:
+        return False, f"repository runs still active: {', '.join(sorted(active))}"
+    missing = expected_repositories - terminal_repositories
+    stale = sorted(repo for repo in missing if not is_fresh(fresh_completed_at.get(repo), as_of))
+    if stale:
+        return False, f"repository run missing or stale: {stale[0]}"
+    return True, None
+
+
+def weekly_ranking_should_launch(project_status: str) -> bool:
+    """A logical project success or failure both trigger ranking fallback."""
+    return project_status.upper() in {"SUCCESS", "FAILURE"}
+
+
 def pr_manifest_is_complete(
     expected_repositories: set[tuple[str, str]],
     reported_totals: dict[str, tuple[int, int]],

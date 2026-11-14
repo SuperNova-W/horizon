@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from dataclasses import replace
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -1161,6 +1162,46 @@ class PostgresResource(ConfigurableResource):
                 (season_type, season_year),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
+
+    def read_latest_completed_pipeline_times(
+        self, repositories: list[tuple[str, str]]
+    ) -> dict[str, datetime]:
+        """Read independent complete run freshness for selected project repos."""
+        if not repositories:
+            return {}
+        orgs, names = zip(*repositories, strict=True)
+        with self.connect() as connection:
+            rows = connection.execute(
+                """SELECT DISTINCT ON (organization, repository) organization, repository, completed_at
+                   FROM horizon_gt_features.pipeline_runs
+                   WHERE status='complete' AND (organization, repository) IN
+                     (SELECT * FROM unnest(%s::text[], %s::text[]))
+                   ORDER BY organization, repository, completed_at DESC""",
+                (list(orgs), list(names)),
+            ).fetchall()
+        return {f"{org}/{repo}": completed for org, repo, completed in rows}
+
+    def read_project_run_status(self, run_id: str) -> tuple[bool, str | None]:
+        """(contract_available, status) for the exact T5 logical-run table."""
+        with self.connect() as connection:
+            if not connection.execute("SELECT to_regclass('horizon_projects.project_runs') IS NOT NULL").fetchone()[0]:
+                return False, None
+            row = connection.execute(
+                "SELECT status FROM horizon_projects.project_runs WHERE run_id=%s", (run_id,)
+            ).fetchone()
+        return True, row[0] if row else None
+
+    def read_project_publication(self, season_type: str, season_year: int) -> tuple[bool, str | None]:
+        """Read the latest good project publication pointer for one configured season."""
+        with self.connect() as connection:
+            if not connection.execute("SELECT to_regclass('horizon_api.publications') IS NOT NULL").fetchone()[0]:
+                return False, None
+            row = connection.execute(
+                """SELECT run_id FROM horizon_api.publications
+                   WHERE domain='projects' AND season_type=%s AND season_year=%s""",
+                (season_type, season_year),
+            ).fetchone()
+        return True, row[0] if row else None
 
     def _require_database_url(self) -> str:
         if not (self.database_url or "").strip():

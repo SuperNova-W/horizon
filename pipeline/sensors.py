@@ -4,12 +4,26 @@ from __future__ import annotations
 
 import os
 import json
+from datetime import datetime, timezone
 
 import httpx
-from dagster import RunFailureSensorContext, SensorEvaluationContext, SensorResult, SkipReason, run_failure_sensor, sensor
+from dagster import RunFailureSensorContext, SensorEvaluationContext, SensorResult, SkipReason, RunRequest, run_failure_sensor, sensor, DagsterRunStatus, RunsFilter
 from psycopg import sql
 
-from .monitoring import format_failure_message, format_logical_failure
+from .monitoring import (format_failure_message, format_logical_failure,
+                         project_dispatch_ready, weekly_ranking_should_launch)
+from .config import get_pipeline_settings
+from .assets.project_sources import blame_run_requests
+
+
+def repository_fanout_batch(repositories, active_repositories, launched_repositories, limit=4):
+    """Select a deterministic batch while reserving all queued/running slots."""
+    capacity = max(0, limit - len(active_repositories))
+    launched = set(launched_repositories)
+    def slug(repo):
+        return f"{repo[0]}/{repo[1]}" if isinstance(repo, tuple) else repo
+    pending = [repo for repo in sorted(set(repositories)) if slug(repo) not in launched]
+    return pending[:capacity]
 
 
 def post_slack_message(message: str, *, webhook_url: str | None = None) -> bool:
@@ -140,3 +154,181 @@ def horizon_logical_failure_sensor(context: SensorEvaluationContext):
         cursor=next_cursor,
         skip_reason=SkipReason(f"Alerted one logical failure.{partial}") if missing else None,
     )
+
+
+@sensor(name="weekly_repository_fanout_sensor", job_name="blame_ownership", minimum_interval_seconds=30,
+        required_resource_keys={"postgres"}, description="Launches current-week repository runs, capped at four active runs.")
+def weekly_repository_fanout_sensor(context: SensorEvaluationContext):
+    """Fan out from a successful weekly source run, reserving slots across ticks."""
+    settings = get_pipeline_settings()
+    season_type = (settings.season_type or "FALL").upper()
+    season_year = int(settings.season_year or 2026)
+    successful_sources = context.instance.get_run_records(
+        filters=RunsFilter(job_name="weekly_sources", statuses=[DagsterRunStatus.SUCCESS])
+    )
+    successful_sources = [record for record in successful_sources
+                          if record.dagster_run.tags.get("horizon/season") == f"{season_type}-{season_year}"
+                          and record.dagster_run.tags.get("horizon/week")]
+    if not successful_sources:
+        return SkipReason("Waiting for a successful tagged weekly_sources run.")
+    source_run = successful_sources[0].dagster_run
+    iso_week = source_run.tags["horizon/week"]
+    season = source_run.tags["horizon/season"]
+    try:
+        cursor = json.loads(context.cursor) if context.cursor else {"pending": {}}
+        pending_by_source = cursor.get("pending") if isinstance(cursor, dict) else None
+        if not isinstance(pending_by_source, dict) or any(
+            not isinstance(source_id, str) or not isinstance(slugs, list)
+            or any(not isinstance(slug, str) for slug in slugs)
+            for source_id, slugs in pending_by_source.items()
+        ):
+            return SkipReason("Fanout cursor is invalid; reset it explicitly before continuing.")
+    except (json.JSONDecodeError, TypeError):
+        return SkipReason("Fanout cursor is invalid; reset it explicitly before continuing.")
+    repos = context.resources.postgres.read_project_repositories(season_type, season_year)
+    if not repos:
+        return SkipReason("No selected project repositories are available from the current source manifest.")
+    all_runs = context.instance.get_runs(filters=RunsFilter(job_name="blame_ownership"))
+    active_statuses = {DagsterRunStatus.NOT_STARTED, DagsterRunStatus.QUEUED,
+                       DagsterRunStatus.STARTING, DagsterRunStatus.STARTED}
+    active = [run.run_id for run in all_runs
+              if run.status in active_statuses and run.tags.get("horizon/repository")]
+    active_repository_slugs = {run.tags.get("horizon/repository") for run in all_runs
+                               if run.status in active_statuses
+                               and run.tags.get("horizon/repository")}
+    launched = {run.tags.get("horizon/repository") for run in all_runs
+                if run.tags.get("horizon/source_run_id") == source_run.run_id}
+    actual_pairs = {(run.tags.get("horizon/source_run_id"), run.tags.get("horizon/repository"))
+                    for run in all_runs if run.tags.get("horizon/source_run_id")}
+    reserved_by_source = {
+        source_id: set(slugs) - {repo for run_source, repo in actual_pairs if run_source == source_id}
+        for source_id, slugs in pending_by_source.items()
+    }
+    reserved_by_source = {key: sorted(value) for key, value in reserved_by_source.items() if value}
+    reserved = {slug for slugs in reserved_by_source.values() for slug in slugs}
+    pending = repository_fanout_batch(
+        repos, active + list(reserved),
+        {pair for pair in launched if pair} | reserved | active_repository_slugs, limit=4
+    )
+    requests = []
+    for req in blame_run_requests(pending):
+        repo = req.tags["horizon/repository"]
+        requests.append(RunRequest(run_key=f"{iso_week}:{season}:{repo}:{source_run.run_id}", job_name=req.job_name,
+            run_config=req.run_config,
+            tags={**req.tags, "horizon/week": iso_week, "horizon/season": season,
+                  "horizon/phase": "repository", "horizon/source_run_id": source_run.run_id}))
+    reserved.update(req.tags["horizon/repository"] for req in requests)
+    reserved.update(req.tags["horizon/repository"] for req in requests)
+    if reserved:
+        reserved_by_source[source_run.run_id] = sorted(reserved)
+    pending_by_source = reserved_by_source
+    next_cursor = json.dumps({"pending": pending_by_source}, separators=(",", ":"))
+    return SensorResult(run_requests=requests, cursor=next_cursor,
+                        skip_reason=SkipReason("No repository fanout capacity is available this tick.") if not requests else None)
+
+
+def make_weekly_projects_sensor(target_job=None):
+    """Build the repository gate sensor; production passes no target until T5 exists."""
+    @sensor(name="weekly_projects_sensor", job=target_job, minimum_interval_seconds=60,
+            required_resource_keys={"postgres"}, description="Waits for expected repository completion or independently fresh pipeline manifests.")
+    def evaluate(context: SensorEvaluationContext):
+        from .config import get_pipeline_settings
+        settings = get_pipeline_settings()
+        season_type = (settings.season_type or "FALL").upper()
+        season_year = int(settings.season_year or 2026)
+        season = f"{season_type}-{season_year}"
+        repositories = context.resources.postgres.read_project_repositories(season_type, season_year)
+        expected = {f"{org}/{repo}" for org, repo in repositories}
+        if not expected:
+            return SkipReason("Waiting for a non-empty selected repository source manifest.")
+        source_records = context.instance.get_run_records(
+            filters=RunsFilter(job_name="weekly_sources", statuses=[DagsterRunStatus.SUCCESS])
+        )
+        source_records = [row for row in source_records if
+                          row.dagster_run.tags.get("horizon/season") == season
+                          and row.dagster_run.tags.get("horizon/week")]
+        if not source_records:
+            return SkipReason("Waiting for a successful tagged weekly_sources run.")
+        source_id = source_records[0].dagster_run.run_id
+        week = source_records[0].dagster_run.tags["horizon/week"]
+        records = context.instance.get_run_records(filters=RunsFilter(job_name="blame_ownership"))
+        terminal_statuses = {DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE,
+                             DagsterRunStatus.CANCELED}
+        active_statuses = {DagsterRunStatus.NOT_STARTED, DagsterRunStatus.QUEUED,
+                           DagsterRunStatus.STARTING, DagsterRunStatus.STARTED,
+                           DagsterRunStatus.CANCELING}
+        terminal, active = set(), set()
+        for record in records:
+            run = record.dagster_run
+            repo = run.tags.get("horizon/repository")
+            if repo not in expected:
+                continue
+            if run.status in active_statuses:
+                active.add(repo)
+            if run.tags.get("horizon/source_run_id") == source_id and run.status in terminal_statuses:
+                terminal.add(repo)
+        fresh = context.resources.postgres.read_latest_completed_pipeline_times(repositories)
+        ready, reason = project_dispatch_ready(expected, terminal, active, fresh, datetime.now(timezone.utc))
+        if not ready:
+            return SkipReason(f"Waiting for repository gate: {reason}.")
+        if target_job is None:
+            return SkipReason("Repository gate is satisfied, but weekly_projects cannot launch until T5 project assets are registered.")
+        return RunRequest(run_key=f"{week}:{season}:projects:{source_id}", job_name="weekly_projects",
+                          tags={"horizon/week": week, "horizon/season": season,
+                                "horizon/phase": "projects", "horizon/source_run_id": source_id})
+    return evaluate
+
+
+def make_weekly_ranking_sensor(target_job=None):
+    """Build ranking launcher; it can target contract fixtures without registering fake production jobs."""
+    @sensor(name="weekly_ranking_sensor", job=target_job, minimum_interval_seconds=60,
+            required_resource_keys={"postgres"}, description="Starts ranking after weekly_projects success or failure using the last good project publication.")
+    def evaluate(context: SensorEvaluationContext):
+        from .config import get_pipeline_settings
+        settings = get_pipeline_settings()
+        season_type = (settings.season_type or "FALL").upper()
+        season_year = int(settings.season_year or 2026)
+        season = f"{season_type}-{season_year}"
+        source_records = context.instance.get_run_records(
+            filters=RunsFilter(job_name="weekly_sources", statuses=[DagsterRunStatus.SUCCESS])
+        )
+        sources = [row.dagster_run for row in source_records
+                   if row.dagster_run.tags.get("horizon/season") == season
+                   and row.dagster_run.tags.get("horizon/week")]
+        if not sources:
+            return SkipReason("Waiting for a successful tagged weekly_sources run in the configured season.")
+        week = sources[0].tags["horizon/week"]
+        records = context.instance.get_run_records(filters=RunsFilter(job_name="weekly_projects"))
+        terminal = [row.dagster_run for row in records
+                    if row.dagster_run.status in {DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE}
+                    and row.dagster_run.tags.get("horizon/week") == week
+                    and row.dagster_run.tags.get("horizon/season") == season]
+        if not terminal:
+            return SkipReason(f"Waiting for weekly_projects success or failure for {week} {season}.")
+        project_run = terminal[0]
+        status = project_run.status.value
+        logical_failed = False
+        postgres = context.resources.postgres
+        if status == "SUCCESS":
+            contract_available, logical_status = postgres.read_project_run_status(project_run.run_id)
+            if not contract_available or logical_status is None:
+                return SkipReason("weekly_projects run manifest is unavailable; ranking trigger state is unknown.")
+            logical_failed = logical_status == "failed"
+        failed = status == "FAILURE" or logical_failed
+        if target_job is None:
+            outcome = "logical failure" if logical_failed else status.lower()
+            return SkipReason(f"weekly_projects {outcome} observed; weekly_ranking cannot launch until T4 ranking assets are registered.")
+        publication_available, previous_projects_run_id = postgres.read_project_publication(season_type, season_year)
+        if not publication_available:
+            return SkipReason("horizon_api.publications contract is unavailable; prior-project fallback cannot be resolved.")
+        return RunRequest(run_key=f"{week}:{season}:ranking:{project_run.run_id}", job_name="weekly_ranking",
+                          tags={"horizon/week": week, "horizon/season": season,
+                                "horizon/phase": "ranking",
+                                "horizon/project_run_id": previous_projects_run_id or "none",
+                                "horizon/project_trigger_run_id": project_run.run_id,
+                                "horizon/project_fallback": "true" if failed else "false"})
+    return evaluate
+
+
+weekly_projects_sensor = make_weekly_projects_sensor()
+weekly_ranking_sensor = make_weekly_ranking_sensor()

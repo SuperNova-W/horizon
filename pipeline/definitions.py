@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dagster import AssetSelection, Definitions, define_asset_job
+from dagster import AssetSelection, Definitions, define_asset_job, schedule, RunRequest
+from zoneinfo import ZoneInfo
 
+from .config import get_pipeline_settings
 from .assets import (
     authentik_users,
     blame_capture,
@@ -64,6 +66,7 @@ from .checks import (
 from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
 from .sensors import horizon_run_failure_sensor, horizon_logical_failure_sensor
+from .sensors import weekly_repository_fanout_sensor, weekly_projects_sensor, weekly_ranking_sensor
 
 PROJECT_SOURCE_ASSETS = [
     peopleportal_projects,
@@ -79,6 +82,31 @@ ingest_project_sources = define_asset_job(
     description="Projects, members, repositories and every PR/review/review request (T1.1).",
 )
 
+# Scheduled source graph and explicit manually reviewable shared graph.  The
+# latter contains only registered implementations; project/ranking publishers
+# are intentionally absent until their owning tracks land.
+weekly_sources = define_asset_job(
+    "weekly_sources",
+    selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS),
+    description="Weekly project and repository source ingestion (T7.3).",
+)
+horizon_weekly = define_asset_job(
+    "horizon_weekly",
+    selection=AssetSelection.all(),
+    description="Reviewable graph of every currently implemented asset; per-repository assets require org/repo config.",
+)
+@schedule(job=weekly_sources, cron_schedule="59 23 * * 0",
+          execution_timezone="America/New_York", name="weekly_sources_schedule")
+def weekly_sources_schedule(context):
+    """Tag source execution with its New York ISO week and configured season."""
+    when = context.scheduled_execution_time.astimezone(ZoneInfo("America/New_York"))
+    iso = when.isocalendar()
+    season_type = (get_pipeline_settings().season_type or "FALL").upper()
+    season_year = int(get_pipeline_settings().season_year or 2026)
+    return RunRequest(tags={"horizon/week": f"{iso.year}-W{iso.week:02d}",
+                            "horizon/season": f"{season_type}-{season_year}",
+                            "horizon/phase": "sources"})
+
 # The per-repository blame/ownership graph; blame_run_requests() targets it.
 blame_ownership = define_asset_job(
     "blame_ownership",
@@ -91,7 +119,7 @@ blame_ownership = define_asset_job(
 )
 
 defs = Definitions(
-    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary],
+    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
     assets=[
         peopleportal_projects,
         project_repositories,
@@ -150,5 +178,6 @@ defs = Definitions(
         sow_source_contract_freshness,
     ],
     resources=build_resources(),
-    sensors=[horizon_run_failure_sensor, horizon_logical_failure_sensor],
+    sensors=[horizon_run_failure_sensor, horizon_logical_failure_sensor, weekly_repository_fanout_sensor, weekly_projects_sensor, weekly_ranking_sensor],
+    schedules=[weekly_sources_schedule],
 )

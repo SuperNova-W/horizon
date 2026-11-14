@@ -161,3 +161,25 @@ no production operation was performed by this branch.
   a historical `as_of`; consumers should treat it as present-state history with authored dates.
 - Validation runs only against synthetic fixtures and local PostgreSQL; no external services or
   live database were used.
+
+## T7.3 non-hosting orchestration
+
+- Scheduled `weekly_sources` at Sunday 23:59 `America/New_York`, tagging the New York ISO week
+  and configured season. The shared graph job `horizon_weekly` selects only currently implemented
+  assets and is explicitly a manually reviewable graph, not an all-club one-shot run.
+- Repository fanout keys include ISO week, season, repository and source run ID. The sensor
+  reserves pending requests in its cursor across source runs and counts queued/not-started,
+  starting and running repository runs toward the four-run cap. A fresh older complete repo run
+  does not bypass an active run. Terminal repository failures count as terminal; absent run
+  evidence can use only an independently fresh, timestamp-aware complete pipeline manifest.
+- Projects/ranking sensor factories can target exact future jobs and emit real RunRequests.
+  Tests exercise named contract jobs with Dagster's ephemeral instance and real run records,
+  including T5 Dagster failure, logical-failure manifest despite Dagster success, and prior
+  published project pointer fallback. Production Definitions register no fabricated publisher
+  jobs: until T5/T4 assets land the sensors explain the missing stage with `SkipReason`.
+- Offline `fixture-t73` executed all 35 real available asset definitions against temporary local
+  Git, synthetic service clients and loopback Postgres. All 35 materialized; the exact fixture
+  source manifest and current-run `pipeline_runs` row were complete, and required source/repo
+  checks passed. Survey freshness was false because the contract evidence was unavailable. The
+  reused local DB reported SOW freshness true; that result is not evidence of a production SOW
+  publisher. No external APIs, live database, hosting or deployment were used.

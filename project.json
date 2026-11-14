@@ -91,6 +91,14 @@
         "command": "mkdir -p .dagster && DAGSTER_HOME=\"$PWD/.dagster\" .venv/bin/python scripts/run_t2_6_fixture.py",
         "cwd": "{projectRoot}"
       }
+    },
+    "fixture-t73": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install-deps"],
+      "options": {
+        "command": "mkdir -p .dagster && DAGSTER_HOME=\"$PWD/.dagster\" .venv/bin/python scripts/run_t7_3_fixture.py",
+        "cwd": "{projectRoot}"
+      }
     }
   }
 }

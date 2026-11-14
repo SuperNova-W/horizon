@@ -83,3 +83,32 @@ ambiguous identity matches remain NULL; a resolved member with no surviving code
 zero metrics from downstream calculations. The local acceptance runner is
 `./nx run horizon-dag:fixture-t26` with `HORIZON_TEST_DATABASE_URL` set to a disposable local
 Postgres database; it uses only temporary Git data and synthetic clients.
+
+## T7.3 weekly orchestration (non-hosting scope)
+
+`weekly_sources_schedule` targets `weekly_sources` every Sunday at 23:59 in
+`America/New_York`. Each scheduled run is tagged with its New York ISO week and configured
+season. `weekly_repository_fanout_sensor` emits per-repository `blame_ownership` RunRequests
+after a successful tagged source run. It counts queued, not-started, starting and running
+repository runs, plus cursor reservations not yet persisted by Dagster, and allows at most four
+active requests. A new source-run ID permits an explicit weekly source rerun while preserving
+normal cycle deduplication.
+
+`weekly_projects_sensor` waits for active selected-repository runs even when older fresh data
+exists. Once all current-cycle repository runs are terminal (including failures), or genuinely
+absent repository evidence has an independently fresh complete pipeline manifest, it can target
+the future T5 project job. `weekly_ranking_sensor` accepts either a T5 success or failure and
+uses the configured season's prior `horizon_api.publications` project pointer as fallback. These
+sensors currently report an explicit unavailable `SkipReason` in production because the T5 and
+T4 publishing assets/jobs have not landed. Contract-only fixture jobs prove their dispatch and
+fallback interfaces; they do not publish data. The complete-pipeline acceptance gate remains
+open.
+
+`horizon_weekly` is the reviewable shared graph of currently registered assets. It is manually
+runnable and repository assets require explicit `org` and `repo` configuration; it does not
+claim to fan out across every project in a single run. To exercise this actual graph offline,
+run `./nx run horizon-dag:fixture-t73` with `HORIZON_TEST_DATABASE_URL` set to loopback-only
+throwaway Postgres. The fixture creates a temporary Git repository and synthetic People Portal,
+Authentik, and Gitea payloads, then verifies that real source and per-repository database assets
+write complete manifests. Survey, project, and ranking publications remain outside its scope.
+Container and hosting packaging are excluded from this feature delivery.
