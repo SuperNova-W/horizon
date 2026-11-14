@@ -1,0 +1,22 @@
+# Cross-track integration contracts — 2026-11-14
+
+These decisions supplement SESSION_OVERRIDE.md. They are deliberate implementation drifts where indicated and must appear in the final handoff.
+
+## One club-wide tech-lead row
+T4.1 preserves all project memberships, but emits one tech-lead ranking row per person in club:tech_lead. When a person leads several projects, select the lexicographically first project_pk as its ranking context. Record selected and omitted contexts in private evidence. Separate engineer memberships on other projects remain eligible. This resolves duplicate rows within the club-wide comparison group deterministically; flag this inferred policy in the handoff.
+
+## Immutable public publication metadata
+T6.2 owns initial additive horizon_api.publication_runs DDL: domain, run_id TEXT, season_type, season_year, as_of, published_at; primary key (domain,run_id), with a season/history index. T4.5/T5.8 publishers and T4.6 finalizer insert this serving-only ledger in the same transaction as serving documents and publications pointer. Metadata remains immutable on retries. Re-publishing the same run must not set previous_run_id to itself. This supports truthful historical publishedAt, freshness, and valid empty publications. Public read allowlist now has seven known serving tables; raw schemas remain inaccessible. Reuse existing anon role and read-only transactions, add no login roles. Additive spec drift.
+
+## Optional-source successful-fetch evidence
+Canonical ce7eac9 provides private horizon_gt_features.source_fetch_runs plus pipeline/source_fetches.py. Survey and SOW ingestion must record a successful export in the same transaction as validated source upserts. Expected counts derive from input; actual counts must come independently from SQL scoped to the current fetch. Include explicit current/last_seen_fetch_run_id markers so removed source rows are not treated as current. A successful empty export records zero counts; failed network/validation produces no successful evidence. T7 gates must verify freshness and independently reconcile counts, rather than fabricate placeholder data.
+
+The helper neither opens a separate connection nor commits. Source writes and evidence use the same caller-owned transaction and exceptions escape the transaction context. Local Nx check passed 97 tests with zero skips (evidence/shared-source-fetches-check.log). No live schema application yet.
+
+## SOW replacement preserves history
+Initial T5.3 sow_documents DDL should use is_current and a partial unique index on (project, season) WHERE is_current, rather than a global uniqueness constraint that prevents a corrected upload with a new sourceSowId after an executive deletion. Keep inactive historical document rows, breakdowns and task foreign keys. Reconcile disappearing source documents non-destructively. This is a deliberate initial-DDL drift. Root must inspect live state before applying; never drop an unexpected live constraint.
+
+Split source/project jobs cannot share deleted temporary paths or expired signed URLs. When an uncached breakdown is needed, retrieve a fresh local document, verify its sha256, and keep its file lifetime within that operation.
+
+## Domain graph and ordering
+Canonical 2b6c815 preserves explicit keys in horizon_gt_features, horizon_projects, horizon_ranking and horizon_api. New assets retain their own complete labels and ordered stage groups. Use project stages 10–15 and ranking stages 20 onward after the existing source stages; real dependencies determine order. Do not put newly appended assets into the per-repository blame subset by subtracting only source assets. Dagster orientation is horizontal through the browser's persisted asset-graph-direction preference; no third-party patch.
