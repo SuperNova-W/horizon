@@ -15,7 +15,7 @@ What that means in code:
 - `horizon/server` (FastAPI, Nx `horizonserver`) and `horizon/webui` (React, Nx `horizonui`)
   hold Taran's T6.1 shell and part of T6.2. Note the web app lives at `horizon/webui`, not
   `horizon/web` as the T6.1 spec says.
-- Not on master yet: T1.1, T1.3, T2.5, T2.6, any of Track 3, Track 4 (no `horizon_ranking`
+- Not on master yet: T1.1, T1.3, T2.5 (implemented on `t2-5-blame-commit-summary`; local verification pending), T2.6, any of Track 3, Track 4 (no `horizon_ranking`
   schema yet), Track 5 beyond the T5.1/T5.2 PRs below, T7.1 to T7.3.
 
 ## Ready but not pushed (Yash must push; agents here cannot)
@@ -64,7 +64,7 @@ Also leftover on origin: branch `horizon/land-segmented` (from the closed #125);
 3. Michael re-opens T4.1; verify, approve, squash-merge.
 4. Review #141 (T5.3).
 5. Close #123; decide on #124.
-6. Yash's next features: T2.5 and T2.6 (scheduled Nov 16 to 20), then T1.3 (Nov 20 to 23).
+6. T2.5 local branch is in independent review; T2.6 remains scheduled Nov 16 to 20, then T1.3 (Nov 20 to 23).
 7. Roll staging back (above).
 
 ## Open questions for Yash

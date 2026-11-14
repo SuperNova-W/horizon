@@ -1221,5 +1221,6 @@ def build_resources(
             service_token=resolved.peopleportal_service_token,
         ),
         "workspace": GitWorkspace(),
-        "postgres": PostgresResource(database_url=resolved.database_url),
+        "postgres": PostgresResource(database_url=resolved.database_url,
+                                      blame_line_retention_runs=resolved.blame_line_retention_runs),
     }

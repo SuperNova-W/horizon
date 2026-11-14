@@ -23,6 +23,8 @@ from .assets import (
     pipeline_run_completed,
     pipeline_run_started,
     persist_blame_records,
+    persist_blame_commit_summary,
+    prune_blame_lines,
     persist_authentik_roster_snapshot,
     persist_engineering_contribution,
     persist_eligible_file_ownership,
@@ -48,8 +50,10 @@ from .checks import (
     project_orgs_have_repositories,
     projects_are_non_empty,
     pull_request_pages_are_complete,
+    summary_matches_blame,
 )
 from .resources import build_resources
+from .backfill import backfill_blame_commit_summary
 
 PROJECT_SOURCE_ASSETS = [
     peopleportal_projects,
@@ -77,7 +81,7 @@ blame_ownership = define_asset_job(
 )
 
 defs = Definitions(
-    jobs=[ingest_project_sources, blame_ownership],
+    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary],
     assets=[
         peopleportal_projects,
         project_repositories,
@@ -100,6 +104,7 @@ defs = Definitions(
         feature_store_schema,
         pipeline_run_started,
         persist_blame_records,
+        persist_blame_commit_summary,
         persist_authentik_roster_snapshot,
         persist_git_identity_mapping,
         persist_file_ownership,
@@ -110,6 +115,7 @@ defs = Definitions(
         persist_member_pr_review_counts,
         persist_pr_linked_commit_messages,
         pipeline_run_completed,
+        prune_blame_lines,
     ],
     asset_checks=[
         capture_is_non_empty,
@@ -122,6 +128,7 @@ defs = Definitions(
         projects_are_non_empty,
         project_orgs_have_repositories,
         pull_request_pages_are_complete,
+        summary_matches_blame,
     ],
     resources=build_resources(),
 )

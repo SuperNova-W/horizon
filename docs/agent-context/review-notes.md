@@ -94,3 +94,13 @@ Implementation choices worth knowing:
 - Audit: middleware writes a row for 401/403 responses on `/api/rankings*` (allowed requests are
   audited in the route), through `run_in_threadpool`.
 - The one-time `CREATE ROLE ... LOGIN PASSWORD` steps are in `horizon/docs/auth-setup.md`.
+# 2026-11-14 — T2.5 shared schema application safety
+
+While adding the T2.5 summary table, schema review found existing `schema.sql` normalization
+blocks that dropped legacy `pipeline_runs` constraints and the PR-linked commit primary key,
+and rewrote legacy `running` rows. T2.5 removes those destructive operations. Schema application
+now retains compatible constraints/keys and fails with a migration-required error for incompatible
+legacy manifest constraints, noncanonical legacy statuses, or a different PR commit primary key.
+This is shared live-application safety drift discovered during T2.5, not part of T2.5's summary
+data model. The live database must be inspected and any required migration handled deliberately;
+no production operation was performed by this branch.

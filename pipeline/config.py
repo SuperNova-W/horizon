@@ -87,6 +87,12 @@ class PipelineSettings(BaseSettings):
         ),
         description="Postgres URL for the Horizon ownership feature store.",
     )
+    blame_line_retention_runs: int = Field(
+        default=1,
+        ge=1,
+        validation_alias=AliasChoices("HORIZON_BLAME_LINE_RETENTION_RUNS"),
+        description="Number of newest complete blame line runs retained per repository.",
+    )
 
     peopleportal_base_url: str | None = Field(
         default=None,

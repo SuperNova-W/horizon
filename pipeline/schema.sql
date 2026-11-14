@@ -88,6 +88,31 @@ CREATE INDEX IF NOT EXISTS blame_records_member_idx
 CREATE INDEX IF NOT EXISTS blame_records_commit_idx
     ON horizon_gt_features.blame_records (run_id, organization, repository, commit_sha);
 
+-- T2.5: compact downstream read model; retained for every complete run.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.blame_commit_summary (
+    run_id TEXT NOT NULL REFERENCES horizon_gt_features.pipeline_runs(run_id),
+    organization TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    blamed_file_path TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    author_email TEXT NOT NULL,
+    authentik_user_pk TEXT,
+    identity_resolution TEXT NOT NULL CHECK (
+        identity_resolution IN ('directory_email', 'ambiguous_email', 'unmatched')
+    ),
+    authored_at TIMESTAMPTZ NOT NULL,
+    eligible BOOLEAN NOT NULL,
+    eligibility_reason TEXT NOT NULL,
+    reaches_history_boundary BOOLEAN NOT NULL,
+    line_count INTEGER NOT NULL CHECK (line_count > 0),
+    PRIMARY KEY (run_id, organization, repository, blamed_file_path, commit_sha)
+);
+CREATE INDEX IF NOT EXISTS blame_commit_summary_member_idx
+    ON horizon_gt_features.blame_commit_summary (run_id, authentik_user_pk) WHERE eligible;
+CREATE INDEX IF NOT EXISTS blame_commit_summary_repo_idx
+    ON horizon_gt_features.blame_commit_summary (organization, repository, run_id);
+
 -- Each existing metric table is a run snapshot. Re-running a step replaces
 -- only that run's rows, including replacing them with an empty result.
 CREATE TABLE IF NOT EXISTS horizon_gt_features.file_ownership (
@@ -316,17 +341,35 @@ BEGIN
 END
 $$;
 
--- Older runs used `running`, which could remain set after Dagster failed. The
--- manifest only claims `complete` after the final write succeeds; all other
--- states are explicitly incomplete.
+-- Fail closed on incompatible legacy pipeline manifest constraints. Never
+-- rewrite legacy rows or drop a constraint while applying schema.sql.
 DO $$
+DECLARE
+    constraint_def TEXT;
 BEGIN
-    ALTER TABLE horizon_gt_features.pipeline_runs
-        DROP CONSTRAINT IF EXISTS pipeline_runs_status_check;
-    ALTER TABLE horizon_gt_features.pipeline_runs
-        DROP CONSTRAINT IF EXISTS pipeline_runs_check1;
-    UPDATE horizon_gt_features.pipeline_runs
-        SET status = 'incomplete' WHERE status = 'running';
+    FOR constraint_def IN
+        SELECT pg_get_constraintdef(oid)
+        FROM pg_constraint
+        WHERE conrelid = 'horizon_gt_features.pipeline_runs'::regclass
+          AND contype = 'c'
+    LOOP
+        IF constraint_def LIKE '%status%' AND (
+             constraint_def NOT LIKE '%complete%'
+             OR constraint_def NOT LIKE '%incomplete%'
+             OR constraint_def LIKE '%running%'
+             OR constraint_def LIKE '%failed%'
+             OR constraint_def LIKE '%pending%'
+           ) THEN
+            RAISE EXCEPTION 'Incompatible legacy pipeline_runs constraint (%); migration required before applying Horizon schema', constraint_def;
+        END IF;
+        IF constraint_def LIKE '%completed_at%' AND
+           (constraint_def NOT LIKE '%complete%' OR constraint_def NOT LIKE '%incomplete%') THEN
+            RAISE EXCEPTION 'Incompatible legacy pipeline_runs completion constraint (%); migration required before applying Horizon schema', constraint_def;
+        END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM horizon_gt_features.pipeline_runs WHERE status NOT IN ('incomplete','complete')) THEN
+        RAISE EXCEPTION 'Legacy pipeline_runs contains noncanonical status values; migration required before applying Horizon schema';
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'horizon_gt_features.pipeline_runs'::regclass
@@ -350,17 +393,34 @@ END
 $$;
 
 DO $$
+DECLARE
+    pk_columns TEXT[];
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conrelid = 'horizon_gt_features.pr_linked_commit_messages'::regclass
-          AND conname = 'pr_linked_commit_messages_run_pkey'
-    ) THEN
-        ALTER TABLE horizon_gt_features.pr_linked_commit_messages
-            DROP CONSTRAINT IF EXISTS pr_linked_commit_messages_pkey;
+    SELECT array_agg(a.attname ORDER BY keys.ordinality)
+    INTO pk_columns
+    FROM pg_constraint c
+    CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS keys(attnum, ordinality)
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = keys.attnum
+    WHERE c.conrelid = 'horizon_gt_features.pr_linked_commit_messages'::regclass
+      AND c.contype = 'p';
+    IF pk_columns IS NULL THEN
+        IF EXISTS (
+            SELECT 1
+            FROM horizon_gt_features.pr_linked_commit_messages
+            WHERE dagster_run_id IS NULL OR organization IS NULL OR repository IS NULL
+               OR pull_request_number IS NULL OR commit_sha IS NULL
+        ) OR EXISTS (
+            SELECT 1 FROM horizon_gt_features.pr_linked_commit_messages
+            GROUP BY dagster_run_id, organization, repository, pull_request_number, commit_sha
+            HAVING count(*) > 1
+        ) THEN
+            RAISE EXCEPTION 'Legacy PR-linked commit table cannot safely add its expected primary key; migration required before applying Horizon schema';
+        END IF;
         ALTER TABLE horizon_gt_features.pr_linked_commit_messages
             ADD CONSTRAINT pr_linked_commit_messages_run_pkey
             PRIMARY KEY (dagster_run_id, organization, repository, pull_request_number, commit_sha);
+    ELSIF pk_columns <> ARRAY['dagster_run_id','organization','repository','pull_request_number','commit_sha']::TEXT[] THEN
+        RAISE EXCEPTION 'Incompatible legacy PR-linked commit primary key (%); migration required before applying Horizon schema', pk_columns;
     END IF;
 END
 $$;
