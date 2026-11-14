@@ -8,6 +8,7 @@ from dagster import AssetKey
 
 OWNER = "yash.ponnaganti@gmail.com"
 SCHEMA = "horizon_gt_features"
+HORIZON_SCHEMAS = frozenset({SCHEMA, "horizon_projects", "horizon_ranking", "horizon_api"})
 
 # name: (ordered stage, owning specification, plain-English purpose)
 LAYOUT = {
@@ -50,11 +51,17 @@ LAYOUT = {
 
 
 def key_replacements(assets):
-    """Map all registered keys to their actual Postgres schema namespace."""
-    return {
-        key: AssetKey([SCHEMA, key.path[-1]])
-        for asset in assets for key in asset.keys
-    }
+    """Prefix legacy source keys while preserving explicitly declared domains."""
+    replacements = {}
+    for asset in assets:
+        for key in asset.keys:
+            if len(key.path) > 1 and key.path[0] in HORIZON_SCHEMAS:
+                replacements[key] = key
+            elif len(key.path) == 1 and key.path[0] in LAYOUT:
+                replacements[key] = AssetKey([SCHEMA, key.path[0]])
+            else:
+                raise ValueError(f"New Horizon asset needs an explicit supported schema prefix: {key}")
+    return replacements
 
 
 def normalize_assets(assets):
@@ -66,8 +73,24 @@ def normalize_assets(assets):
 
         def describe(spec):
             name = spec.key.path[-1]
-            if name not in LAYOUT:
-                raise ValueError(f"Asset lacks explicit graph presentation metadata: {name}")
+            schema = spec.key.path[0]
+            if schema != SCHEMA or name not in LAYOUT:
+                feature = spec.tags.get("spec", "")
+                group = spec.group_name
+                if (not feature.startswith("T") or not spec.description
+                        or not spec.owners or not spec.kinds
+                        or len(group) < 4 or not group[:2].isdigit() or group[2] != "_"):
+                    raise ValueError(
+                        f"New Horizon asset needs spec, description, owners, kinds and an ordered group: {spec.key}"
+                    )
+                description = spec.description
+                if not description.startswith(feature + ": "):
+                    description = f"{feature}: {description}"
+                return spec.replace_attributes(
+                    description=description,
+                    kinds=set(spec.kinds) | {"python"},
+                    metadata={**spec.metadata, "schema": schema, "stage": group},
+                )
             group, feature, purpose = LAYOUT[name]
             kinds = set(spec.kinds) | {"python"}
             if name.startswith("persist_") or name in {"feature_store_schema", "pipeline_run_started", "pipeline_run_completed", "prune_blame_lines"}:

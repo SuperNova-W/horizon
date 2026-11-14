@@ -1,5 +1,19 @@
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
+## Full active-ladder work resumed — 2026-11-14
+
+Yash clarified that all active features must be completed. The earlier five-feature
+packet is a verified foundation, not whole-project completion. Current scope is in
+`autonomous-delivery.md`; all active Tracks 3–6 are now authorized. Preserve the
+four prior exclusions and no-hosting rule. The full implemented-code publication
+gate must close after the remaining real implementations and local integration pass.
+
+Dagster orientation is horizontal and was verified after reload. Shared graph wiring
+now preserves explicit keys in source, project, ranking and serving schemas while
+requiring labels and ordered groups on new assets. The existing 35-asset graph is
+unchanged. Master local verification: 94 tests passed, zero skips, including an
+actual cross-schema dependency/check execution fixture.
+
 Later autonomous-delivery scope and policy changes are recorded in
 [`autonomous-delivery.md`](autonomous-delivery.md). In particular T7.1 is cancelled, aliases are
 deferred, T7.D/hosting are skipped, and the real complete-pipeline gate stays open. Feature-specific
