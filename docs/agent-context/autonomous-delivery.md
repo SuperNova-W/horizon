@@ -1,5 +1,9 @@
 # Binding delivery decisions — 2026-11-14
 
+## Latest user clarification: reuse everyone's Horizon work
+
+The user explicitly added: “Use everyone's existing code and features already part of horizon, including arshia's existing SOW upload feature. Do the rest of the project.” Reuse merged features, supplied bundles and existing implementations as the base, including Arshia's PR134 SOW upload, Michael's PR135 ranking setup and Taran's frontend/backend. Complete the missing features and end-to-end integration. Limit changes to reused features to necessary integration/contract/behavior fixes; do not redesign or recreate completed functionality. Preserve peer history and use existing components/infrastructure.
+
 ## Latest user instruction: reuse Taran's code
 
 The user explicitly reiterated: “Use Taran's existing frontend and backend code. Dont redo any work that was already part of the repo.” Keep the existing Horizon frontend/backend as the base. Extend existing components, routes, providers, transport, query hooks and FastAPI lifecycle/database seams; implement only missing features and necessary contract/bug fixes. Audit and consolidate duplicate interfaces/adapters instead of creating parallel stacks or redesigning completed work. Previously approved public-access removals and all other session exclusions remain in force. The Track6 reuse audit must map changes to the existing source before further frontend/backend work.
