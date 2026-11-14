@@ -1,5 +1,15 @@
 # Binding delivery decisions — 2026-11-14
 
+## Scope correction from Yash — 2026-11-14
+
+Yash clarified that completion means the entire active Horizon feature ladder, not only the five features delivered previously. All remaining active Tracks3–6 features are now authorized, including local integration and fixes to reused peer work. Reuse merged code, supplied bundles and existing PR implementations; do not duplicate or overwrite remote work. The prior exclusion of teammate features is superseded. The previous delivery remains a verified dependency baseline at641d8fa.
+
+The goal now includes actual survey/SOW ingestion, project calculations, rankings, publication, APIs and web flows, with a complete local end-to-end pipeline through real implementations. Boundary fixtures/stubbed APIs remain allowed; fake computed-stage outputs or no-op publishers do not count. The real implemented-code integration gate must close when those implementations pass, rather than remain open merely because they were formerly outside scope. Hosting remains excluded, so a local complete pipeline does not claim a hosted live app.
+
+Dagster must read sequentially LEFT TO RIGHT. Use horizontal orientation and real declared stage dependencies; preserve valid concurrency inside a stage and never invent dependencies solely to draw arrows. The final full graph must connect real source ingestion through project/ranking publication.
+
+Prior exclusions still apply: defer T1.3 identity aliases/edges, skip T7.D and removedT7.1, holdT6.7, and do no hosting/container packaging/deployment. Continue without questions. No pushes, PR creation, merges, tracker writes or teammate messages. Local synthetic sources only; stub Claude/Slack; additive live Supabase schema changes through the schema asset only. Preserve secrets, raw respondent attribution and existing live rows. New agent commits use Yash's required authorship; preserve reused peers' original history rather than rewriting their remote branches.
+
 These are Yash's latest instructions and supersede conflicting earlier context and specifications.
 
 - The live Horizon PR Ladder spreadsheet is authoritative. The older `features/README.md` still contains superseded access language; use the sheet's current Scope cells. Do not edit the sheet or its Done checkboxes.
