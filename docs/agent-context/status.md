@@ -1,5 +1,24 @@
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
+## T4.2 code, consistency and tenure metrics (2026-11-14)
+
+Feature branch `t4-2-code-consistency-tenure` (base `a9aa2aba3f64867cc8eaf723c25475f0fc2a0e12`)
+implements pure T4.2 metrics, a guarded transactional writer and the `horizon_ranking/code_and_tenure_metrics`
+Dagster asset. The full `./nx run horizon-dag:check` passed 162 tests, 0 failed, 0 skipped,
+with build and Ruff clean using the feature suite database `127.0.0.1:55455/horizon_t42_agent`.
+The actual `./nx run horizon-dag:fixture-t73` materialized 38/38 available assets and all
+required source/ranking/T4.2 checks passed on the separate fixture database
+`127.0.0.1:55458/horizon_t42_agent_fixture`. Final main run:
+`313b8b30-e8a3-4656-9e1a-c6b17ab59cb5`; multi-project metrics run:
+`9f02aa59-71e3-4514-a19b-4e4586d9f304` (four ranked rows). SQL spot checks confirmed
+one row per applicable metric/member, selected organization/repository source run IDs, real
+values for the resolved fixture engineer, and reasoned NULLs for unresolved / unfinished metrics.
+The optional survey and SOW source-contract freshness checks were false because those source
+features are not yet registered; they are outside T4.2's metric inputs. CUA review on isolated
+Dagster port 3055 covered global lineage, both ranking groups, `horizon_weekly`, T4.2 definition
+metadata and the successful 38-asset/21-check run timeline. Root's 3054 tab is untouched. No
+live database or external source was used.
+
 ## Full active-ladder work resumed — 2026-11-14
 
 Yash clarified that all active features must be completed. The earlier five-feature

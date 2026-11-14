@@ -1,5 +1,38 @@
 # Review notes: what was tested, what was found, what drifted from the spec
 
+## T4.2 — 2026-11-14
+
+- Added a reusable `MetricValue` dataclass and a shared metric-row replacement helper. The
+  T4.2 asset takes a row lock and calls T4.1's `assert_run_writable` before writing metrics
+  for a running run. Replays of a terminal run with previously persisted T4.2 rows are
+  read-only; a terminal run with no prior T4.2 rows fails closed. Only T4.2 metric keys are
+  replaced.
+- Resolved identity is separate from eligible activity weeks: a docs/lockfile-only resolved
+  row establishes a real zero for eligible code, while it does not add an active week. A
+  member with no resolved rows gets `no_resolved_git_identity`; their activity ratio is NULL
+  under that identity-missing rule. `end_loading` remains `semester_not_finished` until local
+  `as_of` reaches the actual `projects.window_end`, even though T4.1 caps ranked snapshot
+  `window_end` at `as_of`.
+- Hand-checked fixtures cover the exact 36–45 ISO-week range, an after-as_of PR, default
+  branch zero-line activity, distinct commit/repository identity, inclusive 21-day start,
+  no-eligible-lines and no-resolved-identity reasons, actual semester end, team denominator,
+  and tenure. `horizon-dag:check`: 162 passed, zero failed/skipped.
+- Actual Dagster fixture `horizon_weekly` persisted T2.5/T2.6 rows, then the T4.1 snapshot
+  and T4.2 metrics; no computed metric rows were seeded. See status.md for run IDs. The
+  primary project's data came from actual source assets and temporary Git. The broader
+  multi-project fixture uses synthetic upstream contracts for its additional project rows.
+- T4.2 says no resolved Git identity makes all code metrics NULL, and also says
+  `active_week_ratio` is zero for a nonempty week denominator with no active weeks. The
+  implementation applies the identity-missing rule first: zero consistency is reported for
+  known resolved activity without eligible active weeks; complete identity absence is NULL
+  with its explicit reason.
+- The activity source is additionally bounded by the exact `as_of` timestamp before local
+  calendar-day week calculation, so a same-day future timestamp cannot create a week. Blame
+  identity presence is restricted to eligible summary rows from the ranking run's pinned
+  repository source run; latest activity presence remains latest-state and counts any resolved
+  row at or before `as_of`, including zero-eligible-lines default-branch activity. Regression
+  fixtures cover both same-day-after-as_of activity and ineligible/unpinned blame rows.
+
 ## T3.1 local implementation (2026-11-14)
 
 - Implements the exact sheet response, including only projects matching the requested season;

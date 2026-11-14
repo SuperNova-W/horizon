@@ -50,6 +50,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_gt_features", "persist_project_sources"]),
     AssetKey(["horizon_ranking", "ranking_run"]),
     AssetKey(["horizon_ranking", "ranked_members"]),
+    AssetKey(["horizon_ranking", "code_and_tenure_metrics"]),
 }
 
 
@@ -111,6 +112,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["identity_clusters"] < groups["engineering_contribution"]
     assert groups["feature_store_schema"] < groups["peopleportal_projects"]
     assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
+    assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     weekly = repository.get_job("horizon_weekly")
     assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
     assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"
@@ -138,6 +140,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "expected_repository_pipeline_freshness"),
         (AssetKey(["horizon_ranking", "ranking_run"]), "ranking_source_provenance"),
         (AssetKey(["horizon_ranking", "ranked_members"]), "ranked_member_snapshot_integrity"),
+        (AssetKey(["horizon_ranking", "code_and_tenure_metrics"]), "code_tenure_metric_integrity"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "survey_source_contract_freshness"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "sow_source_contract_freshness"),
     }

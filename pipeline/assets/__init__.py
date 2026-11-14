@@ -49,6 +49,7 @@ from .persistence import (
     persist_member_repository_ownership,
     persist_pr_linked_commit_messages,
 )
+from .ranking_metrics import code_and_tenure_metrics, code_tenure_metric_integrity
 from .project_sources import (
     ProjectSourcesConfig,
     blame_run_requests,
@@ -79,6 +80,8 @@ __all__ = [
     "eligible_file_ownership",
     "engineering_contribution",
     "feature_store_schema",
+    "code_and_tenure_metrics",
+    "code_tenure_metric_integrity",
     "pipeline_run_completed",
     "pipeline_run_started",
     "persist_blame_records",

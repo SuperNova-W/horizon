@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from .members import ProjectMemberRow, ProjectRow, RankedMember
 from .rubric import LoadedRubric
 from .sources import CompleteRun
+from .metrics_code import CODE_TENURE_METRIC_KEYS, MetricValue
 
 
 class RubricChangedError(RuntimeError):
@@ -324,6 +325,26 @@ def count_ranked_members(connection: psycopg.Connection, ranking_run_id: str) ->
         (ranking_run_id,),
     ).fetchone()
     return row[0]
+
+
+def replace_metric_values(connection: psycopg.Connection, ranking_run_id: str, rows: Sequence[tuple[str, str, str, MetricValue]], *, metric_keys: Sequence[str]) -> int:
+    """Atomically replace a feature's metric keys in a writable ranking run."""
+    from psycopg.types.json import Jsonb
+
+    assert_run_writable(connection, ranking_run_id)
+    keys = set(metric_keys)
+    if not keys or any(metric.metric_key not in keys for *_prefix, metric in rows):
+        raise ValueError("Metric rows must use only the explicitly replaced feature keys.")
+    if len({(user_pk, project_pk, metric.metric_key) for user_pk, project_pk, _bucket, metric in rows}) != len(rows):
+        raise ValueError("Feature metric rows must be unique per member, project and metric key.")
+    connection.execute("DELETE FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key = ANY(%s)", (ranking_run_id, list(keys)))
+    if rows:
+        with connection.cursor() as cursor:
+            cursor.executemany("""INSERT INTO horizon_ranking.metric_values
+                (ranking_run_id,authentik_user_pk,project_pk,bucket_key,metric_key,raw_value,missing_reason,evidence)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                [(ranking_run_id, user_pk, project_pk, bucket, metric.metric_key, metric.raw_value, metric.missing_reason, Jsonb(metric.evidence)) for user_pk, project_pk, bucket, metric in rows])
+    return len(rows)
 
 
 def replace_ranked_members(

@@ -40,6 +40,8 @@ from .assets import (
     persist_member_pr_review_counts,
     persist_member_repository_ownership,
     persist_pr_linked_commit_messages,
+    code_and_tenure_metrics,
+    code_tenure_metric_integrity,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
@@ -115,6 +117,7 @@ _ORIGINAL_ASSETS = [
         prune_blame_lines,
         ranking_run,
         ranked_members,
+        code_and_tenure_metrics,
     ]
 (
     peopleportal_projects,
@@ -154,6 +157,7 @@ _ORIGINAL_ASSETS = [
     prune_blame_lines,
     ranking_run,
     ranked_members,
+    code_and_tenure_metrics,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -193,6 +197,7 @@ ALL_ASSETS = [
     prune_blame_lines,
     ranking_run,
     ranked_members,
+    code_and_tenure_metrics,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -215,6 +220,7 @@ ALL_CHECKS = normalize_checks([
         sow_source_contract_freshness,
         ranking_source_provenance,
         ranked_member_snapshot_integrity,
+        code_tenure_metric_integrity,
     ], _ORIGINAL_ASSETS)
 
 PROJECT_SOURCE_ASSETS = [
@@ -233,8 +239,8 @@ ingest_project_sources = define_asset_job(
 
 weekly_ranking = define_asset_job(
     "weekly_ranking",
-    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members),
-    description="T4.1: Open one semester ranking run and snapshot the source roster using its configured freshness check.",
+    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics),
+    description="T4.1–T4.2: Open a ranking run, snapshot the roster and calculate code, consistency and tenure metrics.",
 )
 weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
@@ -249,7 +255,7 @@ weekly_sources = define_asset_job(
 horizon_weekly = define_asset_job(
     "horizon_weekly",
     selection=AssetSelection.all(),
-    description=("T7.3: Available source, repository and T4.1 ranking snapshot graph for one configured org/repo; "
+    description=("T7.3: Available source, repository and T4.1–T4.2 ranking graph for one configured org/repo; "
                  "all-club execution uses weekly_sources and repository fan-out. Project scoring and publication "
                  "remain unavailable until their owning features land."),
 )
@@ -269,7 +275,7 @@ def weekly_sources_schedule(context):
 blame_ownership = define_asset_job(
     "blame_ownership",
     selection=AssetSelection.assets(*ALL_ASSETS)
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, ranking_run, ranked_members),
+    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, ranking_run, ranked_members, code_and_tenure_metrics),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 
