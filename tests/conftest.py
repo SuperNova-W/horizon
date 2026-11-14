@@ -28,6 +28,9 @@ _DISPOSABLE_TARGETS = {
     ("55447", "horizon"), ("55448", "horizon_verify"),
     ("55452", "horizon_ranking_verify"), ("55453", "horizon_t41_boss"),
     ("55454", "horizon_ranking_fixture"),
+    ("55455", "horizon_t42_agent"), ("55456", "horizon_t42_boss"),
+    ("55457", "horizon_t42_master"), ("55458", "horizon_t42_agent_fixture"),
+    ("55459", "horizon_t42_boss_fixture"), ("55460", "horizon_t42_master_fixture"),
 }
 _ROUTING_ENV = {"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
                 "PGSERVICE", "PGSERVICEFILE"}

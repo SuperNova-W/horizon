@@ -9,6 +9,12 @@ from conftest import validate_local_test_database
 @pytest.mark.parametrize("dsn", [
     "postgresql://postgres@127.0.0.1:55448/horizon_verify",
     "postgresql://postgres@localhost:55452/horizon_ranking_verify",
+    "postgresql://postgres@127.0.0.1:55455/horizon_t42_agent",
+    "postgresql://postgres@127.0.0.1:55456/horizon_t42_boss",
+    "postgresql://postgres@127.0.0.1:55457/horizon_t42_master",
+    "postgresql://postgres@127.0.0.1:55458/horizon_t42_agent_fixture",
+    "postgresql://postgres@127.0.0.1:55459/horizon_t42_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55460/horizon_t42_master_fixture",
 ])
 def test_reserved_disposable_pipeline_targets_are_accepted_without_connecting(monkeypatch, dsn):
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Validation must not connect."))
