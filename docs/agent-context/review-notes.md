@@ -1,0 +1,87 @@
+# Review notes: what was tested, what was found, what drifted from the spec
+
+## #140 (merged 2026-11-14): Track 4 integration bugs in the API and web UI
+
+Found by running Taran's API and web UI against a local Postgres seeded with Track 4 shaped data.
+Fixed in `horizon/server` and `horizon/webui`; 6 regression tests added; `openapi.json`
+regenerated.
+
+- `Run.status` accepted only some values; it is now `Literal["running","scored","published","failed"]`
+  (matches `horizon_ranking.ranking_runs`). `RankingRow.status` is
+  `["ranked","insufficient_data","group_too_small"]`.
+- `select_run` could pick an unpublished run; it now filters `status == "published"`.
+- Unranked rows are sorted by `name.casefold()` after ranked rows (spec: "unranked rows by name").
+- Member history returned runs newer than the selected run; it is now limited to runs with
+  `(as_of, id) <= selected`.
+- `bucket_scores` arrives as a JSON mapping; a before-validator accepts it. `weight` and
+  `comparison_group_label` are optional.
+- psycopg: `prepare_threshold=None` (required by Supabase's transaction pooler).
+- Starlette `HTTPException`s now use the `{error: {code, message}}` envelope.
+- Web UI: the auth adapter exposes `getAccessToken`, and the API client sends
+  `Authorization: Bearer <token>` with `credentials: 'omit'` (it relied on cookies before).
+- Deliberate drift: the API is served under `/api/...` as Taran built it, not `/api/v1/...` as in
+  T6.2. Moving to `/api/v1` is still open.
+
+## T4.1, Michael (PR #135, auto-closed; to be re-opened)
+
+- Tested in a container on top of T1.1: schema applies twice cleanly, ranking runs work on T1.1
+  data, 81 tests pass with both branches stacked.
+- **Bug:** a tech lead on two projects gets two `ranked_members` rows and is counted twice in the
+  club-wide tech-lead comparison group (group size and percentiles are off). Decide whether a
+  person appears once in `club:tech_lead` (for example their primary project) or whether group
+  size counts distinct people; then fix and add a test.
+
+## #134, Arshia: T5.2 SOW upload (approved 2026-11-14, not merged)
+
+Tested on staging on 2026-11-14:
+- Upload URL 200, confirm 201; the S3 object was 133,666 bytes, `application/pdf`, starting with
+  `%PDF-1.5`.
+- Delete removes both the Mongo record and the S3 object (DELETE 204, Mongo count 0, S3 404).
+  An earlier "delete doesn't work" report turned out to be an unaccepted confirm dialog.
+- `/api/horizon/sows` returns 401 with no token and with a wrong token.
+- Not confirmed: rejection of a fake PDF (wrong signature) and the presigned download link.
+
+Requested changes:
+- Prettier fails on 5 files; run `npx prettier@3.9.10 --write` on them.
+- `storage.remove(...).catch(() => undefined)` silently ignores S3 delete failures; log them
+  (and consider failing the request).
+- The `horizon` service-token scheme overlaps with Mohammed's T3.1; agree on one implementation.
+
+## #123, Taran (original T6.1/T6.2 PR)
+
+Superseded. Its content landed through #132, #133 and #140. Remaining review points from
+2026-11-08 that still apply to T6.2/T6.3 work: read `horizon_api` tables (not a stub store);
+`/api/v1` with the T6.2 parameters and envelope; return member documents unchanged; add
+`rankings/runs`, ETag and `stale`; an async pool with `prepare_threshold=None`; T7.1 auth and the
+audit log; keep frontend and API in separate PRs.
+
+## T1.1, Yash (branch `t1-1-project-sources`, not pushed)
+
+Implementation choices worth knowing:
+- `resolve_gitea_login(login, roster)` compares case-insensitively and returns `None` when two
+  roster users match (never guesses).
+- Review requests: team requests and removed requests (`review_request_removed`) are skipped; only
+  user requests are stored.
+- Members and repositories that disappear from a project are deleted on the next write (latest
+  state), per project.
+- Settings: `HORIZON_PEOPLEPORTAL_BASE_URL`, `HORIZON_PEOPLEPORTAL_SERVICE_TOKEN` (alias
+  `HORIZON_SERVICE_TOKEN`), `HORIZON_SEASON_TYPE`, `HORIZON_SEASON_YEAR`.
+- `semesters.yaml` holds FALL 2026 = 2026-08-31 to 2026-12-11, marked as placeholders.
+- Jobs: `ingest_project_sources`, and `blame_ownership` with `blame_run_requests()` yielding one
+  RunRequest per project repository.
+
+## T7.1, Yash (branch `t7-1-access-control`, not pushed)
+
+- `horizon/pipeline/access.sql` runs after `schema.sql` (from `storage.ensure_schema`) and is
+  idempotent. `horizon_access.apply_access()` enables RLS on every Horizon table (never FORCE),
+  revokes everything from `anon` and `authenticated`, grants the reader and writer roles and adds
+  `USING (true)` policies through `horizon_access.ensure_policy(...)`. Works when applied by a
+  non-superuser owner.
+- Server settings: the API database URL field is `api_database_url` and reads only
+  `HORIZON_API_DATABASE_URL`. (With pydantic-settings `populate_by_name`, a field named
+  `database_url` also picked up `HORIZON_DATABASE_URL`, which would have given the API the
+  pipeline's owner credentials.) Aliases `HORIZON_OIDC_ISSUER` and `HORIZON_OIDC_CLIENT_ID`; JWKS
+  defaults to `{issuer}/jwks/`.
+- Audit: middleware writes a row for 401/403 responses on `/api/rankings*` (allowed requests are
+  audited in the route), through `run_in_threadpool`.
+- The one-time `CREATE ROLE ... LOGIN PASSWORD` steps are in `horizon/docs/auth-setup.md`.

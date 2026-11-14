@@ -1,0 +1,87 @@
+# Horizon status (as of 2026-11-14, 04:00 ET)
+
+Update this file whenever something below changes. Dates are absolute.
+
+## On `master`
+
+| PR | What | Merged |
+|---|---|---|
+| #126 to #133 | The original Horizon branch, landed as 8 stacked, segmented PRs: blame validation and ownership models; Postgres storage; identity resolution, PR assets and the Authentik roster; local debug stack; pipeline plan and diagram; an older specs README; fail-closed ranking API foundation and audit; reference-aligned web UI | 2026-11-12 (squash, by IanCou) |
+| #140 | Horizon API and web: fixes for reading Track 4 runs and rows, bearer-token auth from the web UI, error envelope, 6 regression tests (details in `review-notes.md`) | 2026-11-14 (squash, commit `c7f3ed5`) |
+
+What that means in code:
+- `horizon/pipeline`: T1.2 and T2.1 to T2.4 (blame capture, ownership, PR review counts,
+  PR-linked commit messages) are done.
+- `horizon/server` (FastAPI, Nx `horizonserver`) and `horizon/webui` (React, Nx `horizonui`)
+  hold Taran's T6.1 shell and part of T6.2. Note the web app lives at `horizon/webui`, not
+  `horizon/web` as the T6.1 spec says.
+- Not on master yet: T1.1, T1.3, T2.5, T2.6, any of Track 3, Track 4 (no `horizon_ranking`
+  schema yet), Track 5 beyond the T5.1/T5.2 PRs below, T7.1 to T7.3.
+
+## Ready but not pushed (Yash must push; agents here cannot)
+
+Both were built and tested on 2026-11-13/14 and are committed locally as Yash. Git bundles are
+on Yash's Mac in `~/Documents/App Dev/Infra/horizon-land/` (`t1-1.bundle`, `t7-1.bundle`).
+
+| Branch | Commit | Feature | Tests |
+|---|---|---|---|
+| `t1-1-project-sources` | `43f9aa6` | **T1.1** project roster and Gitea PR source tables (6 tables, 4 assets, 3 checks, jobs `ingest_project_sources` and `blame_ownership`, `PeoplePortalClient`, `semesters.yaml`) | 45 pass; end-to-end run against fake People Portal and Gitea servers passes; stacked with Michael's T4.1, 81 pass |
+| `t7-1-access-control` | `4b65aa3` | **T7.1** access control: `access.sql` (RLS on every Horizon table, revokes from `anon`/`authenticated`, reader and writer grants and `USING (true)` policies), audit log, OIDC alias settings, `docs/auth-setup.md`, `test_grants.sql` | 65 pass with a local Postgres (62 without) |
+
+`t7-1-access-control` was stacked on the two #140 commits (`1a6215e`, `053eaad`). #140 is now
+squash-merged, so rebase before opening the PR:
+`git rebase --onto origin/master 053eaad t7-1-access-control`.
+Both PRs target `master` and need Ian's approval (see `workflow.md`).
+
+## Open PRs touching Horizon
+
+| PR | Author | Feature | State and next step |
+|---|---|---|---|
+| #134 | mamidannaarshia (Arshia) | T5.2 SOW upload + `/api/horizon/sows` | **Approved by Yash 2026-11-14.** Tested end to end on staging (upload, confirm, S3 object, delete, 401s). Before merging: someone with access clicks "Approve workflows to run" so CI runs; Arshia runs prettier on 5 files (CI will fail otherwise) and stops swallowing S3 delete errors. Merging deploys People Portal to prod. Overlaps Mohammed's T3.1 service-token auth. |
+| #135 | MichaelHiddenMB (Michael) | T4.1 ranking schema and runs | **Closed automatically** when its base branch was deleted during the #126–#133 landing. Michael must rebase onto master and open a new PR: `git rebase --onto origin/master 3f85620 t4-1-ranking-schema`. Expected tree after rebase: `e5f35ed`. Tested in a container (works on T1.1 data). One bug to fix: see `review-notes.md`. |
+| #141 | innovateshah | T5.3 SOW ingestion and Claude breakdown | Opened 2026-11-14. **Not reviewed yet.** 150 files / ~23k added lines, so it is probably based on an old branch rather than master; check the diff against master first. |
+| #124 | mamidannaarshia (Arshia) | T5.1 project health rubric proposal | Waiting on Yash's rubric decision. Decide, then merge or request changes. |
+| #123 | tvworks22 (Taran) | T6.1 + partial T6.2 (original PR) | Superseded by #132/#133 and #140. Close it with a short thank-you comment pointing at those PRs. |
+
+## Staging cleanup still to do (Ian's box, ask first)
+
+Staging is still running Arshia's #134 build (`people-portal:branch-staging/pr-134-sow-upload`).
+When testing is finished:
+1. Point `PP_IMAGE` back at `people-portal:branch-master` and force a redeploy (see
+   `staging.md`).
+2. Delete the temporary branch: `git push origin --delete staging/pr-134-sow-upload`.
+3. Remove the scratch file `/tmp/sow.txt` on the box.
+4. Tell Ian that an Authentik recovery link was generated for the admin user and that staging was
+   redeployed.
+
+Also leftover on origin: branch `horizon/land-segmented` (from the closed #125); safe to delete.
+
+## Next actions, in order
+
+1. Yash pushes T1.1 and T7.1 (commands in `workflow.md`), then open both PRs and ask Ian to
+   review.
+2. #134: approve the CI run, get the prettier fix, merge once green.
+3. Michael re-opens T4.1; verify, approve, squash-merge.
+4. Review #141 (T5.3).
+5. Close #123; decide on #124.
+6. Yash's next features: T2.5 and T2.6 (scheduled Nov 16 to 20), then T1.3 (Nov 20 to 23).
+7. Roll staging back (above).
+
+## Open questions for Yash
+
+- Has the `public`-schema change that came out of the T7.1 follow-up decisions (2026-11-14) been
+  run against the live Supabase database? Unconfirmed; ask Yash before assuming either way.
+  Either way, `access.sql` must be applied before any Horizon data is reachable through the
+  Supabase API.
+- T5.1 rubric choice (Arshia's proposal in #124). A reminder to ask was scheduled for Nov 16.
+- Should missing delivery data count as 0 instead of NULL? (No answer yet.)
+- A resolved member with Git activity but no surviving code gets real zeros, not NULL. Proposed,
+  not confirmed.
+- Delivery bias: owners come only from merged PRs, so unfinished tasks never count against
+  anyone. Proposed fix: take assignees from the SOW in T5.3. No answer yet.
+- Production hosting is undecided. Semester dates 2026-08-31 to 2026-12-11 are placeholders.
+
+## On hold
+
+- A one-shot local dev stack script for People Portal + Slack (`setup-dev-stack.sh`, on Yash's Mac
+  in `~/Documents/App Dev/Infra/`). Only syntax-checked; Yash paused this on 2026-11-14.
