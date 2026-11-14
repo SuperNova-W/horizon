@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -26,6 +27,7 @@ from pipeline.assets.persistence import (
     persist_pr_linked_commit_messages,
     prune_blame_lines,
 )
+from pipeline.assets.commit_history import persist_git_commit_history
 from pipeline.blame_parser import BlameRecord
 from pipeline.checks import summary_matches_blame
 from pipeline.identity import IdentityCluster
@@ -61,7 +63,8 @@ def run_t25_fixture(database_url: str, *, corrupt_summary: bool = False):
     roster = AuthentikRoster(
         [AuthentikUser("fixture-pk", "fixture", "author@example.test", "Fixture Author", True, at)], at
     )
-    capture = BlameCapture(org, repo, "main", "a" * 40, at, Path("fixture.blame"),
+    log_path = Path(os.devnull)
+    capture = BlameCapture(org, repo, "main", "a" * 40, at, Path("fixture.blame"), log_path, 0,
                            1, 1, 0, 0, 0, 256, ("src/app.py",), ())
     repository = Repository(org, repo, "file:///synthetic-only", "main")
     eligible_files = calculate_eligible_file_ownership([record], identities)
@@ -96,7 +99,10 @@ def run_t25_fixture(database_url: str, *, corrupt_summary: bool = False):
                     )
             return count
 
-    fake_assets = []
+    # Explicit synthetic parsed output keeps this legacy T2.5 corruption harness isolated.
+    def _empty_git_history():
+        return []
+    fake_assets = [asset(name="git_commit_history", key_prefix=["horizon_gt_features"])(_empty_git_history)]
     for name, value in inputs.items():
         def make_asset(asset_name, asset_value):
             def _asset():
@@ -120,6 +126,7 @@ def run_t25_fixture(database_url: str, *, corrupt_summary: bool = False):
             persist_engineering_contribution,
             persist_member_pr_review_counts,
             persist_pr_linked_commit_messages,
+            persist_git_commit_history,
             persist_blame_commit_summary,
             pipeline_run_completed,
             prune_blame_lines,

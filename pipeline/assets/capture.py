@@ -56,6 +56,8 @@ class BlameCapture:
     source_commit_sha: str
     retrieved_at: datetime
     path: Path
+    commit_log_path: Path
+    commit_log_records: int
     files_tracked: int
     files_captured: int
     files_skipped_binary: int
@@ -79,6 +81,8 @@ CAPTURE_SCHEMA = table_schema_from(
         "source_commit_sha": ("string", "Exact tip commit cloned and blamed."),
         "retrieved_at": ("datetime", "UTC time the blame capture completed."),
         "path": ("path", "File on disk holding the raw blame text."),
+        "commit_log_path": ("path", "File on disk holding raw default-branch commit history."),
+        "commit_log_records": ("int", "Record separators captured in the raw Git history."),
         "files_tracked": ("int", "Files git tracks in the clone, before any skipping."),
         "files_captured": ("int", "Files that produced blame output and reached the capture."),
         "files_skipped_binary": ("int", "Files skipped as binary -- no lines to attribute."),
@@ -123,6 +127,7 @@ def blame_capture(
         )
 
     destination = workspace.capture_path(context.run.run_id, gitea_repository)
+    log_destination = workspace.commit_log_path(context.run.run_id, gitea_repository)
 
     tracked = 0
     captured = 0
@@ -136,6 +141,8 @@ def blame_capture(
         paths = workspace.list_tracked_files(clone)
         tracked = len(paths)
         source_commit_sha = workspace.head_commit_sha(clone)
+        raw_log = workspace.commit_log(clone)
+        log_destination.write_text(raw_log, encoding="utf-8")
         context.log.info("%s: %d tracked files", gitea_repository.slug, tracked)
 
         with destination.open("w", encoding="utf-8") as handle:
@@ -184,6 +191,8 @@ def blame_capture(
         source_commit_sha=source_commit_sha,
         retrieved_at=retrieved_at,
         path=destination,
+        commit_log_path=log_destination,
+        commit_log_records=raw_log.count("\x1e"),
         files_tracked=tracked,
         files_captured=captured,
         files_skipped_binary=skipped_binary,
@@ -205,6 +214,8 @@ def blame_capture(
             "source_commit_sha": MetadataValue.text(capture.source_commit_sha),
             "retrieved_at": MetadataValue.text(capture.retrieved_at.isoformat()),
             "capture_path": MetadataValue.path(str(capture.path)),
+            "commit_log_path": MetadataValue.path(str(capture.commit_log_path)),
+            "commit_log_records": MetadataValue.int(capture.commit_log_records),
             "files_tracked": MetadataValue.int(capture.files_tracked),
             "files_captured": MetadataValue.int(capture.files_captured),
             "files_skipped_binary": MetadataValue.int(capture.files_skipped_binary),

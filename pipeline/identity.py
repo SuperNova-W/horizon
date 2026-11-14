@@ -10,6 +10,7 @@ from typing import Protocol
 
 from .blame_parser import BlameRecord
 from .resources import AuthentikRoster, PullRequestCommit
+from .commit_log_parser import GitCommit
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class IdentityCluster:
     pull_request_commit_count: int
     source_name: str
     source_retrieved_at: datetime
+    git_commit_count: int = 0
 
 
 PEOPLEPORTAL_ROSTER_SOURCE = "peopleportal_authentik_onboarded_users"
@@ -35,6 +37,7 @@ def resolve_git_identities(
     blame_records: list[BlameRecord],
     roster: AuthentikRoster,
     pull_request_commits: Sequence[PullRequestCommit] = (),
+    commit_history: Sequence[GitCommit] = (),
 ) -> list[IdentityCluster]:
     """Resolve only a unique, exact Git-email to Authentik-email match.
 
@@ -56,6 +59,11 @@ def resolve_git_identities(
     for commit in pull_request_commits:
         identity = (commit.author_name, commit.author_email)
         evidence.setdefault(identity, Counter())["gitea_pr_commit"] += 1
+    for commit in commit_history:
+        identity = (commit.author_name, commit.author_email)
+        evidence.setdefault(identity, Counter())["git_log"] += 1
+        for coauthor in commit.coauthors:
+            evidence.setdefault((coauthor.name, coauthor.email), Counter())["git_log_coauthor"] += 1
 
     raw_identities = sorted(
         evidence,
@@ -83,6 +91,7 @@ def resolve_git_identities(
                 pull_request_commit_count=evidence[(author_name, author_email)][
                     "gitea_pr_commit"
                 ],
+                git_commit_count=evidence[(author_name, author_email)]["git_log"],
                 source_name=PEOPLEPORTAL_ROSTER_SOURCE,
                 source_retrieved_at=roster.retrieved_at,
             )

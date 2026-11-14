@@ -1109,6 +1109,20 @@ class GitWorkspace(ConfigurableResource):
         directory.mkdir(parents=True, exist_ok=True)
         return directory / f"{_path_safe(repository.slug)}.blame.txt"
 
+    def commit_log_path(self, run_id: str, repository: Repository) -> Path:
+        """Raw default-branch history capture beside the blame capture."""
+        directory = self.resolve_root() / "captures" / _path_safe(run_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory / f"{_path_safe(repository.slug)}.log.txt"
+
+    def commit_log(self, clone: Path) -> str:
+        """Capture full non-merge history while the full clone is alive."""
+        result = run_git([
+            "-C", str(clone), "log", "--no-merges", "--no-renames", "--numstat",
+            "--date=unix", "--format=%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%s%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x1d)",
+        ], timeout=self.blame_timeout_seconds)
+        return result.stdout
+
     @contextmanager
     def clone(self, repository: Repository) -> Iterator[Path]:
         """Clone the default branch into a scratch directory for the duration.

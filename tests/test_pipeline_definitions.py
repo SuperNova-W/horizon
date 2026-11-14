@@ -18,6 +18,8 @@ ASSET_KEYS = {
     AssetKey("gitea_pull_request_reviews"),
     AssetKey("gitea_pull_request_commits"),
     AssetKey("blame_capture"),
+    AssetKey(["horizon_gt_features", "git_commit_history"]),
+    AssetKey(["horizon_gt_features", "persist_git_commit_history"]),
     AssetKey("blame_records"),
     AssetKey("file_ownership"),
     AssetKey("member_repository_ownership"),
@@ -91,6 +93,8 @@ def test_each_layer_is_its_own_group():
         "gitea_pull_request_reviews": "01_sources",
         "gitea_pull_request_commits": "01_sources",
         "blame_capture": "02_capture",
+        "horizon_gt_features/git_commit_history": "03_parse",
+        "horizon_gt_features/persist_git_commit_history": "07_database",
         "blame_records": "03_parse",
         "file_ownership": "05_ownership",
         "member_repository_ownership": "05_ownership",
@@ -128,6 +132,8 @@ def test_every_check_is_registered_against_its_asset():
     assert {(key.asset_key, key.name) for key in checks} == {
         (AssetKey("blame_capture"), "capture_is_non_empty"),
         (AssetKey("blame_capture"), "capture_accounts_for_every_tracked_file"),
+        (AssetKey(["horizon_gt_features", "git_commit_history"]), "commit_log_parses_completely"),
+        (AssetKey(["horizon_gt_features", "git_commit_history"]), "blame_summary_commits_in_history"),
         (AssetKey("blame_records"), "records_carry_every_field"),
         (AssetKey("blame_records"), "records_parse_completely"),
         (AssetKey(["horizon_gt_features", "persist_blame_commit_summary"]), "summary_matches_blame"),
@@ -179,10 +185,15 @@ def test_persistence_assets_depend_on_schema_setup_and_computed_rows():
         assert AssetKey("feature_store_schema") in deps_of(persistence_asset)
         assert AssetKey(data_asset) in deps_of(persistence_asset)
         assert AssetKey("pipeline_run_started") in deps_of(persistence_asset)
+    history_key = AssetKey(["horizon_gt_features", "persist_git_commit_history"])
+    assert AssetKey("feature_store_schema") in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
+    assert AssetKey(["horizon_gt_features", "git_commit_history"]) in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
+    assert AssetKey("pipeline_run_started") in defs.get_repository_def().assets_defs_by_key[history_key].asset_deps[history_key]
     assert AssetKey("feature_store_schema") in deps_of("pipeline_run_started")
     assert AssetKey("blame_capture") in deps_of("pipeline_run_started")
     assert AssetKey("authentik_users") in deps_of("pipeline_run_started")
     assert AssetKey("pipeline_run_started") in deps_of("pipeline_run_completed")
+    assert AssetKey(["horizon_gt_features", "persist_git_commit_history"]) in deps_of("pipeline_run_completed")
     assert all(
         AssetKey(name) in deps_of("pipeline_run_completed")
         for name in persistence_assets

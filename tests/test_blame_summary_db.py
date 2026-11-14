@@ -54,6 +54,14 @@ def _cleanup_fixture_runs(connection):
         WHERE run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
     """)
     connection.execute("""
+        DELETE FROM horizon_gt_features.pr_linked_commit_messages
+        WHERE dagster_run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
+    """)
+    connection.execute("""
+        DELETE FROM horizon_gt_features.blame_commit_summary
+        WHERE run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
+    """)
+    connection.execute("""
         DELETE FROM horizon_gt_features.blame_records
         WHERE run_id IN (SELECT run_id FROM horizon_gt_features.pipeline_runs WHERE organization LIKE 'fixture-%')
     """)

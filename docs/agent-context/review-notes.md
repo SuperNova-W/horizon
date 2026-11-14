@@ -138,3 +138,20 @@ legacy manifest constraints, noncanonical legacy statuses, or a different PR com
 This is shared live-application safety drift discovered during T2.5, not part of T2.5's summary
 data model. The live database must be inspected and any required migration handled deliberately;
 no production operation was performed by this branch.
+
+
+## T2.6, Yash (commit history and co-authors)
+
+- Raw default-branch `git log` output is captured beside blame while the full clone is alive;
+  parsed runs can be repeated from that log without another clone. Incomplete headers/numstat
+  rows fail closed, while malformed co-author trailers are counted and skipped.
+- Deliberate view SQL improvement: the contract is one activity row per person/organization/
+  repository/commit. The view deduplicates a primary author also listed as a co-author and multiple
+  co-author emails resolving to the same Authentik PK, preferring the author credit. PR fallback
+  is suppressed only by a currently active default-branch commit, so a force-pushed-away commit
+  can remain visible through its PR history. A squash PR's original commits remain `pr_branch`.
+- Latest-state limitation: a later run marks missing default-branch commits inactive and replaces
+  the co-author rows for seen commits. It cannot reconstruct the old branch roster or status for
+  a historical `as_of`; consumers should treat it as present-state history with authored dates.
+- Validation runs only against synthetic fixtures and local PostgreSQL; no external services or
+  live database were used.
