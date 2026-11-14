@@ -4,8 +4,19 @@ import { useHorizonReadClient } from './context'
 
 export const horizonQueryKeys = {
   all: ['horizon'] as const,
-  read: (scope: string, feature: string, parameters: Readonly<Record<string, string>>) =>
-    ['horizon', scope, feature, parameters] as const,
+  read: (
+    scope: string,
+    feature: string,
+    parameters: Readonly<Record<string, string>>,
+    path?: string,
+  ) =>
+    [
+      'horizon',
+      scope,
+      feature,
+      parameters,
+      ...(path?.startsWith('/api/v1/') ? [path] : []),
+    ] as const,
 }
 
 /** No default URL or fabricated domain response types. Register an agreed read contract first. */
@@ -32,7 +43,8 @@ export function useHorizonReadQuery<T>({
     (client.accessMode === 'live' ||
       (import.meta.env.DEV && __HORIZON_DEMO_BUILD_ALLOWED__ && client.accessMode === 'demo'))
   const result = useQuery({
-    queryKey: horizonQueryKeys.read(client.scope, feature, parameters),
+    queryKey: horizonQueryKeys.read(client.scope, feature, parameters, operation?.path),
+    meta: { publicationPath: operation?.path },
     queryFn: ({ signal }) => {
       if (!permitted || !operation)
         throw new ReadApiError('unavailable', 'No approved Horizon read is available.')
@@ -72,7 +84,7 @@ export function useHorizonInfiniteReadQuery<T>({
     (client.accessMode === 'live' ||
       (import.meta.env.DEV && __HORIZON_DEMO_BUILD_ALLOWED__ && client.accessMode === 'demo'))
   const result = useInfiniteQuery({
-    queryKey: [...horizonQueryKeys.read(client.scope, feature, parameters), 'infinite'],
+    queryKey: [...horizonQueryKeys.read(client.scope, feature, parameters, operation?.path), 'infinite'],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => {
       if (!permitted || !operationForCursor)
