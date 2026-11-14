@@ -25,7 +25,7 @@ on Yash's Mac in `~/Documents/App Dev/Infra/horizon-land/` (`t1-1.bundle`, `t7-1
 
 | Branch | Commit | Feature | Tests |
 |---|---|---|---|
-| `t1-1-project-sources` | `43f9aa6` | **T1.1** project roster and Gitea PR source tables (6 tables, 4 assets, 3 checks, jobs `ingest_project_sources` and `blame_ownership`, `PeoplePortalClient`, `semesters.yaml`) | 45 pass; end-to-end run against fake People Portal and Gitea servers passes; stacked with Michael's T4.1, 81 pass |
+| `t1-1-project-sources` | Replayed original T1.1 commit onto `horizon/session-base` (`5d846ea`) | **T1.1** project roster and Gitea PR source tables (6 tables, 4 schema-prefixed Dagster assets, 3 blocking checks, `project_source_runs` completion manifest) | `./nx run horizon-dag:check` with local `HORIZON_TEST_DATABASE_URL`: 49 passed; Dagster fixture run `57e26097-c9cc-4cd4-9381-2381636e3c9a` wrote 1 row per source table and a complete manifest. Ready for independent boss review; see branch tip and fixture command in handoff. |
 | `t7-1-access-control` | `4b65aa3` | **T7.1** access control: `access.sql` (RLS on every Horizon table, revokes from `anon`/`authenticated`, reader and writer grants and `USING (true)` policies), audit log, OIDC alias settings, `docs/auth-setup.md`, `test_grants.sql` | 65 pass with a local Postgres (62 without) |
 
 `t7-1-access-control` was stacked on the two #140 commits (`1a6215e`, `053eaad`). #140 is now

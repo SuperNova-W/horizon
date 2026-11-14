@@ -40,10 +40,10 @@ ASSET_KEYS = {
     AssetKey("persist_engineering_contribution"),
     AssetKey("persist_member_pr_review_counts"),
     AssetKey("persist_pr_linked_commit_messages"),
-    AssetKey("peopleportal_projects"),
-    AssetKey("project_repositories"),
-    AssetKey("gitea_pull_requests"),
-    AssetKey("persist_project_sources"),
+    AssetKey(["horizon_gt_features", "peopleportal_projects"]),
+    AssetKey(["horizon_gt_features", "project_repositories"]),
+    AssetKey(["horizon_gt_features", "gitea_pull_requests"]),
+    AssetKey(["horizon_gt_features", "persist_project_sources"]),
 }
 
 
@@ -111,10 +111,10 @@ def test_each_layer_is_its_own_group():
         "persist_engineering_contribution": "07_database",
         "persist_member_pr_review_counts": "07_database",
         "persist_pr_linked_commit_messages": "07_database",
-        "peopleportal_projects": "01_sources",
-        "project_repositories": "01_sources",
-        "gitea_pull_requests": "01_sources",
-        "persist_project_sources": "07_database",
+        "horizon_gt_features/peopleportal_projects": "1_sources",
+        "horizon_gt_features/project_repositories": "1_sources",
+        "horizon_gt_features/gitea_pull_requests": "1_sources",
+        "horizon_gt_features/persist_project_sources": "1_sources",
     }
 
 
@@ -129,10 +129,21 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey("authentik_users"), "roster_is_non_empty"),
         (AssetKey("identity_clusters"), "git_identity_mappings_need_review"),
         (AssetKey("member_pr_review_counts"), "pr_reviewers_resolve_or_need_review"),
-        (AssetKey("peopleportal_projects"), "projects_are_non_empty"),
-        (AssetKey("project_repositories"), "project_orgs_have_repositories"),
-        (AssetKey("gitea_pull_requests"), "pull_request_pages_are_complete"),
+        (AssetKey(["horizon_gt_features", "peopleportal_projects"]), "projects_are_non_empty"),
+        (AssetKey(["horizon_gt_features", "project_repositories"]), "project_orgs_have_repositories"),
+        (AssetKey(["horizon_gt_features", "gitea_pull_requests"]), "pull_request_pages_are_complete"),
     }
+    source_check_names = {
+        "projects_are_non_empty",
+        "project_orgs_have_repositories",
+        "pull_request_pages_are_complete",
+    }
+    assert all(
+        spec.blocking
+        for check in checks.values()
+        for spec in check.check_specs
+        if spec.name in source_check_names
+    )
 
 
 def test_persistence_assets_depend_on_schema_setup_and_computed_rows():
@@ -251,10 +262,10 @@ def test_project_source_job_and_blame_job_are_separate():
     blame_keys = {key.to_user_string() for key in blame.asset_layer.selected_asset_keys}
     assert ingest_keys == {
         "feature_store_schema",
-        "peopleportal_projects",
-        "project_repositories",
-        "gitea_pull_requests",
-        "persist_project_sources",
+        "horizon_gt_features/peopleportal_projects",
+        "horizon_gt_features/project_repositories",
+        "horizon_gt_features/gitea_pull_requests",
+        "horizon_gt_features/persist_project_sources",
     }
     assert "gitea_repository" in blame_keys and "pipeline_run_completed" in blame_keys
     assert not blame_keys & (ingest_keys - {"feature_store_schema"})
@@ -262,13 +273,13 @@ def test_project_source_job_and_blame_job_are_separate():
 
 def test_persist_project_sources_depends_on_all_three_sources():
     assets_by_key = defs.get_repository_def().assets_defs_by_key
-    key = AssetKey("persist_project_sources")
+    key = AssetKey(["horizon_gt_features", "persist_project_sources"])
     deps = assets_by_key[key].asset_deps[key]
     assert {
         AssetKey("feature_store_schema"),
-        AssetKey("peopleportal_projects"),
-        AssetKey("project_repositories"),
-        AssetKey("gitea_pull_requests"),
+        AssetKey(["horizon_gt_features", "peopleportal_projects"]),
+        AssetKey(["horizon_gt_features", "project_repositories"]),
+        AssetKey(["horizon_gt_features", "gitea_pull_requests"]),
     } <= deps
 
 

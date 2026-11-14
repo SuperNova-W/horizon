@@ -14,6 +14,7 @@ from typing import Optional
 
 from dagster import (
     AssetExecutionContext,
+    AssetIn,
     Config,
     Failure,
     MetadataValue,
@@ -54,11 +55,14 @@ def _season(config: ProjectSourcesConfig) -> tuple[str, int]:
 
 
 @asset(
-    group_name="01_sources",
-    kinds={"peopleportal"},
+    key_prefix=["horizon_gt_features"],
+    group_name="1_sources",
+    kinds={"peopleportal", "python"},
+    owners=["yash.ponnaganti@gmail.com"],
+    tags={"spec": "T1.1"},
     description=(
-        "Every project of the semester and its members with roles, from People "
-        "Portal's Horizon API (T3.1). Fails on any malformed project or member."
+        "T1.1: every semester project and its members with roles from People "
+        "Portal's T3.1 API; malformed projects or members fail the source run."
     ),
     metadata={"endpoint": "GET /api/horizon/projects", "tables": "projects, project_members"},
 )
@@ -72,6 +76,7 @@ def peopleportal_projects(
     context.add_output_metadata(
         {
             "season": MetadataValue.text(f"{season_type} {season_year}"),
+            "dagster_run_id": MetadataValue.text(context.run_id),
             "projects": MetadataValue.int(len(sources.projects)),
             "archived_projects": MetadataValue.int(sum(p.archived for p in sources.projects)),
             "members": MetadataValue.int(len(sources.members)),
@@ -82,11 +87,15 @@ def peopleportal_projects(
 
 
 @asset(
-    group_name="01_sources",
-    kinds={"gitea"},
+    key_prefix=["horizon_gt_features"],
+    group_name="1_sources",
+    kinds={"gitea", "python"},
+    owners=["yash.ponnaganti@gmail.com"],
+    tags={"spec": "T1.1"},
+    ins={"peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"])},
     description=(
-        "Repositories of each non-archived project's Gitea organization. Archived "
-        "and empty repositories are skipped."
+        "T1.1: repositories of each non-archived project's Gitea organization; "
+        "archived and empty repositories are skipped."
     ),
     metadata={"endpoint": "GET /api/v1/orgs/{org}/repos", "table": "project_repositories"},
 )
@@ -116,6 +125,7 @@ def project_repositories(
     context.add_output_metadata(
         {
             "repositories": MetadataValue.int(len(rows)),
+            "dagster_run_id": MetadataValue.text(context.run_id),
             "listed_per_org": MetadataValue.json(listed),
         }
     )
@@ -123,10 +133,17 @@ def project_repositories(
 
 
 @asset(
-    group_name="01_sources",
-    kinds={"gitea"},
+    key_prefix=["horizon_gt_features"],
+    group_name="1_sources",
+    kinds={"gitea", "python"},
+    owners=["yash.ponnaganti@gmail.com"],
+    tags={"spec": "T1.1"},
+    ins={
+        "peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"]),
+        "project_repositories": AssetIn(["horizon_gt_features", "project_repositories"]),
+    },
     description=(
-        "Every pull request, review and review request in the project "
+        "T1.1: every pull request, review and review request in the project "
         "repositories. Logins resolve to Authentik pks only through "
         "identity.resolve_gitea_login; unresolved logins stay NULL."
     ),
@@ -164,6 +181,7 @@ def gitea_pull_requests(
     unresolved = sorted(
         {p.author_login for p in pulls if p.author_pk is None}
         | {r.reviewer_login for r in reviews if r.reviewer_pk is None}
+        | {r.requested_login for r in requests if r.requested_pk is None}
     )
     context.add_output_metadata(
         {
@@ -171,6 +189,7 @@ def gitea_pull_requests(
             "reviews": MetadataValue.int(len(reviews)),
             "review_requests": MetadataValue.int(len(requests)),
             "unresolved_logins": MetadataValue.int(len(unresolved)),
+            "dagster_run_id": MetadataValue.text(context.run_id),
         }
     )
     return PullRequestSources(
@@ -183,11 +202,18 @@ def gitea_pull_requests(
 
 
 @asset(
-    group_name="07_database",
-    kinds={"postgres"},
+    key_prefix=["horizon_gt_features"],
+    group_name="1_sources",
+    kinds={"postgres", "python"},
+    owners=["yash.ponnaganti@gmail.com"],
+    tags={"spec": "T1.1"},
+    ins={
+        "peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"]),
+        "project_repositories": AssetIn(["horizon_gt_features", "project_repositories"]),
+        "gitea_pull_requests": AssetIn(["horizon_gt_features", "gitea_pull_requests"]),
+    },
     description=(
-        "Upserts projects, members, repositories, pull requests, reviews and "
-        "review requests in one transaction (latest-state tables)."
+        "T1.1: upserts all six latest-state project and PR source tables atomically."
     ),
     metadata={"schema": "horizon_gt_features"},
 )
@@ -200,9 +226,14 @@ def persist_project_sources(
     postgres: PostgresResource,
 ) -> dict[str, int]:
     counts = postgres.write_project_sources(
-        peopleportal_projects, project_repositories, gitea_pull_requests
+        peopleportal_projects, project_repositories, gitea_pull_requests,
+        dagster_run_id=context.run_id,
     )
-    context.add_output_metadata({name: MetadataValue.int(n) for name, n in counts.items()})
+    context.add_output_metadata({
+        **{name: MetadataValue.int(n) for name, n in counts.items()},
+        "dagster_run_id": MetadataValue.text(context.run_id),
+        "run_status": MetadataValue.text("complete"),
+    })
     return counts
 
 

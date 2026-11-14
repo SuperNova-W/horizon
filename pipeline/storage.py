@@ -737,6 +737,8 @@ class PostgresResource(ConfigurableResource):
         sources: ProjectSources,
         repositories: Sequence[ProjectRepositoryRow],
         pull_requests: PullRequestSources,
+        *,
+        dagster_run_id: str,
     ) -> dict[str, int]:
         """Upsert the six T1.1 latest-state tables in one transaction.
 
@@ -745,6 +747,29 @@ class PostgresResource(ConfigurableResource):
         that left a project in this snapshot are removed for that project, so
         the roster never keeps people who are no longer on the team.
         """
+
+        def ensure_unique(label: str, values: Sequence[tuple]) -> None:
+            if len(set(values)) != len(values):
+                raise ValueError(f"T1.1 snapshot contains duplicate {label} keys.")
+
+        ensure_unique("project", [(project.project_pk,) for project in sources.projects])
+        ensure_unique(
+            "project member",
+            [(member.project_pk, member.authentik_user_pk) for member in sources.members],
+        )
+        ensure_unique("repository", [(repo.organization, repo.repository) for repo in repositories])
+        ensure_unique(
+            "pull request",
+            [(row.organization, row.repository, row.number) for row in pull_requests.pull_requests],
+        )
+        ensure_unique(
+            "PR review",
+            [(row.organization, row.repository, row.pr_number, row.review_id) for row in pull_requests.reviews],
+        )
+        ensure_unique(
+            "PR review request",
+            [(row.organization, row.repository, row.pr_number, row.event_id) for row in pull_requests.review_requests],
+        )
 
         at = sources.retrieved_at
         pr_at = pull_requests.retrieved_at or at
@@ -880,14 +905,42 @@ class PostgresResource(ConfigurableResource):
                     for r in pull_requests.review_requests
                 ],
             )
-        return {
-            "projects": len(sources.projects),
-            "project_members": len(sources.members),
-            "project_repositories": len(repositories),
-            "gitea_pull_requests": len(pull_requests.pull_requests),
-            "gitea_pr_reviews": len(pull_requests.reviews),
-            "gitea_pr_review_requests": len(pull_requests.review_requests),
-        }
+            repo_orgs = [org for org, _ in repo_keys]
+            repo_names = [repo for _, repo in repo_keys]
+            def persisted_count(table: str, predicate: str, params: tuple) -> int:
+                cursor.execute(
+                    f"SELECT count(*) FROM horizon_gt_features.{table} WHERE {predicate}",
+                    params,
+                )
+                return cursor.fetchone()[0]
+
+            repo_predicate = (
+                "(organization, repository) IN "
+                "(SELECT * FROM unnest(%s::text[], %s::text[]))"
+            )
+            counts = {
+                "projects": persisted_count("projects", "project_pk = ANY(%s)", (project_pks,)),
+                "project_members": persisted_count("project_members", "project_pk = ANY(%s)", (project_pks,)),
+                "project_repositories": persisted_count("project_repositories", "project_pk = ANY(%s)", (project_pks,)),
+                "gitea_pull_requests": persisted_count("gitea_pull_requests", repo_predicate, (repo_orgs, repo_names)),
+                "gitea_pr_reviews": persisted_count("gitea_pr_reviews", repo_predicate, (repo_orgs, repo_names)),
+                "gitea_pr_review_requests": persisted_count("gitea_pr_review_requests", repo_predicate, (repo_orgs, repo_names)),
+            }
+            cursor.execute(
+                """
+                INSERT INTO horizon_gt_features.project_source_runs (
+                    dagster_run_id, season_type, season_year, status, started_at,
+                    completed_at, persisted_counts
+                ) VALUES (%s, %s, %s, 'complete', %s,
+                          CURRENT_TIMESTAMP, %s)
+                ON CONFLICT (dagster_run_id) DO UPDATE SET
+                    completed_at = EXCLUDED.completed_at,
+                    persisted_counts = EXCLUDED.persisted_counts
+                """,
+                (dagster_run_id, sources.season_type, sources.season_year,
+                 sources.retrieved_at, Jsonb(counts)),
+            )
+        return counts
 
     def read_project_repositories(
         self, season_type: str, season_year: int

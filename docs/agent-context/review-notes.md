@@ -70,6 +70,15 @@ Implementation choices worth knowing:
 - Jobs: `ingest_project_sources`, and `blame_ownership` with `blame_run_requests()` yielding one
   RunRequest per project repository.
 
+2026-11-14 rebased T1.1 review notes:
+- Replayed the existing feature commit onto `horizon/session-base` (`5d846ea`); it includes the current open-access/docs baseline.
+- The newer testing instruction overrides the older “real project org” wording: acceptance runs against a seeded local fake org and local Postgres. No upstream People Portal, Gitea, Authentik or staging connection is used.
+- Deliberate stronger guard: every non-archived project requires at least one usable repository, even when its People Portal roster is empty. The live acceptance line only names a non-empty org; this guard errs toward stopping incomplete project-source ingestion.
+- The T7.3-owned `horizon_weekly` job is not present in this branch. The T1.1 `ingest_project_sources` job remains; the global weekly pipeline must wire it when T7.3 is implemented.
+- Three source checks are blocking, preventing source persistence when the project list, repositories, or reported PR counts are invalid.
+- The persistence transaction writes an additive `project_source_runs` row with status `complete`, the source retrieval start time, Dagster run ID and actual scoped database row counts. Duplicate source keys are rejected before any write.
+- Verified locally on PostgreSQL through Dagster: run `57e26097-c9cc-4cd4-9381-2381636e3c9a`, one row in each of the six source tables, complete manifest, all three checks passed. `./nx run horizon-dag:check` ran the DB acceptance test with `HORIZON_TEST_DATABASE_URL` set: 49 passed. Independent review is pending.
+
 ## T7.1, Yash (branch `t7-1-access-control`, not pushed)
 
 - `horizon/pipeline/access.sql` runs after `schema.sql` (from `storage.ensure_schema`) and is

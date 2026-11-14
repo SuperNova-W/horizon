@@ -4,6 +4,20 @@
 
 CREATE SCHEMA IF NOT EXISTS horizon_gt_features;
 
+-- T1.1 season-wide source ingestion has no repository pipeline_runs row. Keep
+-- its Dagster run and completeness counts in a separate additive manifest.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.project_source_runs (
+    dagster_run_id TEXT PRIMARY KEY,
+    season_type TEXT NOT NULL,
+    season_year INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status = 'complete'),
+    started_at TIMESTAMPTZ NOT NULL,
+    completed_at TIMESTAMPTZ NOT NULL,
+    persisted_counts JSONB NOT NULL,
+    CONSTRAINT project_source_runs_status_completion_check
+        CHECK (completed_at IS NOT NULL)
+);
+
 CREATE TABLE IF NOT EXISTS horizon_gt_features.pipeline_runs (
     run_id TEXT PRIMARY KEY,
     status TEXT NOT NULL,

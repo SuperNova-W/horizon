@@ -412,6 +412,7 @@ class GiteaClient(ConfigurableResource):
         path: str,
         *,
         params: dict[str, str] | None = None,
+        expected_total_out: list[int] | None = None,
     ) -> list[dict]:
         """Fetch a complete Gitea list using its count and Link pagination contract.
 
@@ -469,6 +470,8 @@ class GiteaClient(ConfigurableResource):
                 )
             if expected_total is None:
                 expected_total = total
+                if expected_total_out is not None:
+                    expected_total_out.append(total)
             elif total != expected_total:
                 raise GiteaError(
                     f"Gitea result count changed while retrieving {path}; "
@@ -554,8 +557,10 @@ class GiteaClient(ConfigurableResource):
                 headers=self._headers(),
                 follow_redirects=True,
             ) as client:
+                reported_total: list[int] = []
                 pull_payloads = self._get_paginated_list(
-                    client, api_base, f"{api_path}/pulls", params={"state": "all"}
+                    client, api_base, f"{api_path}/pulls", params={"state": "all"},
+                    expected_total_out=reported_total,
                 )
                 for payload in pull_payloads:
                     pulls.append(self._parse_pull_request_row(org, name, payload))
@@ -597,7 +602,7 @@ class GiteaClient(ConfigurableResource):
             pull_requests=pulls,
             reviews=reviews,
             review_requests=requests,
-            pull_request_total=len(pull_payloads),
+            pull_request_total=reported_total[0],
         )
 
     def _review_requests(

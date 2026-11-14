@@ -308,6 +308,7 @@ def records_parse_completely(
 
 @asset_check(
     asset=peopleportal_projects,
+    blocking=True,
     description="People Portal returned at least one project for the semester (T1.1).",
 )
 def projects_are_non_empty(peopleportal_projects: ProjectSources) -> AssetCheckResult:
@@ -327,31 +328,30 @@ def projects_are_non_empty(peopleportal_projects: ProjectSources) -> AssetCheckR
 
 @asset_check(
     asset=project_repositories,
-    additional_ins={"peopleportal_projects": AssetIn("peopleportal_projects")},
+    blocking=True,
+    additional_ins={"peopleportal_projects": AssetIn(["horizon_gt_features", "peopleportal_projects"])},
     description=(
-        "Every non-archived project with members has at least one usable repository (T1.1)."
+        "Every non-archived project organization has at least one usable repository (T1.1)."
     ),
 )
 def project_orgs_have_repositories(
     project_repositories: list[ProjectRepositoryRow],
     peopleportal_projects: ProjectSources,
 ) -> AssetCheckResult:
-    staffed = {member.project_pk for member in peopleportal_projects.members}
     with_repos = {row.project_pk for row in project_repositories}
     missing = sorted(
         project.gitea_org
         for project in peopleportal_projects.projects
         if not project.archived
-        and project.project_pk in staffed
         and project.project_pk not in with_repos
     )
     return AssetCheckResult(
         passed=not missing,
         severity=AssetCheckSeverity.ERROR,
         description=(
-            "Every staffed project has repositories."
+            "Every non-archived project organization has repositories."
             if not missing
-            else f"{len(missing)} staffed project org(s) have zero repositories."
+            else f"{len(missing)} non-archived project org(s) have zero usable repositories."
         ),
         metadata={"orgs_without_repositories": missing, "repositories": len(project_repositories)},
     )
@@ -359,6 +359,7 @@ def project_orgs_have_repositories(
 
 @asset_check(
     asset=gitea_pull_requests,
+    blocking=True,
     description=(
         "For every repository, the PRs fetched match the total Gitea reported (T1.1)."
     ),
