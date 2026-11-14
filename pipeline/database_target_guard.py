@@ -1,0 +1,62 @@
+"""Validation helpers for isolated local PostgreSQL test and acceptance runs."""
+
+import os
+from urllib.parse import urlsplit
+
+from psycopg.conninfo import conninfo_to_dict
+
+
+# Task-owned disposable clusters; API fixture clusters have a separate guard.
+DISPOSABLE_TARGETS = {
+    ("55432", "horizon_debug"), ("55433", "horizon_t1_1_test"),
+    ("55434", "horizon_t2_agent"), ("55435", "horizon_verify"),
+    ("55436", "horizon_verify"), ("55437", "horizon_verify"),
+    ("55442", "horizon_verify"), ("55443", "horizon_final"),
+    ("55447", "horizon"), ("55448", "horizon_verify"),
+    ("55452", "horizon_ranking_verify"), ("55453", "horizon_t41_boss"),
+    ("55454", "horizon_ranking_fixture"),
+    ("55455", "horizon_t42_agent"), ("55456", "horizon_t42_boss"),
+    ("55457", "horizon_t42_master"), ("55458", "horizon_t42_agent_fixture"),
+    ("55459", "horizon_t42_boss_fixture"), ("55460", "horizon_t42_master_fixture"),
+    ("55461", "horizon_t45_feature"), ("55462", "horizon_t45_boss"),
+    ("55463", "horizon_t45_master"), ("55464", "horizon_t45_feature_fixture"),
+    ("55465", "horizon_t45_boss_fixture"), ("55466", "horizon_t45_master_fixture"),
+    ("55467", "horizon_t53_feature"), ("55468", "horizon_t53_boss"),
+    ("55469", "horizon_t53_master"), ("55470", "horizon_t53_feature_fixture"),
+    ("55471", "horizon_t53_boss_fixture"), ("55472", "horizon_t53_master_fixture"),
+    ("55473", "horizon_t34_feature"), ("55474", "horizon_t34_boss"),
+    ("55475", "horizon_t34_master"), ("55476", "horizon_t34_feature_fixture"),
+    ("55477", "horizon_t34_boss_fixture"), ("55478", "horizon_t34_master_fixture"),
+}
+T53_ACCEPTANCE_TARGETS = frozenset({
+    ("55467", "horizon_t53_feature"), ("55468", "horizon_t53_boss"),
+    ("55469", "horizon_t53_master"), ("55470", "horizon_t53_feature_fixture"),
+    ("55471", "horizon_t53_boss_fixture"), ("55472", "horizon_t53_master_fixture"),
+})
+_ROUTING_ENV = {"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
+                "PGSERVICE", "PGSERVICEFILE"}
+
+
+def validate_local_test_database(value: str, *, allowed_targets=None) -> None:
+    """Reject unsafe effective libpq targets before a caller can connect."""
+    if _ROUTING_ENV.intersection(os.environ):
+        raise ValueError("Pipeline database tests reject libpq routing environment overrides.")
+    parsed = urlsplit(value)
+    if (not value.startswith(("postgres://", "postgresql://"))
+            or parsed.scheme not in {"postgres", "postgresql"} or parsed.query or parsed.fragment):
+        raise ValueError("Pipeline database tests require an explicit disposable PostgreSQL URI.")
+    try:
+        params = conninfo_to_dict(value)
+    except Exception:
+        raise ValueError("Pipeline database test target is not an accepted disposable database.") from None
+    target = (params.get("port"), params.get("dbname"))
+    if (set(params) - {"host", "port", "dbname", "user", "password"}
+            or params.get("host") not in {"127.0.0.1", "localhost"}
+            or target not in DISPOSABLE_TARGETS
+            or (allowed_targets is not None and target not in allowed_targets)):
+        raise ValueError("Pipeline database test target is not an accepted disposable database.")
+
+
+def validate_t53_acceptance_database(value: str) -> None:
+    """Allow only the six explicitly reserved T5.3 acceptance databases."""
+    validate_local_test_database(value, allowed_targets=T53_ACCEPTANCE_TARGETS)

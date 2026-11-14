@@ -3,7 +3,7 @@
 import psycopg
 import pytest
 
-from conftest import validate_local_test_database
+from pipeline.database_target_guard import validate_local_test_database
 
 
 @pytest.mark.parametrize("dsn", [
