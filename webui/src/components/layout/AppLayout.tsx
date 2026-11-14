@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useLocation, matchPath } from 'react-router-dom'
 import {
   PanelLeft,
   ChevronRight,
-  Info,
   X,
   Monitor,
   Moon,
@@ -171,11 +170,6 @@ export function AppLayout({
           <SidebarBrand />
           <p className="portal-nav-label">Workspace</p>
           <Navigation routes={routes} onNavigate={() => dialogRef.current?.close()} />
-          <SidebarAccount
-            key={location.pathname}
-            signOut={exitAccount}
-            onNavigate={() => dialogRef.current?.close()}
-          />
         </dialog>
         <main id="main-content" className="portfolio-main" ref={mainRef} tabIndex={-1}>
           <Suspense fallback={<LoadingState />}>
@@ -189,15 +183,7 @@ export function AppLayout({
       </div>
       {banner && showPreview && (
         <aside className="portal-preview-notice" aria-label="Local preview">
-          {banner ?? (
-            <>
-              <Info size={17} aria-hidden="true" />
-              <div>
-                <strong>Demo data</strong>
-                <p>This preview uses fictional projects and members.</p>
-              </div>
-            </>
-          )}
+          {banner}
           <button
             className="icon-button"
             type="button"

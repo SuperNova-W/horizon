@@ -2,8 +2,6 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-const mode = process.env.VITE_HORIZON_DATA_SOURCE === 'api' ? 'api' : 'mock'
-let fixtureChunks = 0
 const root = resolve(import.meta.dirname, '../dist')
 async function check(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -13,15 +11,10 @@ async function check(directory) {
       assert(!/mockServiceWorker|demo-browser/i.test(entry.name), `Demo artifact: ${path}`)
       if (/\.(js|html|json|map)$/.test(entry.name)) {
         const contents = await readFile(path, 'utf8')
-        if (contents.includes('Avery Example')) {
-          assert(
-            mode === 'mock' && /^fixtures-.*\.js$/.test(entry.name),
-            `Fixture outside the mock chunk: ${path}`,
-          )
-          fixtureChunks++
-        }
         for (const marker of [
           '__horizon_demo__',
+          'Avery Example',
+          'Northstar Studio',
           'fiction-member-',
           'fiction-project-',
           'fiction-company-',
@@ -40,5 +33,6 @@ async function check(directory) {
   }
 }
 await check(root)
-assert.equal(fixtureChunks, mode === 'api' ? 0 : 1, 'Unexpected fixture chunk count')
-console.log(`PASS: ${mode} build isolates Horizon fixtures and excludes the legacy MSW demo.`)
+console.log(
+  'PASS: production output excludes demo runtime, fixtures, reserved API paths, and MSW worker.',
+)
