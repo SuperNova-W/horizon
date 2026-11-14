@@ -16,13 +16,13 @@ LAYOUT = {
     "project_repositories": ("02_project_sources", "T1.1", "Discover each project's repositories so weekly processing covers the complete manifest."),
     "gitea_pull_requests": ("02_project_sources", "T1.1", "Fetch every project pull request, review and review request with pagination evidence."),
     "persist_project_sources": ("02_project_sources", "T1.1", "Commit the six current project source tables and their complete fetch manifest atomically."),
-    "gitea_repository": ("03_repository_sources", "T2.1", "Clone one selected repository locally for reproducible Git capture."),
+    "gitea_repository": ("03_repository_sources", "T2.1", "Fetch clone location and default-branch metadata for the selected repository."),
     "authentik_users": ("03_repository_sources", "T1.2", "Fetch the canonical roster used by the shared identity resolver."),
     "gitea_pull_request_reviews": ("03_repository_sources", "T2.3", "Fetch repository review activity for deterministic collaboration counts."),
     "gitea_pull_request_commits": ("03_repository_sources", "T2.4", "Fetch PR-linked commits so squash merges retain contribution evidence."),
-    "blame_capture": ("04_capture_and_parse", "T2.1", "Capture tracked files, blame output and default-branch history from the local clone."),
+    "blame_capture": ("04_capture_and_parse", "T2.1", "Clone the selected repository and capture tracked files, blame output and default-branch history."),
     "blame_records": ("04_capture_and_parse", "T2.1", "Parse captured blame into auditable surviving-line records."),
-    "git_commit_history": ("04_capture_and_parse", "T2.6", "Parse default-branch commits and resolve authors through the shared roster."),
+    "git_commit_history": ("06_blame_and_history", "T2.6", "Parse default-branch commits and resolve authors through the shared roster."),
     "pipeline_run_started": ("04_capture_and_parse", "T2.1", "Open an incomplete repository manifest that remains unavailable until every required write succeeds."),
     "identity_clusters": ("05_identity", "T1.2", "Resolve Git author identities using the shared resolver and preserve ambiguous or unmatched evidence."),
     "persist_authentik_roster_snapshot": ("05_identity", "T1.2", "Persist the canonical roster snapshot used by this repository run."),
@@ -45,7 +45,7 @@ LAYOUT = {
     "persist_member_pr_review_counts": ("08_pr_features", "T2.3", "Persist resolved review counts for this repository run."),
     "persist_pr_linked_commit_messages": ("08_pr_features", "T2.4", "Persist run-scoped PR commit evidence without overwriting earlier complete runs."),
     "pipeline_run_completed": ("09_run_completion", "T2.6", "Mark the repository manifest complete only after every required feature and history write succeeds."),
-    "prune_blame_lines": ("09_run_completion", "T2.5", "Apply configured local line retention only after complete summaries and manifests exist."),
+    "prune_blame_lines": ("09_run_completion", "T2.5", "Apply configured line retention only after complete summaries and manifests exist."),
 }
 
 
