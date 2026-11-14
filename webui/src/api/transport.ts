@@ -1,5 +1,4 @@
-export type ReadApiErrorKind =
-  'unavailable' | 'unauthorized' | 'forbidden' | 'network' | 'http' | 'invalid-response'
+export type ReadApiErrorKind = 'unavailable' | 'network' | 'http' | 'invalid-response'
 
 export class ReadApiError extends Error {
   readonly kind: ReadApiErrorKind
@@ -21,28 +20,20 @@ export interface ReadOperation<T> {
 export interface TransportOptions {
   origin: string
   credentials: RequestCredentials
-  onAccessDenied: (status: 401 | 403) => void
   fetcher?: typeof fetch
   allowPath?: (url: URL) => boolean
   requireDemoResponse?: boolean
 }
 
-/** Shared HTTP behavior; callers must enforce session access or the isolated demo policy. */
+/** Shared HTTP behavior. Horizon reads are public (no sign-in), so no credentials are sent. */
 export function createReadTransport(options: TransportOptions) {
   return {
-    async get<T>(
-      operation: ReadOperation<T>,
-      signal?: AbortSignal,
-      accessToken?: string,
-    ): Promise<T> {
-      if (accessToken !== undefined && !/^[\x21-\x7e]+$/.test(accessToken))
-        throw new ReadApiError('unauthorized', 'A verified Horizon session is required.', 401)
+    async get<T>(operation: ReadOperation<T>, signal?: AbortSignal): Promise<T> {
       const origin = new URL(options.origin)
       if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) {
         throw new ReadApiError('unavailable', 'Invalid Horizon API origin.')
       }
-      // Session-cookie requests remain same-origin. A future cross-origin deployment
-      // needs a separately reviewed cookie/CORS contract before enabling it.
+      // Reads stay same-origin until a cross-origin deployment is reviewed.
       if (origin.origin !== window.location.origin) {
         throw new ReadApiError(
           'unavailable',
@@ -68,10 +59,7 @@ export function createReadTransport(options: TransportOptions) {
       try {
         response = await (options.fetcher ?? fetch)(url, {
           method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          },
+          headers: { Accept: 'application/json' },
           credentials: options.credentials,
           redirect: 'error',
           cache: 'no-store',
@@ -86,16 +74,6 @@ export function createReadTransport(options: TransportOptions) {
           'unavailable',
           'Demo interception was not confirmed. No response will be displayed.',
         )
-      if (response.status === 401 || response.status === 403) {
-        options.onAccessDenied(response.status)
-        throw new ReadApiError(
-          response.status === 401 ? 'unauthorized' : 'forbidden',
-          response.status === 401
-            ? 'Your Horizon session has expired.'
-            : 'You do not have access to this information.',
-          response.status,
-        )
-      }
       if (!response.ok)
         throw new ReadApiError('http', 'Horizon could not complete this request.', response.status)
       if (!response.headers.get('content-type')?.toLowerCase().includes('application/json')) {

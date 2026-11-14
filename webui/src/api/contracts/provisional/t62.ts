@@ -1,15 +1,9 @@
-/** HTTP models implemented by horizon/server, still pending Track 4/7 storage/policy approval.
+/** HTTP models implemented by horizon/server, still pending the Track 4 published tables.
  * Not compatible with the older cursor-based demo registry. No live builder is registered.
- * Source of truth: horizon/server/openapi.json. Keep auth/release gates closed.
+ * Source of truth: horizon/server/openapi.json. Keep the release gate closed until then. Reads are public.
  */
 import { isRunStale, type PublicationFreshness } from '../../publication'
 
-export interface DraftT62Me {
-  userPk: string
-  name: string
-  isExec: boolean
-  projects: { projectPk: string; friendlyName: string }[]
-}
 export interface DraftT62Semester {
   seasonType: 'FALL' | 'SPRING'
   seasonYear: number

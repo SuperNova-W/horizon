@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
 import { EmptyState, ErrorState, LoadingState, StaleState } from './States'
-import { ReadApiError } from '../../api/client'
 import type { PublicationFreshness } from '../../api/publication'
 
-/** Auth/access failures always take precedence over previously cached data. */
 export function QueryState<T>({
   available,
   data,
@@ -34,19 +32,9 @@ export function QueryState<T>({
     return (
       <EmptyState
         title="Data connection pending"
-        description="This view will be available after Horizon sign-in and authorized read APIs are connected."
-        locked
+        description="This view will be available once Horizon's read API is connected."
       />
     )
-  if (error instanceof ReadApiError && ['unauthorized', 'forbidden'].includes(error.kind)) {
-    return (
-      <EmptyState
-        title={error.kind === 'unauthorized' ? 'Session expired' : 'Access restricted'}
-        description={error.message}
-        locked
-      />
-    )
-  }
   if (freshness?.state === 'missing')
     return (
       <EmptyState

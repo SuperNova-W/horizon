@@ -1,7 +1,7 @@
 /** Release gate, deliberately not an environment flag or browser preference.
- * Replace only after Horizon auth, authorized APIs, and reviewed contracts exist.
+ * Horizon is open to everyone (no sign-in). Turn this on once the API reads the
+ * published Track 4/5 tables instead of its unavailable placeholder store.
  */
 export const horizonIntegrations = Object.freeze({
-  authentication: false,
-  authorizedReadApis: false,
+  readApis: false,
 })

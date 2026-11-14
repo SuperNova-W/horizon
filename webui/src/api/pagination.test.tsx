@@ -2,8 +2,6 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { AuthContext } from '../auth/context'
-import type { AuthState } from '../auth/types'
 import { createHorizonReadClient } from './client'
 import { ReadClientContext } from './context'
 import { createHorizonQueryClient } from './query-client'
@@ -14,33 +12,16 @@ import {
 } from './contracts/provisional/hooks'
 import type { HorizonReadContractRegistry } from './contracts/registry'
 
-const state: AuthState = {
-  status: 'authenticated',
-  session: { subject: 'pagination-fixture', displayName: 'Fixture', permissions: [] },
-}
 function setup(fetcher: typeof fetch) {
   const queryClient = createHorizonQueryClient()
   const client = createHorizonReadClient({
     origin: window.location.origin,
     enabled: () => true,
-    getAuthState: async () => state,
-    getAccessToken: async () => 'test-access-token',
-    onAccessDenied: () => queryClient.clear(),
     fetcher,
   })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <AuthContext.Provider
-        value={{
-          state,
-          signIn: vi.fn(),
-          signOut: vi.fn(),
-          invalidateSession: vi.fn(),
-          getAccessToken: vi.fn().mockResolvedValue(null),
-        }}
-      >
-        <ReadClientContext.Provider value={client}>{children}</ReadClientContext.Provider>
-      </AuthContext.Provider>
+      <ReadClientContext.Provider value={client}>{children}</ReadClientContext.Provider>
     </QueryClientProvider>
   )
   return { wrapper, queryClient }

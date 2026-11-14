@@ -1,5 +1,9 @@
 # T6.1 refinement and live-integration readiness
 
+> **Superseded on 2026-11-14:** Horizon is open to everyone. There is no sign-in, no executive-only
+> access and no audit log, so every authentication, session, permission and audit section below is
+> historical. See `horizon/docs/agent-context/decisions.md`.
+
 ## Inspected baseline
 
 Work remains on `feat/horizon-frontend`, in the existing standalone Nx workspace. The existing React routes, read client, query provider, tests, Python server, pipeline, and identity modules were inspected before the refinement. No backend implementation was replaced or modified.

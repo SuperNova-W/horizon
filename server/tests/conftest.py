@@ -4,7 +4,6 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth import Principal, current_user
 from app.config import Settings
 from app.main import create_app
 from app.models import (
@@ -13,12 +12,11 @@ from app.models import (
     Explanation,
     MemberRow,
     Metric,
-    Project,
     RankingRow,
     Run,
     Semester,
 )
-from app.ports import get_audit, get_store
+from app.ports import get_store
 
 
 class FictionalStore:
@@ -50,13 +48,6 @@ class FictionalStore:
                 status="published",
                 rubric_version="fictional-v1",
             )
-        )
-
-    def projects_for(self, user_pk):
-        return (
-            [Project(project_pk="fiction-project", friendly_name="Fictional Lantern")]
-            if user_pk == "fiction-exec"
-            else []
         )
 
     def semesters(self):
@@ -125,29 +116,12 @@ class FictionalStore:
         return values
 
 
-class RecordingAudit:
-    def __init__(self):
-        self.events = []
-
-    def record_read(self, *event):
-        self.events.append(event)
-
-
 @pytest.fixture
 def api():
+    # Horizon is open to everyone: no tokens or identities are involved.
     application = create_app(Settings(_env_file=None))
-    store, audit = FictionalStore(), RecordingAudit()
+    store = FictionalStore()
     application.dependency_overrides[get_store] = lambda: store
-    application.dependency_overrides[get_audit] = lambda: audit
     with TestClient(application) as client:
-        yield client, application, store, audit
+        yield client, application, store
     application.dependency_overrides.clear()
-
-
-@pytest.fixture
-def executive(api):
-    client, application, store, audit = api
-    application.dependency_overrides[current_user] = lambda: Principal(
-        "fiction-exec", "Fictional Executive", True
-    )
-    return client, application, store, audit

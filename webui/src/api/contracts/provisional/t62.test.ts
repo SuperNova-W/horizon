@@ -6,12 +6,10 @@ import { rankingPublication } from './t62'
 describe('T6.2 HTTP alignment without enabling live reads', () => {
   it('keeps draft fields aligned with generated backend models', () => {
     const schema = JSON.parse(readFileSync('../server/openapi.json', 'utf8'))
-    expect(Object.keys(schema.components.schemas.Me.properties)).toEqual([
-      'userPk',
-      'name',
-      'isExec',
-      'projects',
-    ])
+    // Horizon is open to everyone: no identity endpoint and no security schemes.
+    expect(schema.components.schemas.Me).toBeUndefined()
+    expect(schema.paths['/api/me']).toBeUndefined()
+    expect(schema.components.securitySchemes).toBeUndefined()
     expect(Object.keys(schema.components.schemas.RankingList.properties)).toEqual(
       expect.arrayContaining([
         'rankingRunId',

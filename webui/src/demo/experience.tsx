@@ -23,7 +23,7 @@ export function DemoToolbar() {
     <aside className="demo-banner" aria-label="Fictional demo environment">
       <div>
         <strong>DEMO DATA</strong>
-        <p>Entirely fictional · No live data · Authentik is not simulated</p>
+        <p>Entirely fictional · No live data</p>
       </div>
       <label>
         Response scenario
@@ -72,7 +72,7 @@ export function Project() {
   return <ReadProjectDetailPage registry={useDemo().registry} scoreMaximum={100} />
 }
 
-/** This provider supplies fictional reads only. It never changes AuthProvider or ProtectedRoute. */
+/** This provider supplies fictional reads only. */
 // Factory is created once at bootstrap; its provider identity must remain stable.
 // eslint-disable-next-line react-refresh/only-export-components
 export function createDemoExperience(ready: () => boolean): AppExperience {
@@ -112,8 +112,6 @@ export function createDemoExperience(ready: () => boolean): AppExperience {
         )
         .map((route) => ({
           ...route,
-          // Fictional preview navigation only; no verified identity or permission is created.
-          navigation: route.navigation ? { ...route.navigation, executiveOnly: false } : undefined,
           element:
             route.path === '/dashboard' ? (
               <Dashboard />

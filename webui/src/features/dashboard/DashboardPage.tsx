@@ -15,10 +15,9 @@ import { EmptyState } from '../../components/ui/States'
 
 const connections = [
   { label: 'Frontend workspace', detail: 'Navigation and shared UI are ready', ready: true },
-  { label: 'Horizon sign-in', detail: 'Awaiting authentication integration', ready: false },
   {
-    label: 'Authorized read APIs',
-    detail: 'Awaiting access policy and API contracts',
+    label: 'Read APIs',
+    detail: 'Awaiting the published Track 4 and 5 tables',
     ready: false,
   },
 ]
@@ -147,7 +146,7 @@ export function DashboardPage() {
           action={
             <span className="empty-caption">
               <FileSearch size={14} aria-hidden="true" />
-              Awaiting an authorized data connection
+              Awaiting a data connection
             </span>
           }
         />

@@ -5,92 +5,66 @@ import psycopg
 import pytest
 from pydantic import ValidationError
 
-from app.auth import Principal, current_user
-from app.errors import ReadUnavailable
 from app.models import metadata
-from app.ports import get_audit, get_store
+from app.ports import get_store
 
 PARAMS = {"seasonType": "FALL", "seasonYear": 2026}
 
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "/api/me",
-        "/api/semesters",
-        "/api/rankings",
-        "/api/rankings/members/fiction-user-1",
-    ],
+    ["/api/semesters", "/api/rankings", "/api/rankings/members/fiction-user-1"],
 )
-def test_unauthenticated(api, path):
+def test_reads_are_public(api, path):
+    # No Authorization header: Horizon is open to everyone.
     response = api[0].get(path, params=PARAMS)
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.status_code == 200
+    assert "www-authenticate" not in response.headers
     assert response.headers["cache-control"] == "no-store"
 
 
-@pytest.mark.parametrize(
-    "path", ["/api/rankings", "/api/rankings/members/fiction-user-1"]
-)
-def test_non_executive(api, path):
-    client, application, _, audit = api
-    application.dependency_overrides[current_user] = lambda: Principal(
-        "fiction-member", "Fictional Member", False
-    )
-    assert client.get(path, params=PARAMS).status_code == 403
-    assert not audit.events
-
-
-def test_me_and_semesters(executive):
-    client = executive[0]
-    assert client.get("/api/me").json() == {
-        "userPk": "fiction-exec",
-        "name": "Fictional Executive",
-        "isExec": True,
-        "projects": [
-            {"projectPk": "fiction-project", "friendlyName": "Fictional Lantern"}
-        ],
-    }
+def test_semesters_and_no_identity_endpoint(api):
+    client = api[0]
     assert client.get("/api/semesters").json() == [
         {"seasonType": "FALL", "seasonYear": 2026}
     ]
+    assert client.get("/api/me").status_code == 404
 
 
 @pytest.mark.parametrize(
     "selection,expected", [("latest", 3), ("final", 2), (str(UUID(int=1)), 1)]
 )
-def test_selection(executive, selection, expected):
-    response = executive[0].get("/api/rankings", params={**PARAMS, "run": selection})
+def test_selection(api, selection, expected):
+    response = api[0].get("/api/rankings", params={**PARAMS, "run": selection})
     assert response.status_code == 200
     assert response.json()["rankingRunId"] == str(UUID(int=expected))
     assert response.json()["stale"] is True
-    assert executive[3].events[0][2] == UUID(int=expected)
 
 
 @pytest.mark.parametrize(
     "selection",
     [str(UUID(int=4)), str(UUID(int=5)), str(UUID(int=6)), str(UUID(int=99))],
 )
-def test_non_complete_or_wrong_semester_not_returned(executive, selection):
+def test_non_complete_or_wrong_semester_not_returned(api, selection):
     assert (
-        executive[0]
+        api[0]
         .get("/api/rankings", params={**PARAMS, "run": selection})
         .status_code
         == 404
     )
 
 
-def test_final_never_falls_back(executive):
-    for run in executive[2].publications:
+def test_final_never_falls_back(api):
+    for run in api[2].publications:
         run.is_final = False
     assert (
-        executive[0].get("/api/rankings", params={**PARAMS, "run": "final"}).status_code
+        api[0].get("/api/rankings", params={**PARAMS, "run": "final"}).status_code
         == 404
     )
 
 
-def test_stable_pagination_and_filters(executive):
-    client = executive[0]
+def test_stable_pagination_and_filters(api):
+    client = api[0]
     first = client.get("/api/rankings", params={**PARAMS, "pageSize": 2}).json()
     second = client.get(
         "/api/rankings", params={**PARAMS, "pageSize": 2, "page": 2}
@@ -122,8 +96,8 @@ def test_stable_pagination_and_filters(executive):
     assert spring["rankingRunId"] == str(UUID(int=6))
 
 
-def test_missing_scores_metrics_and_history(executive):
-    client = executive[0]
+def test_missing_scores_metrics_and_history(api):
+    client = api[0]
     response = client.get("/api/rankings/members/fiction-user-4", params=PARAMS)
     assert response.status_code == 200
     detail = response.json()
@@ -155,55 +129,42 @@ def test_missing_scores_metrics_and_history(executive):
         {"projectPk": ""},
     ],
 )
-def test_invalid_parameters(executive, parameters):
-    response = executive[0].get("/api/rankings", params={**PARAMS, **parameters})
+def test_invalid_parameters(api, parameters):
+    response = api[0].get("/api/rankings", params={**PARAMS, **parameters})
     assert response.status_code == 422
     assert "invalid-secret-test" not in response.text
 
 
-def test_db_failure_is_safe(executive):
+def test_db_failure_is_safe(api):
     def broken():
         raise psycopg.OperationalError(
             "postgresql://private:secret@db/private SELECT private"
         )
 
-    executive[1].dependency_overrides[get_store] = broken
-    response = executive[0].get("/api/rankings", params=PARAMS)
+    api[1].dependency_overrides[get_store] = broken
+    response = api[0].get("/api/rankings", params=PARAMS)
     assert response.status_code == 503
     assert "secret" not in response.text and "SELECT" not in response.text
 
 
-def test_unbound_store_and_audit_fail_closed(executive):
-    client, application, _, audit = executive
+def test_unbound_store_fails_closed(api):
+    client, application, _ = api
     del application.dependency_overrides[get_store]
-    assert client.get("/api/me").status_code == 503
     assert client.get("/api/semesters").status_code == 503
     assert client.get("/api/rankings", params=PARAMS).status_code == 503
-    assert not audit.events
-    del application.dependency_overrides[get_audit]
-    assert client.get("/api/rankings", params=PARAMS).status_code == 503
 
 
-def test_audit_failure_blocks_response(executive):
-    class BrokenAudit:
-        def record_read(self, *args):
-            raise ReadUnavailable()
-
-    executive[1].dependency_overrides[get_audit] = BrokenAudit
-    assert executive[0].get("/api/rankings", params=PARAMS).status_code == 503
-
-
-def test_staleness_boundary(executive):
+def test_staleness_boundary(api):
     now = datetime.now(timezone.utc)
-    run = executive[2].publications[0]
+    run = api[2].publications[0]
     run.as_of = now - timedelta(days=8)
     assert metadata(run, now)["stale"] is False
     run.as_of -= timedelta(microseconds=1)
     assert metadata(run, now)["stale"] is True
 
 
-def test_missing_data_model_rejects_numeric_score(executive):
-    row = executive[2].rows(UUID(int=1))[-2].ranking.model_dump()
+def test_missing_data_model_rejects_numeric_score(api):
+    row = api[2].rows(UUID(int=1))[-2].ranking.model_dump()
     row.update(status="insufficient_data", overall_score=0)
     from app.models import RankingRow
 
@@ -216,13 +177,10 @@ def test_docs_and_openapi(api):
     assert client.get("/").json() == {"Hello": "World from Horizon Server"}
     assert client.get("/docs").status_code == 200
     schema = client.get("/openapi.json").json()
-    for path in (
-        "/api/me",
-        "/api/semesters",
-        "/api/rankings",
-        "/api/rankings/members/{userPk}",
-    ):
-        assert schema["paths"][path]["get"]["security"] == [{"HTTPBearer": []}]
+    assert "/api/me" not in schema["paths"]
+    for path in ("/api/semesters", "/api/rankings", "/api/rankings/members/{userPk}"):
+        assert "security" not in schema["paths"][path]["get"]
+    assert "securitySchemes" not in schema.get("components", {})
 
 
 def test_track4_member_statuses_and_bucket_scores():
@@ -256,16 +214,16 @@ def test_track4_member_statuses_and_bucket_scores():
     ]
 
 
-def test_unpublished_track4_runs_are_never_selected(executive):
-    store = executive[2]
+def test_unpublished_track4_runs_are_never_selected(api):
+    store = api[2]
     for run in store.publications:
         if run.status == "published":
             run.status = "scored"
-    assert executive[0].get("/api/rankings", params=PARAMS).status_code == 404
+    assert api[0].get("/api/rankings", params=PARAMS).status_code == 404
 
 
-def test_unranked_rows_sorted_by_name(executive):
-    client, _, store, _ = executive
+def test_unranked_rows_sorted_by_name(api):
+    client, _, store = api
     original = store.rows
 
     def rows(run_id):
@@ -282,8 +240,8 @@ def test_unranked_rows_sorted_by_name(executive):
     assert [i["name"] for i in items if i["comparisonGroup"] == "b"] == ["Cara", "Zed"]
 
 
-def test_history_stops_at_selected_run(executive):
-    client = executive[0]
+def test_history_stops_at_selected_run(api):
+    client = api[0]
     older = client.get(
         "/api/rankings/members/fiction-user-1",
         params={**PARAMS, "run": str(UUID(int=1))},

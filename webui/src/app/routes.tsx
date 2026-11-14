@@ -7,7 +7,6 @@ import {
   PortfolioProjects,
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
-import { SignInPage } from '../features/auth/SignInPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { EmptyState } from '../components/ui/States'
 
@@ -19,15 +18,10 @@ export interface HorizonRoute {
     icon: LucideIcon
     description: string
     group?: 'preferences'
-    executiveOnly?: boolean
   }
-  /** Mark future data pages protected; the shell never implements feature permissions. */
-  protected?: boolean
-  permission?: string
-  executiveOnly?: boolean
 }
 
-/** Public routes below are structural previews only. Protected data components remain gated. */
+/** Horizon is open to everyone: every route is public. Data pages wait for the read API. */
 export const horizonRoutes: readonly HorizonRoute[] = [
   {
     path: '/dashboard',
@@ -39,7 +33,7 @@ export const horizonRoutes: readonly HorizonRoute[] = [
     path: '/rankings',
     title: 'Member Rankings',
     element: <RankingsPage />,
-    navigation: { icon: UsersRound, description: 'People & contributions', executiveOnly: true },
+    navigation: { icon: UsersRound, description: 'People & contributions' },
   },
   {
     path: '/projects',
@@ -57,29 +51,23 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   {
     path: '/rankings/members/:userPk',
     title: 'Member profile',
-    protected: true,
-    executiveOnly: true,
     element: (
       <EmptyState
         title="Member detail pending"
-        description="Authorized published member detail is not connected yet."
-        locked
+        description="Published member detail is not connected yet."
       />
     ),
   },
   {
     path: '/projects/:projectPk',
     title: 'Project detail',
-    protected: true,
     element: (
       <EmptyState
         title="Project detail pending"
-        description="Authorized project publications are not connected yet."
-        locked
+        description="Project publications are not connected yet."
       />
     ),
   },
-  { path: '/sign-in', title: 'Sign in', element: <SignInPage /> },
   {
     path: '/settings',
     title: 'Settings',

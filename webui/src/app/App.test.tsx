@@ -13,7 +13,7 @@ function renderApp(path = '/') {
 }
 
 describe('Horizon workspace', () => {
-  it('opens the dashboard without fetching protected information', async () => {
+  it('opens the dashboard without fetching anything while the read API is off', async () => {
     const fetcher = vi.fn()
     vi.stubGlobal('fetch', fetcher)
     renderApp()
@@ -34,7 +34,7 @@ describe('Horizon workspace', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/dashboard')
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
-    expect(within(nav).queryByRole('link', { name: 'Member Rankings' })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Member Rankings' })).toBeInTheDocument()
     await user.click(within(nav).getByRole('link', { name: 'Projects' }))
     expect(
       await screen.findByRole('heading', { name: 'All projects', level: 1 }),
@@ -49,23 +49,18 @@ describe('Horizon workspace', () => {
 
   it('supports direct feature links and does not show invented records', async () => {
     renderApp('/rankings')
-    expect(await screen.findByText('Protected workspace unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('Ranking API not connected')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
     const table = screen.getByRole('table', { name: 'Member rankings' })
     expect(within(table).getAllByRole('row')).toHaveLength(2)
   })
 
-  it('does not fabricate sign-in or provide an authentication bypass', async () => {
-    const fetcher = vi.fn()
-    vi.stubGlobal('fetch', fetcher)
+  it('has no sign-in page: Horizon is open to everyone', () => {
     renderApp('/sign-in')
-    expect(await screen.findByRole('button', { name: 'Continue with Authentik' })).toBeDisabled()
     expect(
-      screen.getByText('Your People Portal session is not used by this application.', {
-        exact: false,
-      }),
+      screen.getByRole('heading', { name: 'This page is beyond the horizon' }),
     ).toBeInTheDocument()
-    expect(fetcher).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /authentik/i })).not.toBeInTheDocument()
   })
 
   it('provides a useful fallback for unknown routes', () => {

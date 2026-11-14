@@ -1,5 +1,4 @@
-import { LockKeyhole, UsersRound } from 'lucide-react'
-import { ProtectedRoute } from '../../auth/ProtectedRoute'
+import { UsersRound } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
 import { DataTable, type TableColumn } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/States'
@@ -22,13 +21,6 @@ export function RankingsPage() {
           <UsersRound aria-hidden="true" />
         </span>
       </div>
-      <div className="access-notice">
-        <LockKeyhole size={19} aria-hidden="true" />
-        <div>
-          <strong>Member information is protected</strong>
-          <p>Sign-in and access verification must be available before rankings can be loaded.</p>
-        </div>
-      </div>
       <Card
         title="Rankings explorer"
         description="Semester filters and member details will follow the available read API."
@@ -48,13 +40,10 @@ export function RankingsPage() {
           rows={[]}
           rowKey={() => ''}
           emptyState={
-            <ProtectedRoute executiveOnly>
-              <EmptyState
-                title="Ranking API not connected"
-                description="Published rankings will be available once Horizon's authorized read API is ready."
-                locked
-              />
-            </ProtectedRoute>
+            <EmptyState
+              title="Ranking API not connected"
+              description="Published rankings will be available once Horizon's read API is ready."
+            />
           }
         />
       </Card>

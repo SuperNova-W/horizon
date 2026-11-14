@@ -5,79 +5,6 @@
     "version": "0.1.0"
   },
   "paths": {
-    "/api/me": {
-      "get": {
-        "summary": "Me",
-        "operationId": "me_api_me_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Me"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/api/semesters": {
       "get": {
         "summary": "Semesters",
@@ -97,26 +24,6 @@
               }
             }
           },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -147,23 +54,13 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/rankings": {
       "get": {
         "summary": "Rankings",
         "operationId": "rankings_api_rankings_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "role",
@@ -274,26 +171,6 @@
               }
             }
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -331,11 +208,6 @@
       "get": {
         "summary": "Member",
         "operationId": "member_api_rankings_members__userPk__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "userPk",
@@ -394,26 +266,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Forbidden"
           },
           "404": {
             "content": {
@@ -647,38 +499,6 @@
         ],
         "title": "History"
       },
-      "Me": {
-        "properties": {
-          "userPk": {
-            "type": "string",
-            "title": "Userpk"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "isExec": {
-            "type": "boolean",
-            "title": "Isexec"
-          },
-          "projects": {
-            "items": {
-              "$ref": "#/components/schemas/Project"
-            },
-            "type": "array",
-            "title": "Projects"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "userPk",
-          "name",
-          "isExec",
-          "projects"
-        ],
-        "title": "Me"
-      },
       "MemberDetail": {
         "properties": {
           "rankingRunId": {
@@ -821,25 +641,6 @@
           "metricKey"
         ],
         "title": "Metric"
-      },
-      "Project": {
-        "properties": {
-          "projectPk": {
-            "type": "string",
-            "title": "Projectpk"
-          },
-          "friendlyName": {
-            "type": "string",
-            "title": "Friendlyname"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "projectPk",
-          "friendlyName"
-        ],
-        "title": "Project"
       },
       "RankingList": {
         "properties": {
@@ -1034,12 +835,6 @@
           "seasonYear"
         ],
         "title": "Semester"
-      }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
       }
     }
   }

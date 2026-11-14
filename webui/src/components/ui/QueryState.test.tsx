@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ReadApiError } from '../../api/client'
 import { QueryState } from './QueryState'
 
 function show(overrides: Partial<Parameters<typeof QueryState<string[]>>[0]> = {}) {
@@ -48,20 +47,6 @@ describe('Reusable query states', () => {
     expect(screen.getByRole('status')).toHaveTextContent('may be out of date')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }))
     expect(refresh).toHaveBeenCalledOnce()
-  })
-  it.each([401, 403])('never shows cached data after access denial %s', (status) => {
-    show({
-      data: ['private fixture'],
-      error: new ReadApiError(
-        status === 401 ? 'unauthorized' : 'forbidden',
-        'Access denied',
-        status,
-      ),
-    })
-    expect(screen.queryByText('private fixture')).not.toBeInTheDocument()
-    expect(
-      screen.getByText(status === 401 ? 'Session expired' : 'Access restricted'),
-    ).toBeInTheDocument()
   })
   it('hides cached results while the connection is unavailable', () => {
     show({ available: false, data: ['private fixture'] })

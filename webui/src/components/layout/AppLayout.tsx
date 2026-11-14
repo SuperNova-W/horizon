@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, matchPath } from 'react-router-dom'
-import { Menu, X, Monitor, Moon, Sun, LogOut, LockKeyhole } from 'lucide-react'
+import { Menu, X, Monitor, Moon, Sun } from 'lucide-react'
 import { horizonRoutes, type HorizonRoute } from '../../app/routes'
-import { useAuth } from '../../auth/context'
 import { useAppearance } from '../../theme/context'
 import { SnapshotControl } from '../../features/portfolio/PortfolioPages'
 
@@ -13,15 +12,9 @@ function Navigation({
   routes: readonly HorizonRoute[]
   onNavigate?: () => void
 }) {
-  const { state } = useAuth()
   const order = ['/dashboard', '/projects', '/insights', '/rankings', '/settings']
   const visible = routes
-    .filter(
-      (route) =>
-        route.navigation &&
-        (!route.navigation.executiveOnly ||
-          (state.status === 'authenticated' && state.session.isExec === true)),
-    )
+    .filter((route) => route.navigation)
     .sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path))
   return (
     <nav aria-label="Primary navigation" className="portfolio-navigation">
@@ -50,10 +43,8 @@ export function AppLayout({
   const title = route?.title ?? 'Page not found'
   const dialogRef = useRef<HTMLDialogElement>(null)
   const mainRef = useRef<HTMLElement>(null)
-  const { state, signOut } = useAuth()
   const { appearance, resolved } = useAppearance()
   const AppearanceIcon = appearance === 'system' ? Monitor : resolved === 'dark' ? Moon : Sun
-  const [logoutError, setLogoutError] = useState(false)
   useEffect(() => {
     document.title = title + ' · Horizon'
     mainRef.current?.focus({ preventScroll: true })
@@ -96,27 +87,6 @@ export function AppLayout({
           >
             <AppearanceIcon size={18} />
           </Link>
-          <span className="connection-indicator">
-            <span />
-            {state.status === 'authenticated' ? 'Session verified' : 'Not connected'}
-          </span>
-          {state.status === 'authenticated' ? (
-            <button
-              className="button button-secondary compact"
-              onClick={() => {
-                setLogoutError(false)
-                void signOut().catch(() => setLogoutError(true))
-              }}
-            >
-              <LogOut size={14} />
-              Sign out
-            </button>
-          ) : (
-            <Link to="/sign-in" className="access-link">
-              <LockKeyhole size={15} />
-              <span>Sign-in details</span>
-            </Link>
-          )}
         </div>
       </header>
       <dialog
@@ -138,12 +108,11 @@ export function AppLayout({
         <Navigation routes={routes} onNavigate={() => dialogRef.current?.close()} />
       </dialog>
       <main id="main-content" className="portfolio-main" ref={mainRef} tabIndex={-1}>
-        {logoutError && <p role="alert">Sign-out could not be confirmed.</p>}
         <Outlet />
       </main>
       <footer className="portfolio-footer">
         <span>Horizon / A shared perspective.</span>
-        <Link to="/sign-in">Access &amp; connection</Link>
+        <Link to="/settings">Settings</Link>
       </footer>
     </div>
   )

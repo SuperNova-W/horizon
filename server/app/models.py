@@ -20,11 +20,6 @@ class Model(BaseModel):
     )
 
 
-class Project(Model):
-    project_pk: str
-    friendly_name: str
-
-
 class ErrorDetail(Model):
     code: str
     message: str
@@ -32,13 +27,6 @@ class ErrorDetail(Model):
 
 class ApiError(Model):
     error: ErrorDetail
-
-
-class Me(Model):
-    user_pk: str
-    name: str
-    is_exec: bool
-    projects: list[Project]
 
 
 class Semester(Model):

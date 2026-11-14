@@ -1,94 +1,24 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
-import { AuthContext } from '../auth/context'
-import type { AuthState } from '../auth/types'
-import { ProtectedRoute } from '../auth/ProtectedRoute'
+import { describe, expect, it } from 'vitest'
 import { AppearanceProvider } from '../theme/AppearanceProvider'
 import { AppLayout } from '../components/layout/AppLayout'
 import { ScoreBar } from '../components/ui/ScoreBar'
 import { isRunStale } from '../api/publication'
 
-function withAuth(state: AuthState, child: React.ReactNode) {
-  return render(
-    <AppearanceProvider>
-      <AuthContext.Provider
-        value={{
-          state,
-          signIn: vi.fn(async () => {}),
-          signOut: vi.fn(async () => {}),
-          invalidateSession: vi.fn(),
-          getAccessToken: vi.fn().mockResolvedValue(null),
-        }}
-      >
-        <MemoryRouter>{child}</MemoryRouter>
-      </AuthContext.Provider>
-    </AppearanceProvider>,
-  )
-}
-describe('T6.1 executive access and shared components', () => {
-  it.each([undefined, false, true])(
-    'shows ranking navigation only with verified isExec=true (%s)',
-    (isExec) => {
-      withAuth(
-        {
-          status: 'authenticated',
-          session: { subject: 'test-subject', displayName: 'Test user', permissions: [], isExec },
-        },
-        <Routes>
-          <Route element={<AppLayout />} path="/" />
-        </Routes>,
-      )
-      expect(Boolean(screen.queryByRole('link', { name: 'Member Rankings' }))).toBe(isExec === true)
-    },
-  )
-  it.each([undefined, false])('blocks non-executive direct routes (%s)', (isExec) => {
-    withAuth(
-      {
-        status: 'authenticated',
-        session: { subject: 'test-subject', displayName: 'Test user', permissions: [], isExec },
-      },
-      <ProtectedRoute executiveOnly>
-        <p>Private fixture</p>
-      </ProtectedRoute>,
+describe('T6.1 open access and shared components', () => {
+  it('shows ranking navigation to everyone, with no sign-in or sign-out controls', () => {
+    render(
+      <AppearanceProvider>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<AppLayout />} path="/" />
+          </Routes>
+        </MemoryRouter>
+      </AppearanceProvider>,
     )
-    expect(screen.getByText('Access restricted')).toBeInTheDocument()
-    expect(screen.queryByText('Private fixture')).not.toBeInTheDocument()
-  })
-  it('permits verified executives and redirects anonymous direct requests', () => {
-    withAuth(
-      {
-        status: 'authenticated',
-        session: {
-          subject: 'test-subject',
-          displayName: 'Test user',
-          permissions: [],
-          isExec: true,
-        },
-      },
-      <ProtectedRoute executiveOnly>
-        <p>Private fixture</p>
-      </ProtectedRoute>,
-    )
-    expect(screen.getByText('Private fixture')).toBeInTheDocument()
-  })
-  it('uses the sign-in route for anonymous visitors without mounting protected content', () => {
-    withAuth(
-      { status: 'anonymous' },
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <ProtectedRoute executiveOnly>
-              <p>Private fixture</p>
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/sign-in" element={<p>Sign in fixture</p>} />
-      </Routes>,
-    )
-    expect(screen.getByText('Sign in fixture')).toBeInTheDocument()
-    expect(screen.queryByText('Private fixture')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Member Rankings' }).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/sign in|sign out|sign-in details/i)).not.toBeInTheDocument()
   })
   it('preserves missing scores and uses only explicit meter bounds', () => {
     render(
