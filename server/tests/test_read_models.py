@@ -1,7 +1,16 @@
 import pytest
+import psycopg
 from pydantic import ValidationError
+from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg import sql
+from secrets import token_urlsafe
+from uuid import uuid4
 
 from pipeline.ranking.read_models import RankingDocument
+from app.config import Settings
+from app.main import create_app
+from conftest import seed_test_database
 
 
 def document():
@@ -74,3 +83,55 @@ def test_shared_document_rejects_contract_drift_and_non_finite_values(mutation):
         value["buckets"][0]["metrics"][0]["rawValue"] = float("nan")
     with pytest.raises(ValidationError):
         RankingDocument.model_validate(value)
+
+
+def test_api_fails_closed_when_anon_role_is_absent(database_url):
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute("DROP OWNED BY anon")
+        connection.execute("DROP ROLE anon")
+    try:
+        app = create_app(Settings(api_database_url=database_url, _env_file=None))
+        with TestClient(app) as client:
+            response = client.get("/api/v1/semesters")
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "unavailable"
+    finally:
+        seed_test_database(database_url)
+
+
+def test_api_fails_closed_when_connection_cannot_assume_anon(database_url):
+    role_name = f"t6_no_anon_{uuid4().hex}"
+    password = token_urlsafe(24)
+    params = conninfo_to_dict(database_url)
+    database_name = params["dbname"]
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role_name), sql.Literal(password)
+            )
+        )
+        connection.execute(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                sql.Identifier(database_name), sql.Identifier(role_name)
+            )
+        )
+    params.update(user=role_name, password=password)
+    api_database_url = make_conninfo(**params)
+    try:
+        with psycopg.connect(api_database_url) as connection:
+            assert connection.execute("SELECT current_user").fetchone()[0] == role_name
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute("SET ROLE anon")
+        app = create_app(Settings(api_database_url=api_database_url, _env_file=None))
+        with TestClient(app) as client:
+            response = client.get("/api/v1/semesters")
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "unavailable"
+    finally:
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            connection.execute(
+                sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role_name))
+            )
+            connection.execute(
+                sql.SQL("DROP ROLE {}").format(sql.Identifier(role_name))
+            )

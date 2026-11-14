@@ -71,6 +71,11 @@ Requested changes:
   ranking publication (404) instead of falling back to an older semester.
 - Fixture evidence is synthetic only and does not certify T4.5/T5.8 publishers. Re-test API reads
   against actual published rows when those publishers are implemented.
+- Test setup rejects unsafe database targets before connecting: only the reserved loopback
+  Postgres/database pairs are allowed, and URI routing overrides, service/host-address options,
+  keyword DSNs, and libpq routing environment overrides fail closed. Real API tests cover both an
+  absent `anon` role and a connection principal that cannot assume it. The obsolete stub `ports.py`
+  and `services.py` have been removed.
 
 ## T1.1, Yash (branch `t1-1-project-sources`, not pushed)
 

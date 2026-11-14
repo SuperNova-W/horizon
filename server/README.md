@@ -51,6 +51,10 @@ PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonser
 
 The endpoint tests require a disposable local Postgres at `HORIZON_TEST_DATABASE_URL`. The test
 fixture resets `horizon_api`, `horizon_ranking`, `horizon_projects`, and `horizon_gt_features` in
-that database. It inserts synthetic contract data only, including two published runs and one
-final run; it is not evidence that Track 4 or Track 5 publishers exist or work. Production rows
-must be retested once the actual publishers are available.
+that database. Before connecting, it parses psycopg's effective connection parameters and accepts
+only `127.0.0.1`/`localhost` on `55449/horizon_debug`, `55450/horizon_api_verify`, or
+`55451/horizon_api_verify`; query overrides, service/host-address routing, keyword DSNs and every
+other target fail closed. Libpq routing environment overrides also fail closed. It inserts
+synthetic contract data only, including two published runs
+and one final run; it is not evidence that Track 4 or Track 5 publishers exist or work. Production
+rows must be retested once the actual publishers are available.

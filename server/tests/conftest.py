@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
+from psycopg.conninfo import conninfo_to_dict
 
 import psycopg
 import pytest
@@ -7,6 +9,59 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+
+_ALLOWED_DATABASE_TARGETS = {
+    (host, "55449", "horizon_debug") for host in ("127.0.0.1", "localhost")
+} | {
+    (host, port, "horizon_api_verify")
+    for host in ("127.0.0.1", "localhost")
+    for port in ("55450", "55451")
+}
+_ALLOWED_CONNINFO_KEYS = {"host", "port", "dbname", "user", "password"}
+_ROUTING_ENV_KEYS = {
+    "PGHOST",
+    "PGHOSTADDR",
+    "PGPORT",
+    "PGDATABASE",
+    "PGUSER",
+    "PGSERVICE",
+    "PGSERVICEFILE",
+}
+
+
+def validate_test_database_target(value: str) -> None:
+    """Accept only explicitly named disposable loopback databases, before connecting."""
+    if _ROUTING_ENV_KEYS.intersection(os.environ):
+        raise ValueError(
+            "PostgreSQL routing environment overrides are not accepted for fixture seeding"
+        )
+    if urlsplit(value).scheme not in ("postgresql", "postgres") or not value.startswith(
+        ("postgresql://", "postgres://")
+    ):
+        raise ValueError("HORIZON_TEST_DATABASE_URL must be an explicit PostgreSQL URI")
+    try:
+        params = conninfo_to_dict(value)
+    except Exception:
+        raise ValueError(
+            "HORIZON_TEST_DATABASE_URL is not an accepted local test target"
+        ) from None
+    if set(params) - _ALLOWED_CONNINFO_KEYS:
+        raise ValueError(
+            "HORIZON_TEST_DATABASE_URL contains unsupported routing options"
+        )
+    target = (params.get("host"), params.get("port"), params.get("dbname"))
+    if target not in _ALLOWED_DATABASE_TARGETS:
+        raise ValueError(
+            "HORIZON_TEST_DATABASE_URL is not an accepted local test target"
+        )
+
+
+def seed_test_database(value: str) -> None:
+    validate_test_database_target(value)
+    with psycopg.connect(value, autocommit=True) as conn:
+        conn.execute(
+            Path(__file__).parent.joinpath("fixtures/horizon_api.sql").read_text()
+        )
 
 
 @pytest.fixture(scope="session")
@@ -16,10 +71,10 @@ def database_url():
         pytest.fail(
             "HORIZON_TEST_DATABASE_URL must point to the reserved local PostgreSQL fixture database"
         )
-    with psycopg.connect(value, autocommit=True) as conn:
-        conn.execute(
-            Path(__file__).parent.joinpath("fixtures/horizon_api.sql").read_text()
-        )
+    try:
+        seed_test_database(value)
+    except ValueError as exc:
+        pytest.fail(str(exc))
     return value
 
 

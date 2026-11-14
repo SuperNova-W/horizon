@@ -1,6 +1,53 @@
 import pytest
+import psycopg
+from conftest import seed_test_database
 
 from app.db import ReadDatabase
+
+
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        "postgresql://u:p@remote.example:55449/horizon_debug",
+        "postgresql://u:p@db.supabase.co:5432/postgres",
+        "postgresql://u:p@127.0.0.1:5432/postgres",
+        "postgresql://u:p@localhost:55452/horizon_api_verify",
+        "postgresql://u:p@127.0.0.1:55450/production?host=remote.example",
+        "postgresql://u:p@127.0.0.1:55450/wrong_database",
+        "postgresql://u:p@127.0.0.1:55449/horizon_debug?hostaddr=192.0.2.1",
+        "postgresql://u:p@127.0.0.1,localhost:55449/horizon_debug",
+        "postgresql://u:p@127.0.0.1:55449/horizon_debug?service=production",
+        "host=127.0.0.1 port=55449 dbname=horizon_debug user=postgres",
+        "postgresql:///horizon_debug",
+    ],
+)
+def test_unsafe_database_targets_fail_before_any_connection(monkeypatch, dsn):
+    calls = []
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: calls.append(args))
+    with pytest.raises(ValueError):
+        seed_test_database(dsn)
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "env_key",
+    [
+        "PGHOST",
+        "PGHOSTADDR",
+        "PGPORT",
+        "PGDATABASE",
+        "PGUSER",
+        "PGSERVICE",
+        "PGSERVICEFILE",
+    ],
+)
+def test_libpq_environment_routing_overrides_fail_before_connect(monkeypatch, env_key):
+    calls = []
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setenv(env_key, "override-target")
+    with pytest.raises(ValueError):
+        seed_test_database("postgresql://postgres@127.0.0.1:55449/horizon_debug")
+    assert calls == []
 
 
 def test_pool_is_bounded_and_disables_prepared_statements(database_url):
