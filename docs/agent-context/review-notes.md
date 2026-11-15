@@ -665,6 +665,35 @@ land. No live DB, external API, hosting or deployment operation was used.
   or a complete weekly product pipeline. Native Dagster evidence remains in the T5.3 external
   handoff directory.
 
+## 2026-11-15 — T5.3 actual SOW corpus order and cache repair
+
+- Correction branch `t5-3-real-sow-corpus-repair` starts at exact approved canonical base
+  `a81d1fde0acbcf9a4499f4ac999071d00ba2c462`; the prior T5.3 branch/history remains preserved.
+  The real-file audit had shown four DOCX schedule tables reordered after later section headings
+  because extraction gathered paragraphs and tables in separate passes. `document_text` now walks
+  the actual OOXML body blocks, preserving interleaved paragraph/table order and table row/cell
+  order. A synthetic interleaving regression and private expected-order assertions for D01/D07/D08/
+  D09 cover the repair. All nine original size/SHA/format/build-message checks and 16 private
+  hand-golden contract cases passed after the fix; originals were rechecked unchanged against the
+  sanitized private manifest. Raw SOW content, rendered files, manual goldens and oracle outputs
+  remain outside Git.
+- The corrected extraction shares `PROMPT_VERSION = sow-breakdown-v2` with current task selection
+  and T5.4 current-generation checks. The old v1 prompt, breakdown, and task remain available as
+  immutable history. On the registered feature DB, actual Dagster T5.3→T5.4 run
+  `b9bda667-c7e5-4e28-b2f1-a72fe812b63b` retained v1 and generated one same-SHA v2 generation;
+  T5.4 selected only `API-1`/`DOC-2`, then wrote one match and two status rows. Cached repeat
+  `e274f94c-b241-43d3-b1c0-27b2afd6e29a` made zero extra breakdown calls, preserved both
+  generations and reported one cache hit, zero new tasks and two persisted current tasks. Existing
+  terminal project-run protections remain unchanged. Source proof/current-marker and task
+  integrity acceptance passed, including proof for a valid empty export.
+- Repair-specific targeted tests passed 41/41. The initial full Nx run passed build, Ruff and 525
+  tests, but skipped two ranking/pending-view DB tests because `T45_FIXTURE_DATABASE_URL` was not
+  supplied. Their custom fixture allowlists do not include the T5.3 fixture pair, so no other
+  actor database was borrowed; this is not the complete full-suite gate. Root is adding the exact
+  registered T5.3 fixture pair to the shared allowlists with no-connect guard coverage; repeat the
+  full check with the authorized fixture variable before approval. No Anthropic key or request was
+  used; real Claude semantic quality remains unverified. Independent review is pending.
+
 ## 2026-11-14 — T3.3 final independent verification
 
 The survey form implementation was corrected to use only its registered member routes, read the assignment snapshot inside the Mongo transaction, preserve exact TEXT identities and role/question snapshots, reject coercion/duplicate/missing keys, and isolate each card's busy/error state. Full unit concurrency was capped at4 after measured host contention; no production timeout or acceptance skip was added. Real local Mongo replica/HTTP and synthetic OIDC boundaries verify the behavior; standalone transactions failclosed503 without partial writes.

@@ -539,9 +539,9 @@ def _selected_tasks(connection, project_run: ProjectRun) -> list[dict[str, Any]]
              JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
              JOIN horizon_projects.sow_documents d USING (sow_id)
             WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
-              AND b.sha256=d.sha256 AND b.prompt_version='sow-breakdown-v1' AND b.status='complete'
+              AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
             ORDER BY t.project_pk,t.sort_order,t.task_key""",
-        (project_run.as_of, project_run.season_type, project_run.season_year)).fetchall()
+        (project_run.as_of, project_run.season_type, project_run.season_year, PROMPT_VERSION)).fetchall()
     return [dict(zip(names, row)) for row in rows]
 
 

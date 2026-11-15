@@ -18,6 +18,7 @@ from pipeline.assets.persistence import feature_store_schema
 from pipeline.database_target_guard import validate_local_test_database
 from pipeline.projects.assets import (ProjectRun, _selected_tasks, project_run, sow_documents, sow_tasks,
                                       sow_task_matches, sow_task_status)
+from pipeline.projects.sow_breakdown import PROMPT_VERSION
 from pipeline.storage import PostgresResource
 
 pytestmark = pytest.mark.skipif(not os.environ.get("HORIZON_TEST_DATABASE_URL"),
@@ -144,6 +145,23 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
     document={"sow_id":sow_id,"project_pk":project_pk,"season_type":"FALL","season_year":2026,
        "file_name":"synthetic.pdf","content_type":"application/pdf","sha256":hashlib.sha256(content).hexdigest(),
        "size_bytes":len(content),"uploaded_by":"uploader","uploaded_at":as_of,"download_url":"https://download.fixture.invalid/source"}
+    old_breakdown_id=uuid4()
+    with psycopg.connect(url) as conn:
+        conn.execute("""INSERT INTO horizon_projects.sow_documents
+          (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,uploaded_by_pk,
+           uploaded_at,retrieved_at,is_current)
+          VALUES (%s,%s,'FALL',2026,%s,'application/pdf',%s,'uploader',%s,%s,true)""",
+          (sow_id,project_pk,document["file_name"],document["sha256"],as_of,as_of))
+        conn.execute("""INSERT INTO horizon_projects.sow_breakdowns
+          (breakdown_id,sow_id,sha256,model,prompt_version,raw_output,status)
+          VALUES (%s,%s,%s,'historical-stub','sow-breakdown-v1',
+            '{"tasks":[],"warnings":["private v1 history fixture"]}'::jsonb,'complete')""",
+          (old_breakdown_id,sow_id,document["sha256"]))
+        conn.execute("""INSERT INTO horizon_projects.sow_tasks
+          (breakdown_id,project_pk,task_key,title,description,acceptance_criteria,
+           deliverable_type,due_date_source,source_ref,sort_order)
+          VALUES (%s,%s,'OLD-V1','Old prompt generation','Historical fixture','Retained history',
+                  'other','none','Section prior generation',1)""",(old_breakdown_id,project_pk))
     portal,claude=_Portal(document,content),_Claude(number,repo)
     resources={"postgres":PostgresResource(database_url=url),"peopleportal":portal,"breakdown_client":claude}
     run_config={"ops":{"horizon_projects__sow_documents":{"config":{"season_type":"FALL","season_year":2026}},
@@ -152,6 +170,38 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         result=materialize(ASSETS,resources=resources,run_config=run_config,instance=instance,raise_on_error=False)
     assert result.success,result.all_events
     run_id=result.run_id
+    with psycopg.connect(url) as conn:
+        generations=conn.execute("""SELECT b.prompt_version,count(DISTINCT b.breakdown_id),count(t.task_id)
+          FROM horizon_projects.sow_breakdowns b LEFT JOIN horizon_projects.sow_tasks t USING(breakdown_id)
+          WHERE b.sow_id=%s AND b.sha256=%s AND b.status='complete'
+          GROUP BY b.prompt_version ORDER BY b.prompt_version""",(sow_id,document["sha256"])).fetchall()
+        assert generations==[("sow-breakdown-v1",1,1),(PROMPT_VERSION,1,2)]
+        assert conn.execute("SELECT task_key FROM horizon_projects.sow_tasks WHERE breakdown_id=%s",
+                            (old_breakdown_id,)).fetchone()==("OLD-V1",)
+        first_selected=_selected_tasks(conn,result.output_for_node("horizon_projects__project_run"))
+        assert [task["task_key"] for task in first_selected]==["API-1","DOC-2"]
+    first_breakdown_calls=len([call for call in claude.messages.calls if call["tools"][0]["name"]=="sow_breakdown"])
+    assert first_breakdown_calls==1
+    with DagsterInstance.ephemeral() as repeat_instance:
+        cached_result=materialize(ASSETS,resources=resources,run_config=run_config,
+                                  instance=repeat_instance,raise_on_error=False)
+    assert cached_result.success,cached_result.all_events
+    assert len([call for call in claude.messages.calls if call["tools"][0]["name"]=="sow_breakdown"])==1
+    cached_task_event=next(event for event in cached_result.get_asset_materialization_events()
+                           if event.asset_key.to_user_string()=="horizon_projects/sow_tasks")
+    cached_metadata=cached_task_event.event_specific_data.materialization.metadata
+    assert cached_metadata["cached_sha_prompt_matches"].value==1
+    assert cached_metadata["newly_inserted_tasks"].value==0
+    assert cached_metadata["tasks"].value==2
+    with psycopg.connect(url) as conn:
+        repeat_selected=_selected_tasks(conn,cached_result.output_for_node("horizon_projects__project_run"))
+        assert [task["task_key"] for task in repeat_selected]==["API-1","DOC-2"]
+        generations=conn.execute("""SELECT prompt_version,count(DISTINCT breakdown_id)
+          FROM horizon_projects.sow_breakdowns WHERE sow_id=%s GROUP BY prompt_version ORDER BY prompt_version""",
+          (sow_id,)).fetchall()
+        assert generations==[("sow-breakdown-v1",1),(PROMPT_VERSION,1)]
+    print(f"T5.3/T5.4 version cache: run={run_id}; v2_cached_run={cached_result.run_id}; "
+          f"old_v1_retained=1; v2_task_keys=API-1,DOC-2; v2_second_run_model_calls=0")
     matching_payload=result.output_for_node("horizon_projects__sow_task_matches")
     prior_record=result.output_for_node("horizon_projects__project_run")
     # A true subset rerun must not accept matching IO from another run even
@@ -188,7 +238,7 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         sow_task_status.op.compute_fn.decorated_fn(_context(run_id),prior_record,{"tasks":2},missing_provenance,
                                                     PostgresResource(database_url=url))
     assert len([c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_breakdown"])==1
-    matching_calls=[c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_match"]
+    matching_calls=[c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_match"][:2]
     assert len(matching_calls)==2
     materialized_matches=next(event for event in result.get_asset_materialization_events()
                               if event.asset_key.to_user_string()=="horizon_projects/sow_task_matches")
@@ -207,11 +257,14 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
     assert by_number[84]["state"]=="open" and by_number[84]["merged_at"] is None
     assert batch_inputs[1]["pull_requests"][0]["number"]==152
     with psycopg.connect(url) as conn:
-        counts=conn.execute("""SELECT (SELECT count(*) FROM horizon_projects.sow_tasks WHERE project_pk=%s),
+        counts=conn.execute("""SELECT (SELECT count(*) FROM horizon_projects.sow_tasks t
+            JOIN horizon_projects.sow_breakdowns b USING(breakdown_id)
+            WHERE t.project_pk=%s AND b.prompt_version=%s),
           (SELECT count(*) FROM horizon_projects.sow_task_matches m JOIN horizon_projects.sow_tasks t USING(task_id)
             WHERE m.run_id=%s AND t.project_pk=%s),
           (SELECT count(*) FROM horizon_projects.sow_task_status s JOIN horizon_projects.sow_tasks t USING(task_id)
-            WHERE s.run_id=%s AND t.project_pk=%s)""",(project_pk,run_id,project_pk,run_id,project_pk)).fetchone()
+            WHERE s.run_id=%s AND t.project_pk=%s)""",
+          (project_pk,PROMPT_VERSION,run_id,project_pk,run_id,project_pk)).fetchone()
         assert counts==(2,1,2)
         print(f"T5.4 actual Dagster run={run_id}; parsed_tasks={counts[0]}, matches={counts[1]}, statuses={counts[2]}")
         status=conn.execute("SELECT completion,completion_value,timeline_status,evidence_state,completed_at,owner_pks FROM horizon_projects.sow_task_status s JOIN horizon_projects.sow_tasks t USING(task_id) WHERE s.run_id=%s AND t.project_pk=%s AND t.task_key='API-1'",(run_id,project_pk)).fetchone()
@@ -286,3 +339,8 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         conn.execute("UPDATE horizon_projects.project_runs SET status='computed' WHERE run_id=%s",(run_id,))
     with pytest.raises(Exception,match="not mutable"):
         sow_task_status.op.compute_fn.decorated_fn(_context(run_id),record,{"tasks":selected_task_count},match_input,PostgresResource(database_url=url))
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_task_matches WHERE run_id=%s",(run_id,)).fetchone()[0]==1
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_task_status WHERE run_id=%s",(run_id,)).fetchone()[0]==selected_task_count
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND prompt_version='sow-breakdown-v1'",(sow_id,)).fetchone()[0]==1
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND prompt_version=%s",(sow_id,PROMPT_VERSION)).fetchone()[0]==1

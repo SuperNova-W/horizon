@@ -975,10 +975,11 @@ def sow_matches_integrity(context: AssetCheckExecutionContext, sow_task_matches:
             AND pr.repository=m.repository AND pr.number=m.pr_number
           LEFT JOIN horizon_projects.sow_breakdowns b ON b.breakdown_id=t.breakdown_id
           LEFT JOIN horizon_projects.sow_documents d ON d.sow_id=b.sow_id AND d.is_current
-            AND d.uploaded_at<=r.as_of AND b.sha256=d.sha256 AND b.prompt_version='sow-breakdown-v1'
+            AND d.uploaded_at<=r.as_of AND b.sha256=d.sha256 AND b.prompt_version=%s
           LEFT JOIN horizon_gt_features.projects project ON project.project_pk=t.project_pk
             AND project.season_type=r.season_type AND project.season_year=r.season_year AND NOT project.archived
-          WHERE m.run_id=%s""", (project_run.as_of, project_run.as_of, project_run.run_id)).fetchone()
+          WHERE m.run_id=%s""", (project_run.as_of, project_run.as_of, PROMPT_VERSION,
+                                     project_run.run_id)).fetchone()
         count, invalid, future = map(int, row)
         invalid_owners = connection.execute("""SELECT count(*) FROM horizon_projects.sow_task_matches m
           JOIN horizon_projects.sow_tasks t USING (task_id)
@@ -1010,7 +1011,7 @@ def sow_status_integrity(context: AssetCheckExecutionContext, sow_task_status: d
           JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
           JOIN horizon_projects.sow_documents d USING (sow_id)
           WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
-            AND b.sha256=d.sha256 AND b.prompt_version='sow-breakdown-v1' AND b.status='complete'),
+            AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'),
           stats AS (SELECT count(*) AS expected FROM selected),
           bad AS (SELECT count(*) FILTER (WHERE x.task_id IS NOT NULL AND (s.as_of<>%s OR
                (s.completion='done' AND (s.completion_value<>1 OR s.timeline_status<>'done')) OR
@@ -1041,7 +1042,7 @@ def sow_status_integrity(context: AssetCheckExecutionContext, sow_task_status: d
           FROM horizon_projects.sow_task_status s LEFT JOIN selected x USING (task_id) WHERE s.run_id=%s)
           SELECT stats.expected,bad.actual,bad.invalid,bad.extra FROM stats CROSS JOIN bad""",
             (project_run.as_of, project_run.season_type, project_run.season_year,
-             project_run.as_of, project_run.run_id)).fetchone()
+             PROMPT_VERSION, project_run.as_of, project_run.run_id)).fetchone()
         expected, actual, invalid, extra = map(int, row)
     passed = expected == actual and invalid == 0 and extra == 0
     return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR,

@@ -8,6 +8,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from pipeline.database_target_guard import validate_local_test_database
+from pipeline.projects.sow_breakdown import PROMPT_VERSION
 from pipeline.storage import PostgresResource
 
 _PENDING_VIEW_FIXTURE_TARGETS = {
@@ -73,7 +74,7 @@ def test_actual_pending_override_projection_is_select_only_and_private_sources_a
           content_type,sha256,uploaded_by_pk,uploaded_at,retrieved_at,is_current) VALUES
           (%s,%s,'FALL',2026,'source.pdf','application/pdf',repeat('a',64),'private-uploader',%s,%s,true)""",(sow_id,project_pk,at,at))
         conn.execute("""INSERT INTO horizon_projects.sow_breakdowns(breakdown_id,sow_id,sha256,model,prompt_version,raw_output,status)
-          VALUES (%s,%s,repeat('a',64),'stub','sow-breakdown-v1','{}'::jsonb,'complete')""",(breakdown_id,sow_id))
+          VALUES (%s,%s,repeat('a',64),'stub',%s,'{}'::jsonb,'complete')""",(breakdown_id,sow_id,PROMPT_VERSION))
         conn.execute("""INSERT INTO horizon_projects.sow_tasks(task_id,breakdown_id,project_pk,task_key,title,description,
           acceptance_criteria,deliverable_type,due_date_source,source_ref,sort_order)
           VALUES (%s,%s,%s,'API-1','Task','Private description','Criteria','code','none','ref',1)""",(task_id,breakdown_id,project_pk))

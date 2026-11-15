@@ -226,7 +226,7 @@ verification below is updated on each feature branch; older next-action lists ar
 
 Update this file whenever something below changes. Dates are absolute.
 
-## T5.3 SOW ingestion and Claude breakdown — locally verified (2026-11-14)
+## T5.3 SOW ingestion and Claude breakdown — locally verified; corpus correction pending independent review (2026-11-15)
 
 Feature branch `t5-3-sow-ingestion`, based on `d0cb94407fa7e37cce5d3b8d9722e7e633fbb538`,
 is approved after Boss5 final review at `5be3c5814c76a28fd2741f8cae9a3be0ff18ac79`. The
@@ -264,6 +264,26 @@ consumer into the registered Dagster T5.3 assets twice; Dagster runs
   proof and document count 1, current SOW 1, selected exact-SHA/prompt breakdown 1, cache hit 1,
   persisted task 1, newly inserted tasks 0, missing breakdowns 0, and null/invalid due dates and
   invalid roster/evidence references all 0. Boss's final independent review approved `5be3c58`.
+
+The 2026-11-15 actual-corpus correction is implemented on `t5-3-real-sow-corpus-repair`, based
+exactly on `a81d1fde0acbcf9a4499f4ac999071d00ba2c462`. It preserves DOCX paragraph/table block
+order, with a synthetic interleaved-block regression and four private real-file order checks
+(D01, D07, D08, D09). Prompt/cache generation is now the shared `sow-breakdown-v2`; the v1 file,
+breakdown rows, tasks, and terminal project-run history are retained. The registered feature
+database Dagster run `b9bda667-c7e5-4e28-b2f1-a72fe812b63b` seeded same-SHA v1 history, generated
+v2 once, and fed only v2 keys `API-1`/`DOC-2` into T5.4 (one match, two status rows). Repeated run
+`e274f94c-b241-43d3-b1c0-27b2afd6e29a` reused v2 with zero additional breakdown model calls;
+SQL retained both generations, and `sow_tasks` reported cached=1, newly inserted=0, persisted=2.
+T5.3 source tests also passed registered source/task checks with committed proof and valid empty
+export coverage. All nine private originals were rechecked against the sanitized SHA/size manifest;
+four expected-order checks and 16 hand-golden contract cases passed. The repair-specific targeted
+selection passed 41 tests. An initial full Nx run passed build/Ruff and 525 tests but skipped the
+two fixture tests that require `T45_FIXTURE_DATABASE_URL`; that is not the complete full-suite
+gate. Root is adding the exact registered T5.3 fixture pair to the shared allowlists and a
+no-connect guard test; repeat the full check with the authorized fixture variable before approval.
+Raw contracts, renderings and goldens remain outside Git in the private audit directory. No
+Anthropic key was available; no actual Claude request or semantic-quality claim was made. This
+correction awaits the complete check and independent review.
 
 The hand-checked synthetic parsed task is `API-1 — Deliver dashboard — due 2026-11-20 — source
 ref Section API — assignees []`. No member/client SOW was supplied; acceptance used generated

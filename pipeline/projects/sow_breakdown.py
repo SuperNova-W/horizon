@@ -12,8 +12,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
-PROMPT_VERSION = "sow-breakdown-v1"
-PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v1.md"
+PROMPT_VERSION = "sow-breakdown-v2"
+PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v2.md"
 MAX_SOW_BYTES = 15 * 1024 * 1024
 
 
@@ -154,16 +154,24 @@ def document_text(file_name: str, content_type: str, content: bytes) -> str | No
         return None
     if ext == ".docx" and "wordprocessingml.document" in content_type:
         from docx import Document
+        from docx.oxml.table import CT_Tbl
+        from docx.oxml.text.paragraph import CT_P
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+
         doc = Document(BytesIO(content))
         parts: list[str] = []
-        for paragraph in doc.paragraphs:
-            if paragraph.text.strip():
-                parts.append(paragraph.text.strip())
-        for table in doc.tables:
-            for row in table.rows:
-                cells = [cell.text.strip() for cell in row.cells]
-                if any(cells):
-                    parts.append(" | ".join(cells))
+        for block in doc.element.body.iterchildren():
+            if isinstance(block, CT_P):
+                text = Paragraph(block, doc).text.strip()
+                if text:
+                    parts.append(text)
+            elif isinstance(block, CT_Tbl):
+                table = Table(block, doc)
+                for row in table.rows:
+                    cells = [cell.text.strip() for cell in row.cells]
+                    if any(cells):
+                        parts.append(" | ".join(cells))
         text = "\n".join(parts).strip()
         if not text:
             raise ValueError("DOCX SOW contains no readable text")

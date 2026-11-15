@@ -20,6 +20,7 @@ from psycopg.types.json import Jsonb
 from pipeline.assets.persistence import feature_store_schema
 from pipeline.projects.assets import project_run, sow_documents, sow_tasks
 from pipeline.projects.assets import ProjectRun, SowDocumentRef
+from pipeline.projects.sow_breakdown import PROMPT_VERSION
 from pipeline.checks import sow_fetch_integrity, sow_task_integrity
 from pipeline.storage import PostgresResource
 
@@ -247,7 +248,7 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
             FROM horizon_projects.sow_tasks t JOIN horizon_projects.sow_breakdowns d USING (breakdown_id)
             WHERE t.project_pk=%s""", (project_ok,)).fetchone()
         assert task[0:3] == ("API-1", ["user-100"], [{"source_text": "Section API: deliver dashboard @alex by November 20, 2026.", "source_ref": "Section API", "resolution": {"claimed_user_pk": None, "claimed_username": "alex", "resolved_user_pk": "user-100"}, "status": "resolved"}])
-        assert task[4:] == ("stub-claude-model", "sow-breakdown-v1")
+        assert task[4:] == ("stub-claude-model", PROMPT_VERSION)
         assert connection.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND status='failed'", (sow_bad,)).fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM horizon_projects.project_runs WHERE run_id=%s AND status='running'", (first_run_id,)).fetchone()[0] == 1
     success_calls = sum("Synthetic API Project" in call["messages"][0]["content"][0]["text"] for call in breakdown.messages.calls)
