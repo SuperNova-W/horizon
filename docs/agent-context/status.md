@@ -535,3 +535,13 @@ child execution ID. Regression coverage
 deliberately deleted a metric (integrity check failed), retried (row restored and peer sentinel
 preserved), verified whole-asset rollback, rejected a missing project run and accepted a valid
 empty season. No CUA review, live database, external source or publish/hosting action is claimed.
+
+## 2026-11-14 — T6.4 latest peer UI reconciliation
+
+The latest Taran PR123 head32f424f was rechecked and its14new commits replayed in original order with Taran authorship preserved. Public UI/shared foundation1736a58, existing PublishedRankings adapter422cda1 and cache repair9d6947a are independently approved. Existing Taran pages/styles/motion/lazy loading/DataTable are retained; the rankings page uses the existing single T6.2 DTO/registry/hooks with URL filters, pinned run IDs, complete project choices, pagination/error/race/NULL safeguards. No page was rebuilt.
+
+Source suite156tests/21files/0skip, lint, build and strict production verifier pass. Master independently passed158tests including two separately written cache counterexamples, lint and uncached default/API/mock production builds; every build excludes fixture/demo/MSW code. Sol review independently passed156tests and all three production modes. Actual local API8054 browser checks cover current/final/explicitUUID/TL grouping/unranked rows; native feature and Boss screenshots/hashes are retained in external evidence. Shared8054 reads synthetic T6.2 fixture data, with no identity or DB writes.
+
+Review found integration regressions evicting the newly fetched current query itself and evicting immutable UUID data first loaded through current selection. Permanent tests now prove own-query retention, no redundant active-observer refetch, immutable UUID retention and scoped invalidation. The source mock boundary stays strict DEV+compiletime-allowed+explicitmock; Vitest-only config supplies test constants, with no production test-mode bypass.
+
+This is UI/T6.4 approval only. The isolated peer import still contains existing T6.3/T6.5/T6.6 code awaiting exact backend/document adaptation. T6.2 shared async payload-cache integration is next. Full API suite and mainline peer-stack integration remain open; no approval is claimed for those pending features. T6.8/T6.9 are absent and must be implemented; T6.7 remains held. All production/live/hosting/remote operations remain excluded.
