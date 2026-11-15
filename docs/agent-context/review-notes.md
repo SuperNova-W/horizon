@@ -686,13 +686,13 @@ land. No live DB, external API, hosting or deployment operation was used.
   generations and reported one cache hit, zero new tasks and two persisted current tasks. Existing
   terminal project-run protections remain unchanged. Source proof/current-marker and task
   integrity acceptance passed, including proof for a valid empty export.
-- Repair-specific targeted tests passed 41/41. The initial full Nx run passed build, Ruff and 525
-  tests, but skipped two ranking/pending-view DB tests because `T45_FIXTURE_DATABASE_URL` was not
-  supplied. Their custom fixture allowlists do not include the T5.3 fixture pair, so no other
-  actor database was borrowed; this is not the complete full-suite gate. Root is adding the exact
-  registered T5.3 fixture pair to the shared allowlists with no-connect guard coverage; repeat the
-  full check with the authorized fixture variable before approval. No Anthropic key or request was
-  used; real Claude semantic quality remains unverified. Independent review is pending.
+- Repair-specific targeted tests passed 41/41. Root's separate guard commit registers the exact
+  T5.3 fixture tuples for feature/Boss/Master in both inherited fixture allowlists and adds
+  no-connect accepted-target/crossed-target tests. Final full Nx check used only the assigned
+  feature 55467 and fixture 55470 pairs, passed build and Ruff, and reported 537 passed with zero
+  skips. The earlier 525+2-skipped run was superseded by this complete result. No Anthropic key or
+  request was used; real Claude semantic quality remains unverified. Independent review of this
+  correction is pending.
 
 ## 2026-11-14 — T3.3 final independent verification
 

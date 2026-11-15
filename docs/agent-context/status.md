@@ -277,13 +277,12 @@ SQL retained both generations, and `sow_tasks` reported cached=1, newly inserted
 T5.3 source tests also passed registered source/task checks with committed proof and valid empty
 export coverage. All nine private originals were rechecked against the sanitized SHA/size manifest;
 four expected-order checks and 16 hand-golden contract cases passed. The repair-specific targeted
-selection passed 41 tests. An initial full Nx run passed build/Ruff and 525 tests but skipped the
-two fixture tests that require `T45_FIXTURE_DATABASE_URL`; that is not the complete full-suite
-gate. Root is adding the exact registered T5.3 fixture pair to the shared allowlists and a
-no-connect guard test; repeat the full check with the authorized fixture variable before approval.
-Raw contracts, renderings and goldens remain outside Git in the private audit directory. No
-Anthropic key was available; no actual Claude request or semantic-quality claim was made. This
-correction awaits the complete check and independent review.
+selection passed 41 tests. Root's shared allowlists now include the exact registered T5.3 fixture
+pair plus no-connect acceptance/crossed-target rejection tests. Final full Nx check with only the
+assigned `HORIZON_TEST_DATABASE_URL` (55467) and `T45_FIXTURE_DATABASE_URL` (55470) passed build,
+Ruff and 537 tests with zero skips. Raw contracts, renderings and goldens remain outside Git in
+the private audit directory. No Anthropic key was available; no actual Claude request or
+semantic-quality claim was made. This correction awaits independent review.
 
 The hand-checked synthetic parsed task is `API-1 — Deliver dashboard — due 2026-11-20 — source
 ref Section API — assignees []`. No member/client SOW was supplied; acceptance used generated
