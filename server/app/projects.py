@@ -386,6 +386,9 @@ async def sow_timeline(
     except CacheUnavailable:
         raise ReadUnavailable() from None
     if len(rows) != 1:
+        if demo_fill.enabled():
+            data = demo_fill.synthetic_timeline(project_pk, meta.run_id, _json(meta)["asOf"])
+            return _respond(request, meta, ("timeline", project_pk), {"data": data, "meta": _json(meta)})
         raise PublicationNotFound()
     base = ProjectTimelineDocument.model_validate(rows[0]["document"])
     task_ids = [t.task_id for t in base.tasks]
@@ -465,9 +468,16 @@ async def history(
         for r in rows
         if r["point"] is not None
     ]
+    total = rows[0]["total"]
+    if demo_fill.enabled():
+        async with database.snapshot() as conn:
+            current = await database.fetch(conn, "project_detail", (meta.run_id, project_pk))
+        tasks_total = current[0]["summary"].get("tasks_total", 0) if current else 0
+        data = demo_fill.fill_history(project_pk, data, meta.run_id, tasks_total)
+        total = len(data)
     payload = {
         "data": data,
         "meta": _json(meta),
-        "page": {"limit": limit, "offset": offset, "total": rows[0]["total"]},
+        "page": {"limit": limit, "offset": offset, "total": total},
     }
     return _respond(request, meta, ("history", project_pk, limit, offset), payload)

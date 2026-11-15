@@ -81,5 +81,5 @@ async def portfolio(request: Request, database: Database, cache: Cache,
         "publication": {"state": "stale" if meta.stale else "current", "publishedAt": meta_json["publishedAt"],
                         "sourceAsOf": meta_json["asOf"], "publicationId": meta.run_id, "runId": meta.run_id},
     }
-    payload = demo_fill.fill_portfolio(payload)
+    payload = demo_fill.fill_portfolio(payload, {row["project_pk"]: row["tasks_total"] for row in rows})
     return _respond(request, meta, ("portfolio",), payload)
