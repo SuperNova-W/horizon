@@ -119,6 +119,103 @@ def test_t43_spread_denominator_excludes_engineers_without_prs():
     assert spread.evidence["reviewed_engineer_count"] == 1
 
 
+def test_t43_review_spread_requires_the_reviewed_pr_itself_in_window():
+    member = {"authentik_user_pk": "tl", "username": "lead", "project_pk": "p", "role": "tech_lead",
+              "window_start": date(2026, 11, 1), "window_end": date(2026, 11, 8)}
+    # The old PR is reviewed during W, but the engineer's only PR created in W is unreviewed.
+    prs = [_pr(40, "e1", created=(2026, 10, 20)), _pr(41, "e1", created=(2026, 11, 3))]
+    reviews = [_review(40, datetime(2026, 11, 4, tzinfo=NY), pk="tl")]
+    roster = [{"authentik_user_pk": "tl", "roles": ["tech_lead"]},
+              {"authentik_user_pk": "e1", "roles": ["engineer"]}]
+    values = compute_review_metrics(member=member, project_members=roster,
+                                    repositories=[{"organization": "org", "repository": "one"}],
+                                    pull_requests=prs, reviews=reviews, requests=[], commits=[], as_of=E)
+    spread = next(value for value in values if value.metric_key == "review_spread")
+    assert spread.raw_value == 0
+    assert spread.evidence["engineer_count"] == 1
+    assert spread.evidence["reviewed_engineer_count"] == 0
+
+
+def test_t43_future_commit_trailers_do_not_add_collaboration_credit():
+    member = {"authentik_user_pk": "b", "username": "bee", "project_pk": "p", "role": "engineer",
+              "window_start": date(2026, 11, 1), "window_end": date(2026, 11, 8)}
+    pr = _pr(42, "a", merged=True, merged_at=datetime(2026, 11, 5, tzinfo=NY))
+    commit = {"organization": "org", "repository": "one", "pull_request_number": 42,
+              "authentik_user_pk": "a", "committed_at": datetime(2026, 11, 9, tzinfo=NY),
+              "trailer_pks": ["b"]}
+    values = compute_review_metrics(member=member,
+                                    project_members=[{"authentik_user_pk": "a", "roles": ["engineer"]},
+                                                     {"authentik_user_pk": "b", "roles": ["engineer"]}],
+                                    repositories=[{"organization": "org", "repository": "one"}],
+                                    pull_requests=[pr], reviews=[], requests=[], commits=[commit], as_of=E)
+    collab = next(value for value in values if value.metric_key == "collaborative_prs")
+    assert collab.raw_value == 0
+
+
+def test_t43_turnaround_uses_elapsed_hours_across_dst_fallback():
+    member = {"authentik_user_pk": "b", "username": "bee", "project_pk": "p", "role": "engineer",
+              "window_start": date(2026, 10, 26), "window_end": date(2026, 11, 1)}
+    pr = _pr(43, "a", created=(2026, 10, 30))
+    requested = datetime(2026, 10, 31, 12, tzinfo=NY)
+    reviewed = datetime(2026, 11, 1, 12, tzinfo=NY)
+    values = compute_review_metrics(member=member,
+                                    project_members=[{"authentik_user_pk": "a", "roles": ["engineer"]},
+                                                     {"authentik_user_pk": "b", "roles": ["engineer"]}],
+                                    repositories=[{"organization": "org", "repository": "one"}],
+                                    pull_requests=[pr], reviews=[_review(43, reviewed)],
+                                    requests=[{"organization": "org", "repository": "one", "pr_number": 43,
+                                               "requested_pk": "b", "requested_at": requested}],
+                                    commits=[], as_of=reviewed)
+    turnaround = next(value for value in values if value.metric_key == "review_turnaround_hours")
+    assert turnaround.raw_value == 25
+
+
+def test_t43_dst_fold_compares_event_instants_and_selects_earliest_review_instant():
+    member = {"authentik_user_pk": "b", "username": "bee", "project_pk": "p", "role": "engineer",
+              "window_start": date(2026, 11, 1), "window_end": date(2026, 11, 1)}
+    pr = _pr(45, "a", created=(2026, 10, 30))
+    requested = datetime(2026, 11, 1, 1, 0, tzinfo=NY, fold=0)
+    # 01:45 EDT (05:45Z) precedes 01:15 EST (06:15Z), despite the wall-clock labels.
+    reviews = [_review(45, datetime(2026, 11, 1, 1, 15, tzinfo=NY, fold=1)),
+               _review(45, datetime(2026, 11, 1, 1, 45, tzinfo=NY, fold=0))]
+    as_of = datetime(2026, 11, 1, 1, 30, tzinfo=NY, fold=1)
+    values = compute_review_metrics(member=member,
+                                    project_members=[{"authentik_user_pk": "a", "roles": ["engineer"]},
+                                                     {"authentik_user_pk": "b", "roles": ["engineer"]}],
+                                    repositories=[{"organization": "org", "repository": "one"}],
+                                    pull_requests=[pr], reviews=reviews,
+                                    requests=[{"organization": "org", "repository": "one", "pr_number": 45,
+                                               "requested_pk": "b", "requested_at": requested}],
+                                    commits=[], as_of=as_of)
+    turnaround = next(value for value in values if value.metric_key == "review_turnaround_hours")
+    assert turnaround.raw_value == 0.75
+
+
+def test_t43_self_review_login_match_excludes_event_even_when_pks_differ():
+    member = {"authentik_user_pk": "b", "username": "bee", "project_pk": "p", "role": "engineer",
+              "window_start": date(2026, 11, 1), "window_end": date(2026, 11, 8)}
+    pr = _pr(44, "a")
+    pr["author_login"] = "BEE"
+    review = _review(44, datetime(2026, 11, 4, tzinfo=NY), pk="b", login="bee")
+    values = compute_review_metrics(member=member,
+                                    project_members=[{"authentik_user_pk": "a", "roles": ["engineer"]},
+                                                     {"authentik_user_pk": "b", "roles": ["engineer"]}],
+                                    repositories=[{"organization": "org", "repository": "one"}],
+                                    pull_requests=[pr], reviews=[review], requests=[], commits=[], as_of=E)
+    assert next(value for value in values if value.metric_key == "prs_reviewed").raw_value == 0
+
+
+def test_t43_lead_absent_or_all_na_questions_are_too_few_respondents():
+    member = {"authentik_user_pk": "tl", "project_pk": "p", "role": "tech_lead"}
+    absent = {value.metric_key: value for value in compute_survey_metrics(member=member, answers=[])}
+    assert all(absent[key].missing_reason == "too_few_respondents" for key in absent)
+    all_na = [{"project_pk": "p", "ratee_pk": "tl", "question_key": "lead_design",
+               "round_id": "nov", "respondent_pk": "eng", "value": None}]
+    values = {value.metric_key: value for value in compute_survey_metrics(member=member, answers=all_na)}
+    assert values["lead_design"].missing_reason == "too_few_respondents"
+    assert values["lead_design"].evidence["respondent_count"] == 0
+
+
 def test_t43_survey_adapter_uses_t34_equal_round_means_and_two_distinct_respondents():
     member = {"authentik_user_pk": "tl", "project_pk": "p", "role": "tech_lead"}
     answers = [

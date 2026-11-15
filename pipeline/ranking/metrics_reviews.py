@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
 
@@ -24,25 +24,33 @@ def _bounds(member: dict, as_of: datetime) -> tuple[datetime, datetime]:
     as_of = _aware(as_of)
     start = datetime.combine(member["window_start"], time.min, CLUB_TZ)
     end_exclusive = datetime.combine(member["window_end"] + timedelta(days=1), time.min, CLUB_TZ)
-    return start, min(as_of, end_exclusive - timedelta(microseconds=1))
+    return start.astimezone(timezone.utc), min(
+        as_of.astimezone(timezone.utc),
+        (end_exclusive - timedelta(microseconds=1)).astimezone(timezone.utc),
+    )
 
 
 def _within(value: datetime, start: datetime, end: datetime) -> bool:
-    value = _aware(value)
+    value = _aware(value).astimezone(timezone.utc)
+    start = _aware(start).astimezone(timezone.utc)
+    end = _aware(end).astimezone(timezone.utc)
     return start <= value <= end
 
 
+def _elapsed_hours(later: datetime, earlier: datetime) -> float:
+    """Measure elapsed time between instants, including across DST changes."""
+    return (_aware(later).astimezone(timezone.utc) - _aware(earlier).astimezone(timezone.utc)).total_seconds() / 3600
+
+
 def _is_self(pk: str | None, login: str | None, member_pk: str, username: str | None) -> bool:
-    if pk is not None:
-        return pk == member_pk
-    return bool(login and username and login.casefold() == username.casefold())
+    return pk == member_pk or bool(login and username and login.casefold() == username.casefold())
 
 
 def _review_counts(review: dict, pr: dict, member: dict) -> bool:
     if review["state"].upper() not in COUNTING_STATES:
         return False
     reviewer_pk, author_pk = review.get("reviewer_pk"), pr.get("author_pk")
-    same_person = reviewer_pk == author_pk if reviewer_pk is not None and author_pk is not None else bool(
+    same_person = (reviewer_pk is not None and author_pk is not None and reviewer_pk == author_pk) or bool(
         review.get("reviewer_login") and pr.get("author_login")
         and review["reviewer_login"].casefold() == pr["author_login"].casefold()
     )
@@ -103,10 +111,11 @@ def compute_review_metrics(*, member: dict, project_members: list[dict], reposit
             continue
         if _is_self(pr.get("author_pk"), pr.get("author_login"), member_pk, username):
             continue
-        response_times = [v["submitted_at"] for v in reviews_by_pr[key]
+        response_times = [_aware(v["submitted_at"]).astimezone(timezone.utc) for v in reviews_by_pr[key]
                           if _review_counts(v, pr, member) and v.get("submitted_at")
-                          and qtime <= _aware(v["submitted_at"]) <= end]
-        turnaround.append(((min(response_times) if response_times else end) - _aware(qtime)).total_seconds() / 3600)
+                          and _aware(qtime).astimezone(timezone.utc) <= _aware(v["submitted_at"]).astimezone(timezone.utc)
+                          and _aware(v["submitted_at"]).astimezone(timezone.utc) <= end.astimezone(timezone.utc)]
+        turnaround.append(_elapsed_hours(min(response_times) if response_times else end, qtime))
         turnaround_prs.add(key)
 
     contributors: dict[tuple, set[str]] = defaultdict(set)
@@ -115,9 +124,10 @@ def compute_review_metrics(*, member: dict, project_members: list[dict], reposit
             contributors[key].add(pr["author_pk"])
     for c in commits:
         key = (c["organization"], c["repository"], c["pull_request_number"])
-        if key in by_pr and c.get("committed_at") and _aware(c["committed_at"]) <= end and c.get("authentik_user_pk") in roster:
-            contributors[key].add(c["authentik_user_pk"])
-        if key in by_pr:
+        commit_time = c.get("committed_at")
+        if key in by_pr and commit_time is not None and _aware(commit_time) <= end:
+            if c.get("authentik_user_pk") in roster:
+                contributors[key].add(c["authentik_user_pk"])
             for pk in c.get("trailer_pks", ()):
                 if pk in roster:
                     contributors[key].add(pk)
@@ -141,7 +151,8 @@ def compute_review_metrics(*, member: dict, project_members: list[dict], reposit
             continue
         if pr.get("created_at") and _within(pr["created_at"], start, end):
             denominator_authors.add(author)
-        if any(_review_counts(v, pr, member) and v.get("submitted_at") and _within(v["submitted_at"], start, end) for v in reviews_by_pr[key]):
+        created_in_window = bool(pr.get("created_at") and _within(pr["created_at"], start, end))
+        if created_in_window and any(_review_counts(v, pr, member) and v.get("submitted_at") and _within(v["submitted_at"], start, end) for v in reviews_by_pr[key]):
             spread_authors.add(author)
             spread_review_prs.add(key)
     spread = len(spread_authors & denominator_authors) / len(denominator_authors) if denominator_authors else None

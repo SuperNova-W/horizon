@@ -26,7 +26,8 @@ def compute_survey_metrics(*, member: dict, answers: list[dict]) -> list[MetricV
             for row in answers
         )
         if mean is None:
-            output.append(MetricValue(key, None, "no_ratings", {"round_ids": [], "respondent_count": 0, "rounds_counted": 0, "answer_count": answer_count}))
+            reason = "too_few_respondents" if role == "tech_lead" else "no_ratings"
+            output.append(MetricValue(key, None, reason, {"round_ids": [], "respondent_count": 0, "rounds_counted": 0, "answer_count": answer_count}))
         elif role == "tech_lead" and mean.respondent_count < 2:
             output.append(MetricValue(key, None, "too_few_respondents", {"round_ids": list(mean.round_ids), "respondent_count": mean.respondent_count, "rounds_counted": mean.rounds_counted, "answer_count": answer_count}))
         else:

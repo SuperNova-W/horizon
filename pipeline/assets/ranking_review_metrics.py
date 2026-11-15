@@ -58,10 +58,15 @@ def review_and_rating_metrics(context: AssetExecutionContext, feature_store_sche
             return count
         project_ids = sorted({m["project_pk"] for m in members})
         projects = connection.execute("SELECT project_pk,season_type,season_year FROM horizon_gt_features.projects WHERE project_pk=ANY(%s)", (project_ids,)).fetchall()
-        seasons = {(season_type, season_year) for _, season_type, season_year in projects}
-        if len(seasons) != 1:
-            raise RuntimeError("Ranked snapshot does not belong to exactly one survey season.")
-        season_type, season_year = next(iter(seasons))
+        project_seasons = {project: (season_type, season_year) for project, season_type, season_year in projects}
+        expected_projects = set(project_ids)
+        if set(project_seasons) != expected_projects or any(
+            season != (run.season_type, run.season_year) for season in project_seasons.values()
+        ):
+            raise RuntimeError("Current project season does not match the immutable ranked snapshot season.")
+        # Survey proof selection is anchored to the T4.1 frozen run contract,
+        # never mutable current project metadata.
+        season_type, season_year = run.season_type, run.season_year
         proof = connection.execute("""SELECT dagster_run_id,row_counts FROM horizon_gt_features.source_fetch_runs
             WHERE source_key='survey' AND season_type=%s AND season_year=%s AND status='complete'
             ORDER BY retrieved_at DESC,completed_at DESC,dagster_run_id DESC LIMIT 1""", (season_type, season_year)).fetchone()
@@ -156,6 +161,18 @@ def review_rating_metric_integrity(context: AssetCheckExecutionContext, postgres
         proof_id = None
         proof_valid = members == 0
         if members:
+            project_ids = [row[0] for row in connection.execute(
+                "SELECT DISTINCT project_pk FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s",
+                (run.ranking_run_id,),
+            ).fetchall()]
+            project_seasons = connection.execute(
+                "SELECT project_pk,season_type,season_year FROM horizon_gt_features.projects WHERE project_pk=ANY(%s)",
+                (project_ids,),
+            ).fetchall()
+            project_seasons = {project: (season_type, season_year) for project, season_type, season_year in project_seasons}
+            season_valid = set(project_seasons) == set(project_ids) and not any(
+                season != (run.season_type, run.season_year) for season in project_seasons.values()
+            )
             proof = connection.execute("""SELECT dagster_run_id,row_counts FROM horizon_gt_features.source_fetch_runs
                 WHERE source_key='survey' AND season_type=%s AND season_year=%s AND status='complete'
                 ORDER BY retrieved_at DESC,completed_at DESC,dagster_run_id DESC LIMIT 1""", (run.season_type, run.season_year)).fetchone()
@@ -164,7 +181,7 @@ def review_rating_metric_integrity(context: AssetCheckExecutionContext, postgres
                 counts = connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds WHERE season_type=%s AND season_year=%s AND last_seen_fetch_run_id=%s", (run.season_type, run.season_year, proof_id)).fetchone()[0]
                 answer_count = connection.execute("""SELECT count(*) FROM horizon_gt_features.survey_answers a JOIN horizon_gt_features.survey_rounds r USING(round_id)
                     WHERE r.season_type=%s AND r.season_year=%s AND r.last_seen_fetch_run_id=%s AND a.last_seen_fetch_run_id=%s""", (run.season_type, run.season_year, proof_id, proof_id)).fetchone()[0]
-                proof_valid = expected.get("survey_rounds") == counts and expected.get("survey_answers") == answer_count
+                proof_valid = season_valid and expected.get("survey_rounds") == counts and expected.get("survey_answers") == answer_count
     bad = sum(set(row[3] or []) != _EXPECTED[row[2]] or row[4] != 7 or row[5] or row[6] for row in rows)
     if not proof_valid:
         bad += 1
