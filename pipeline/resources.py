@@ -1217,7 +1217,8 @@ class PeoplePortalClient(ConfigurableResource):
                 required = ("responseId", "roundId", "projectPk", "respondentPk", "respondentRole", "rateePk", "rateeRole", "questionKey", "submittedAt")
                 if not isinstance(row, dict) or any(not isinstance(row.get(key), str) or not row[key] for key in required):
                     raise ValueError("invalid survey answer row")
-                if row["roundId"] not in round_ids or row.get("value") not in (None, 1, 2, 3) or isinstance(row.get("value"), bool):
+                if ("value" not in row or row["roundId"] not in round_ids
+                    or row["value"] not in (None, 1, 2, 3) or isinstance(row["value"], bool)):
                     raise ValueError("answer references unknown round or invalid value")
                 if row["respondentPk"] == row["rateePk"]:
                     raise ValueError("self-ratings are not valid survey exports")

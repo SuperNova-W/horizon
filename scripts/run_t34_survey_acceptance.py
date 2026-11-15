@@ -16,19 +16,42 @@ def main() -> None:
     from peopleportal_sdk import ApiClient, Configuration
     from peopleportal_sdk.api.horizon_api import HorizonApi
     from pipeline.assets.survey import PeoplePortalClient
+    from pipeline.database_target_guard import validate_local_test_database
     from pipeline.definitions import feature_store_schema, persist_survey_responses, survey_responses
     from pipeline.storage import PostgresResource
 
     origin = os.environ["T34_PEOPLEPORTAL_ORIGIN"]
     token = os.environ["T34_SERVICE_TOKEN"]
-    database_url = os.environ["HORIZON_DATABASE_URL"]
+    database_url = os.environ.get("HORIZON_DATABASE_URL", "")
+    test_database_url = os.environ.get("HORIZON_TEST_DATABASE_URL", "")
+    actor = os.environ.get("T34_DATABASE_ACTOR", "")
     parsed_origin = urlsplit(origin)
     if (parsed_origin.scheme != "http" or parsed_origin.hostname != "127.0.0.1" or
         parsed_origin.port is None or parsed_origin.username or parsed_origin.password or
         parsed_origin.query or parsed_origin.fragment):
         raise RuntimeError("T3.4 acceptance only permits its actual loopback People Portal origin.")
-    if database_url != "postgresql://postgres@127.0.0.1:55473/horizon_t34_feature":
-        raise RuntimeError("T3.4 acceptance only permits the registered feature PostgreSQL actor pair.")
+    pg_targets = {
+        "t34Feature": "postgresql://postgres@127.0.0.1:55473/horizon_t34_feature",
+        "t34Boss": "postgresql://postgres@127.0.0.1:55474/horizon_t34_boss",
+        "t34Master": "postgresql://postgres@127.0.0.1:55475/horizon_t34_master",
+    }
+    mongo_actors = {"t34Feature": "t34Feature", "t34Boss": "t34Boss", "t34Master": "t34Master"}
+    if (actor not in pg_targets or database_url != pg_targets[actor]
+            or test_database_url != database_url
+            or os.environ.get("PEOPLEPORTAL_SURVEY_SUBMISSION_TEST_TARGET") != mongo_actors[actor]):
+        raise RuntimeError(f"T3.4 actor mismatch: actor={actor!r}, target={os.environ.get('PEOPLEPORTAL_SURVEY_SUBMISSION_TEST_TARGET')!r}, db_match={database_url == pg_targets.get(actor)}, test_db_match={test_database_url == database_url}.")
+    from psycopg.conninfo import conninfo_to_dict
+    try:
+        validate_local_test_database(database_url, allowed_targets={
+            ("55473", "horizon_t34_feature"), ("55474", "horizon_t34_boss"), ("55475", "horizon_t34_master")})
+        params = conninfo_to_dict(database_url)
+    except Exception as exc:
+        raise RuntimeError("T3.4 acceptance rejected the PostgreSQL actor URI before connecting.") from exc
+    parsed_db = urlsplit(database_url)
+    if (params.get("user") != "postgres" or params.get("host") != "127.0.0.1"
+            or params.get("port") != str(parsed_db.port) or params.get("dbname") != parsed_db.path.lstrip("/")
+            or parsed_db.username != "postgres" or parsed_db.password or parsed_db.query or parsed_db.fragment):
+        raise RuntimeError("T3.4 acceptance requires a credential-free exact loopback URI.")
     api = HorizonApi(ApiClient(Configuration(host=origin)))
     print("Calling generated People Portal SDK...", flush=True)
     generated = api.get_survey_responses(season_type="FALL", season_year=2026,

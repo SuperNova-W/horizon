@@ -16,6 +16,17 @@ def test_semester_rating_means_ignores_na_and_weights_round_means_equally():
     }
 
 
+def test_semester_mean_weights_rounds_equally_not_by_response_count():
+    rows = [
+        {"project_pk": "p", "ratee_pk": "r", "question_key": "q", "round_id": "a", "respondent_pk": "one", "value": 1},
+        *[{"project_pk": "p", "ratee_pk": "r", "question_key": "q", "round_id": "b", "respondent_pk": f"many-{i}", "value": 3} for i in range(3)],
+        {"project_pk": "p", "ratee_pk": "r", "question_key": "all_na", "round_id": "c", "respondent_pk": "na", "value": None},
+    ]
+    result = semester_rating_means(rows)
+    assert result[("p", "r", "q")] == RatingMean(2.0, 4, 2, ("a", "b"))
+    assert result == {("p", "r", "q"): result[("p", "r", "q")]}
+
+
 def test_semester_rating_means_omits_all_na():
     row = {"project_pk": "p", "ratee_pk": "r", "question_key": "q", "round_id": "round", "respondent_pk": "a", "value": None}
     assert semester_rating_means([row]) == {}
