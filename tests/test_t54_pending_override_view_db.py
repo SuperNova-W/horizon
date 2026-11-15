@@ -11,6 +11,9 @@ from pipeline.database_target_guard import validate_local_test_database
 from pipeline.storage import PostgresResource
 
 _PENDING_VIEW_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55519", "horizon_t57_feature_fixture"),
+    ("127.0.0.1", "55520", "horizon_t57_boss_fixture"),
+    ("127.0.0.1", "55521", "horizon_t57_master_fixture"),
     ("127.0.0.1", "55495", "horizon_t44_feature_fixture"),
     ("127.0.0.1", "55496", "horizon_t44_boss_fixture"),
     ("127.0.0.1", "55497", "horizon_t44_master_fixture"),
@@ -88,6 +91,9 @@ def test_actual_pending_override_projection_is_select_only_and_private_sources_a
 
 
 @pytest.mark.parametrize("port,database", [
+    ("55519", "horizon_t57_feature_fixture"),
+    ("55520", "horizon_t57_boss_fixture"),
+    ("55521", "horizon_t57_master_fixture"),
     ("55488", "horizon_t43_feature_fixture"),
     ("55489", "horizon_t43_boss_fixture"),
     ("55490", "horizon_t43_master_fixture"),

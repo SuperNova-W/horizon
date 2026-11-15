@@ -63,3 +63,23 @@ T4.3 must import the actual T3.4 semester_rating_means/RatingMean and use comple
 T4.4 uses the immutable projects publication selected by ranking_runs.project_run_id. Same-season project_run/ledger and project.as_of<=ranking.as_of required. Frozen published summary/timeline identify whether a SOW exists and exact selected task IDs; numeric completion/owners/timestamps come only from private T5.4 statuses/tasks plus latest overrides<=ranking.as_of. Timeline.asOf equals project.as_of; exact status/manifest/task→breakdown→SOW association catches missing or extra rows, including all statuses deleted. Never choose current SOW/latest project run on retry. Valid empty SOW yields correct empty-set reasons; missing project/noSOW yields no_sow. T5.8 is not implemented yet: fixture boundary disclosed until final real-producer retest. No parallel snapshot table.
 
 T6.5 retains ranking resolvedUUID for member/back/history, but never passes it as a project-domain run. Until a public cross-domain mapping exists, task keys link to same-season encoded anchor explicitly labelled current project timeline; evidence text stays the published task key. No hidden private lookup or invented project run. T5.6 distinct reviewer IDs namespace canonical PK versus casefold login to avoid accidental string collisions without new matching/aliases.
+
+## T5.7 launch contracts — 2026-11-14
+
+Ownership/capacity reuses existing source summaries, member_commit_activity, shared project_metrics,
+calendar and business ProjectRun contracts. Root freezes omitted NULL policy: T=0 gives NULL/no_eligible_lines
+for bus_factor_50,top_owner_share,unresolved_identity_share,former_member_line_share; HHI has
+NULL/no_resolved_lines whenever T_res=0. T>0 with only unresolved lines gives known top_owner_share0,
+unresolved_identity_share1,former_member_line_share0, bus_factor NULL/too_many_unresolved and HHI
+NULL/no_resolved_lines. Complete observed empty/no-repository source scope has activity counts0 and
+real roster-only team size. Missing any required repository pin makes the seven source-dependent values
+NULL/source_unavailable; team_size_engineering remains the unique current engineer/tech-lead roster
+count. Use UTC instants for the14-day activity interval, local New York Monday for the current week.
+Source pins authenticate exact repo eligibility; activity view and roster remain latest-state, not historical
+snapshot claims. Sum eligible blame_commit_summary once; engineering_contribution is not added again,
+and its non-boundary line count is not falsely equated with all eligible lines.
+
+Registered exact local test actor pairs after verifying free:55516/horizon_t57_feature,
+55517/horizon_t57_boss,55518/horizon_t57_master,55519/horizon_t57_feature_fixture,
+55520/horizon_t57_boss_fixture,55521/horizon_t57_master_fixture. Both inherited fixture allowlists
+accept these three fixture pairs. No API reset guard, live role or production routing changes.

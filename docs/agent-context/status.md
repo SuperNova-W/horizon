@@ -33,14 +33,14 @@ share 0.25, reviews per merged PR 4/3, distinct reviewers 4, and approved-merge 
 missing-pin project had five `source_unavailable` NULL rows. The subset created no child business
 run or metric rows; T5.5/T5.7 sentinel keys survived and an injected mid-insert exception rolled
 the replacement back. No user data, live schema, external source, publisher, or hosting path was
-used. Independent feature review remains pending; the overall weekly publication gate remains
-open.
+used. Independent Master/Sol review now passes as recorded above; the overall weekly publication
+gate remains open.
 
 ## Active delivery snapshot — 2026-11-14, Master verification
 
-26 of37 active feature rows have verified baselines. This is not whole-project completion. Canonical now includes approved T4.3/T5.5/T6.3 and all14 original Taran commits plus reviewed public UI/cache, with all existing Arshia/People Portal work retained. Latest combined code1c9b434:396pipeline tests/zero skips/Ruff/build;58APItests/zero skips/lint;156UItests/lint/uncached strict production build pass. Actual scoring with final delivery inputs and actual T5.8 project publications remain required retests.
+27 of37 active feature rows have verified baselines. This is not whole-project completion. Canonical now includes approved T4.3/T5.5/T5.6/T6.3 and all14 original Taran commits plus reviewed public UI/cache, with all existing Arshia/People Portal work retained. Latest combined code1c9b434:396pipeline tests/zero skips/Ruff/build;58APItests/zero skips/lint;156UItests/lint/uncached strict production build pass. T5.6 independently adds404pipeline/zero-skip proof plus seven Master boundary probes; newly registered T5.7 target guards pass87tests and inherited fixture guards24tests. Actual scoring with final delivery inputs and actual T5.8 project publications remain required retests.
 
-Remaining feature implementations: T4.4,T4.6; T5.6–T5.9; T6.5,T6.6,T6.8,T6.9; T7.3 full integration. T6.5/T6.6 existing Taran pages are already imported and need exact adapters, not rebuilds. Final T6.1 OpenAPI-generated TypeScript types and whole-app cross-domain selection check also remain. Exclusions unchanged: T1.3deferred,T6.7held,T7.1removed,T7.Dskipped. Usernoquestions/nohosting/remote writes. Final complete left-to-right pipeline gate stays OPEN.
+Remaining feature implementations: T4.4,T4.6; T5.7–T5.9; T6.5,T6.6,T6.8,T6.9; T7.3 full integration. T6.5/T6.6 existing Taran pages are already imported and need exact adapters, not rebuilds. Final T6.1 OpenAPI-generated TypeScript types and whole-app cross-domain selection check also remain. Exclusions unchanged: T1.3deferred,T6.7held,T7.1removed,T7.Dskipped. Usernoquestions/nohosting/remote writes. Final complete left-to-right pipeline gate stays OPEN.
 
 ## T4.3 review and semester rating metrics — Master/Sol approved (2026-11-14)
 

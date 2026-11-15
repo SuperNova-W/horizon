@@ -824,3 +824,10 @@ retain real zero and missing repository pins produce `source_unavailable`. Separ
 checks, registered business-run retry, source SQL math, rollback/peer preservation and native Sol
 visual checks passed. Master added seven independent boundary probes outside product tests.
 The final handoff trims a cosmetic EOF blank line only; no algorithm change after verification.
+
+## T5.7 preparatory local target registration — 2026-11-14
+
+Root verified55516–55521 free and centrally registered six exact suite/fixture actor pairs plus
+no-connect positive/mismatched-pair checks and the two inherited fixture allowlists. No service or
+feature implementation started in this wiring change. Root's omitted-zero/source policy is recorded
+in integration-contracts.md and the T5.7 Sol guide; no alias or historical-activity reconstruction added.

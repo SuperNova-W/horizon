@@ -18,6 +18,9 @@ from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
 
 _T45_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55519", "horizon_t57_feature_fixture"),
+    ("127.0.0.1", "55520", "horizon_t57_boss_fixture"),
+    ("127.0.0.1", "55521", "horizon_t57_master_fixture"),
     ("127.0.0.1", "55495", "horizon_t44_feature_fixture"),
     ("127.0.0.1", "55496", "horizon_t44_boss_fixture"),
     ("127.0.0.1", "55497", "horizon_t44_master_fixture"),
@@ -360,6 +363,9 @@ def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_r
 
 
 @pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55519/horizon_t57_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55520/horizon_t57_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55521/horizon_t57_master_fixture",
     "postgresql://postgres@127.0.0.1:55488/horizon_t43_feature_fixture",
     "postgresql://postgres@127.0.0.1:55489/horizon_t43_boss_fixture",
     "postgresql://postgres@127.0.0.1:55490/horizon_t43_master_fixture",
