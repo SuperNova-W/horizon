@@ -13,6 +13,7 @@ from .cache import CacheUnavailable, PublicationCache, get_cache
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
 from .models import ApiError, Model
+from . import demo_fill
 from .query import Season
 from pipeline.projects.read_models import (
     ProjectDetailDocument,
@@ -265,7 +266,7 @@ async def projects(
         _validate_list_result,
     )
     payload = {
-        "data": result["data"],
+        "data": demo_fill.fill_summaries(result["data"]),
         "meta": _json(meta),
         "page": {"limit": limit, "offset": offset, "total": result["total"]},
     }
@@ -320,7 +321,7 @@ async def project(
             rows, meta_run=run_id, meta_as_of=as_of, project_pk=project_pk
         ),
     )
-    payload = {"data": result, "meta": _json(meta)}
+    payload = {"data": demo_fill.fill_detail(result), "meta": _json(meta)}
     return _respond(request, meta, ("detail", project_pk), payload)
 
 
@@ -414,7 +415,7 @@ async def sow_timeline(
     data = base.model_dump(mode="json", by_alias=True)
     for task in data["tasks"]:
         task["pendingOverride"] = pending.get(task["taskId"])
-    payload = {"data": data, "meta": _json(meta)}
+    payload = {"data": demo_fill.fill_timeline(data), "meta": _json(meta)}
     return _respond(request, meta, ("timeline", project_pk), payload, pending)
 
 

@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
+from . import demo_fill
 from .projects import (RESPONSE_OPTIONS, Cache, Database, RunQuery, SeasonOptional, Selection, _base,
                        _json, _respond)
 
@@ -70,7 +71,7 @@ async def portfolio(request: Request, database: Database, cache: Cache,
     semester = (season or "").replace("-", " ").title() or None
     if not semester and rows:
         semester = None
-    projects = [portfolio_project(row, semester or "") for row in rows]
+    projects = [portfolio_project(demo_fill.fill_portfolio_row(row), semester or "") for row in rows]
     meta_json = _json(meta)
     payload = {
         "snapshotId": meta.run_id,
@@ -80,4 +81,5 @@ async def portfolio(request: Request, database: Database, cache: Cache,
         "publication": {"state": "stale" if meta.stale else "current", "publishedAt": meta_json["publishedAt"],
                         "sourceAsOf": meta_json["asOf"], "publicationId": meta.run_id, "runId": meta.run_id},
     }
+    payload = demo_fill.fill_portfolio(payload)
     return _respond(request, meta, ("portfolio",), payload)
