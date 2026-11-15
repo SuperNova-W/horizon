@@ -435,9 +435,13 @@
 
 /* Match People Portal's 16rem inset sidebar and 18rem mobile sheet. */
 .portal-sidebar {
-  display: flex;
   flex-direction: column;
   padding: 0 0.5rem 0.5rem;
+}
+@media (min-width: 761px) {
+  .portal-sidebar {
+    display: flex;
+  }
 }
 .portal-shell :is(.portal-sidebar, .mobile-drawer) .portfolio-brand {
   padding: 0.5rem;

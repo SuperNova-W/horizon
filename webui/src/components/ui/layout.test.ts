@@ -36,6 +36,13 @@ describe('Horizon layout regression guards', () => {
       /@media \(min-width: 1080px\)[\s\S]+grid-template-columns: minmax\(0, 1fr\) minmax\(300px, 360px\)/,
     )
   })
+  it('keeps the shell sidebar hidden on mobile and flex only on desktop', () => {
+    const mobile = portal.match(/@media \(max-width: 760px\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
+    const desktop = portal.match(/@media \(min-width: 761px\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(mobile).toMatch(/\.portal-toolbar \.portal-sidebar-trigger,[\s\S]*?\.portal-sidebar,[\s\S]*?display: none;/)
+    expect(desktop).toMatch(/\.portal-sidebar\s*\{\s*display: flex;\s*\}/)
+    expect(portal).not.toMatch(/\n\.portal-sidebar\s*\{\s*display: flex;/)
+  })
   it('insets component panels and prevents navigation labels splitting', () => {
     expect(rule(css, '.signal-grid')).toContain('padding: 20px')
     expect(rule(portfolio, '.top-nav-link')).toContain('white-space: nowrap')
