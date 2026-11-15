@@ -5,10 +5,18 @@ validates documents at its public boundary and returns the validated data as
 published.
 """
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 
 class ProjectContract(BaseModel):
@@ -17,11 +25,27 @@ class ProjectContract(BaseModel):
     )
 
 
+class SeverityCounts(ProjectContract):
+    info: StrictInt = Field(ge=0)
+    warning: StrictInt = Field(ge=0)
+    critical: StrictInt = Field(ge=0)
+
+
 class ProjectMetricSeries(ProjectContract):
-    weeks: list[date | str]
+    weeks: list[date]
     series: dict[str, list[float | None]]
     labels: dict[str, str]
     units: dict[str, str]
+
+    @field_validator("series", mode="before")
+    @classmethod
+    def reject_boolean_series_values(cls, value):
+        if isinstance(value, dict) and any(
+            isinstance(item, list) and any(isinstance(number, bool) for number in item)
+            for item in value.values()
+        ):
+            raise ValueError("boolean values are not project metric numbers")
+        return value
 
     @model_validator(mode="after")
     def same_lengths(self):
@@ -33,22 +57,36 @@ class ProjectMetricSeries(ProjectContract):
 
 
 class ProjectOwnership(ProjectContract):
-    bus_factor_50: int | None = Field(alias="busFactor50", ge=0)
+    bus_factor_50: StrictInt | None = Field(alias="busFactor50", ge=0)
     top_owner_share: float | None = Field(alias="topOwnerShare", ge=0, le=1)
     active_contributors: int = Field(alias="activeContributors", ge=0, strict=True)
     team_size_engineering: int = Field(alias="teamSizeEngineering", ge=0, strict=True)
-    unresolved_identity_share: float = Field(
+    unresolved_identity_share: float | None = Field(
         alias="unresolvedIdentityShare", ge=0, le=1
     )
+
+    @field_validator("top_owner_share", "unresolved_identity_share", mode="before")
+    @classmethod
+    def reject_boolean_shares(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not project shares")
+        return value
 
 
 class HealthMeasure(ProjectContract):
     key: str
-    direction: Literal["higher", "lower"]
+    direction: Literal["higher", "lower", "context", "unavailable"]
     value: float | None
-    band: str | None
+    band: Literal["on_track", "at_risk", "off_track"] | None
     score: float | None = Field(ge=0, le=100)
     skipped_reason: str | None = Field(alias="skippedReason")
+
+    @field_validator("value", "score", mode="before")
+    @classmethod
+    def reject_boolean_measures(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not health measure numbers")
+        return value
 
 
 class HealthDimension(ProjectContract):
@@ -58,14 +96,28 @@ class HealthDimension(ProjectContract):
     missing_reason: str | None = Field(alias="missingReason")
     measures: list[HealthMeasure]
 
+    @field_validator("weight", "score", mode="before")
+    @classmethod
+    def reject_boolean_dimension_numbers(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not health dimension numbers")
+        return value
+
 
 class ProjectHealth(ProjectContract):
     rubric_version: str = Field(alias="rubricVersion", min_length=1)
-    reporting_week: date | str = Field(alias="reportingWeek")
+    reporting_week: date = Field(alias="reportingWeek")
     score: float | None = Field(ge=0, le=100)
-    status: str
+    status: Literal["on_track", "at_risk", "off_track", "insufficient_data"]
     coverage: float = Field(ge=0, le=1)
     dimensions: list[HealthDimension]
+
+    @field_validator("score", "coverage", mode="before")
+    @classmethod
+    def reject_boolean_health_numbers(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not project health numbers")
+        return value
 
 
 class ProjectRiskFlag(ProjectContract):
@@ -82,12 +134,20 @@ class ProjectPrRef(ProjectContract):
 
 class ProjectFinding(ProjectContract):
     finding_id: str = Field(alias="findingId")
-    type: str
-    severity: Literal["low", "medium", "high", "critical"]
+    type: Literal[
+        "milestone_risk",
+        "uncovered_scope",
+        "unplanned_work",
+        "evidence_gap",
+        "other",
+    ]
+    severity: Literal["info", "warning", "critical"]
     summary: str
     task_keys: list[str] = Field(alias="taskKeys")
     pr_refs: list[ProjectPrRef] = Field(alias="prRefs")
-    review_status: str = Field(alias="reviewStatus")
+    review_status: Literal["open", "accepted", "dismissed"] = Field(
+        alias="reviewStatus"
+    )
 
 
 class ProjectDetailDocument(ProjectContract):
@@ -116,6 +176,13 @@ class ProjectProgress(ProjectContract):
     overdue: int = Field(ge=0, strict=True)
     percent_complete: float = Field(alias="percentComplete", ge=0, le=1)
 
+    @field_validator("percent_complete", mode="before")
+    @classmethod
+    def reject_boolean_progress(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not project progress")
+        return value
+
 
 class ProjectOwner(ProjectContract):
     user_pk: str = Field(alias="userPk", min_length=1)
@@ -134,7 +201,7 @@ class MatchedPr(ProjectContract):
 
 
 class AppliedOverride(ProjectContract):
-    completion: str | None
+    completion: Literal["done", "partial", "not_done"] | None
     reason: str | None
     set_by: str | None = Field(alias="setBy")
     set_at: AwareDatetime | None = Field(alias="setAt")
@@ -148,11 +215,11 @@ class ProjectTask(ProjectContract):
     acceptance_criteria: str = Field(alias="acceptanceCriteria")
     milestone: str | None
     due_date: date | None = Field(alias="dueDate")
-    due_date_source: str | None = Field(alias="dueDateSource")
+    due_date_source: Literal["stated", "inferred", "none"] = Field(alias="dueDateSource")
     source_ref: str | None = Field(alias="sourceRef")
-    timeline_status: str = Field(alias="timelineStatus")
-    completion: str | None
-    evidence_state: str = Field(alias="evidenceState")
+    timeline_status: Literal["done", "in_progress", "not_started", "overdue"] = Field(alias="timelineStatus")
+    completion: Literal["done", "partial", "not_done"] | None
+    evidence_state: Literal["supported", "uncertain", "none"] = Field(alias="evidenceState")
     completed_at: AwareDatetime | None = Field(alias="completedAt")
     owners: list[ProjectOwner]
     matched_prs: list[MatchedPr] = Field(alias="matchedPrs")

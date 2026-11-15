@@ -789,10 +789,17 @@
           {
             "name": "season",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Season"
             }
           },
@@ -911,7 +918,12 @@
           "completion": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "not_done"
+                ]
               },
               {
                 "type": "null"
@@ -1095,7 +1107,9 @@
             "type": "string",
             "enum": [
               "higher",
-              "lower"
+              "lower",
+              "context",
+              "unavailable"
             ],
             "title": "Direction"
           },
@@ -1113,7 +1127,12 @@
           "band": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "on_track",
+                  "at_risk",
+                  "off_track"
+                ]
               },
               {
                 "type": "null"
@@ -1332,7 +1351,12 @@
           "completion": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "not_done"
+                ]
               },
               {
                 "type": "null"
@@ -1466,14 +1490,20 @@
           },
           "type": {
             "type": "string",
+            "enum": [
+              "milestone_risk",
+              "uncovered_scope",
+              "unplanned_work",
+              "evidence_gap",
+              "other"
+            ],
             "title": "Type"
           },
           "severity": {
             "type": "string",
             "enum": [
-              "low",
-              "medium",
-              "high",
+              "info",
+              "warning",
               "critical"
             ],
             "title": "Severity"
@@ -1498,6 +1528,11 @@
           },
           "reviewStatus": {
             "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "dismissed"
+            ],
             "title": "Reviewstatus"
           }
         },
@@ -1522,15 +1557,8 @@
             "title": "Rubricversion"
           },
           "reportingWeek": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "string"
-              }
-            ],
+            "type": "string",
+            "format": "date",
             "title": "Reportingweek"
           },
           "score": {
@@ -1548,6 +1576,12 @@
           },
           "status": {
             "type": "string",
+            "enum": [
+              "on_track",
+              "at_risk",
+              "off_track",
+              "insufficient_data"
+            ],
             "title": "Status"
           },
           "coverage": {
@@ -1599,11 +1633,7 @@
             "title": "Tasksoverdue"
           },
           "riskCounts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Riskcounts"
+            "$ref": "#/components/schemas/SeverityCounts"
           }
         },
         "additionalProperties": false,
@@ -1682,15 +1712,8 @@
         "properties": {
           "weeks": {
             "items": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date"
-                },
-                {
-                  "type": "string"
-                }
-              ]
+              "type": "string",
+              "format": "date"
             },
             "type": "array",
             "title": "Weeks"
@@ -1795,9 +1818,16 @@
             "title": "Teamsizeengineering"
           },
           "unresolvedIdentityShare": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Unresolvedidentityshare"
           }
         },
@@ -1994,11 +2024,7 @@
             "title": "Percentcomplete"
           },
           "riskCounts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Riskcounts"
+            "$ref": "#/components/schemas/SeverityCounts"
           }
         },
         "additionalProperties": false,
@@ -2710,6 +2736,33 @@
         ],
         "title": "Semester"
       },
+      "SeverityCounts": {
+        "properties": {
+          "info": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Info"
+          },
+          "warning": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Warning"
+          },
+          "critical": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Critical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "info",
+          "warning",
+          "critical"
+        ],
+        "title": "SeverityCounts"
+      },
       "TimelineResponse": {
         "properties": {
           "runId": {
@@ -2812,13 +2865,11 @@
             "title": "Duedate"
           },
           "dueDateSource": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "type": "string",
+            "enum": [
+              "stated",
+              "inferred",
+              "none"
             ],
             "title": "Duedatesource"
           },
@@ -2835,12 +2886,23 @@
           },
           "timelineStatus": {
             "type": "string",
+            "enum": [
+              "done",
+              "in_progress",
+              "not_started",
+              "overdue"
+            ],
             "title": "Timelinestatus"
           },
           "completion": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "not_done"
+                ]
               },
               {
                 "type": "null"
@@ -2850,6 +2912,11 @@
           },
           "evidenceState": {
             "type": "string",
+            "enum": [
+              "supported",
+              "uncertain",
+              "none"
+            ],
             "title": "Evidencestate"
           },
           "completedAt": {

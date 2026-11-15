@@ -3,11 +3,11 @@
 import hashlib
 import json
 from datetime import date, datetime, timezone
-from typing import Annotated, Generic, TypeVar
+from typing import Annotated, Generic, Literal, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, field_validator
 
 from .cache import CacheUnavailable, PublicationCache, get_cache
 from .db import ReadDatabase
@@ -20,6 +20,7 @@ from pipeline.projects.read_models import (
     ProjectSow,
     ProjectTask,
     ProjectTimelineDocument,
+    SeverityCounts,
 )
 
 router = APIRouter(prefix="/api/v1/projects")
@@ -52,7 +53,14 @@ class ProjectSummary(Model):
     tasks_partial: int = Field(ge=0, strict=True)
     tasks_overdue: int = Field(ge=0, strict=True)
     percent_complete: float = Field(ge=0, le=1)
-    risk_counts: dict[str, int]
+    risk_counts: SeverityCounts
+
+    @field_validator("percent_complete", mode="before")
+    @classmethod
+    def reject_boolean_completion(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not project completion ratios")
+        return value
 
 
 class ProjectDetail(Model):
@@ -65,7 +73,14 @@ class ProjectHistoryPoint(Model):
     as_of: AwareDatetime
     percent_complete: float = Field(ge=0, le=1)
     tasks_overdue: int = Field(ge=0, strict=True)
-    risk_counts: dict[str, int]
+    risk_counts: SeverityCounts
+
+    @field_validator("percent_complete", mode="before")
+    @classmethod
+    def reject_boolean_completion(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not project completion ratios")
+        return value
 
 
 Data = TypeVar("Data")
@@ -95,7 +110,7 @@ class HistoryList(Model):
 
 
 class PendingOverride(Model):
-    completion: str | None
+    completion: Literal["done", "partial", "not_done"] | None
     owner_pks: list[str] | None
     reason: str | None
     set_at: AwareDatetime
@@ -145,9 +160,7 @@ Cache = Annotated[PublicationCache, Depends(get_cache)]
 async def resolve_publication(database: ReadDatabase, connection, selection: Selection):
     if selection.run == "final":
         raise PublicationNotFound()
-    if selection.run not in ("current", "latest") and (
-        not selection.run or len(selection.run) > 200
-    ):
+    if selection.run != "current" and (not selection.run or len(selection.run) > 200):
         raise HTTPException(400, "Invalid run selection.")
     rows = await database.fetch(
         connection,
@@ -155,6 +168,7 @@ async def resolve_publication(database: ReadDatabase, connection, selection: Sel
         (
             selection.season_type,
             selection.season_year,
+            selection.run,
             selection.run,
             selection.run,
             selection.run,
@@ -214,13 +228,13 @@ async def _base(request, database, selection, cache, query, params, key, validat
         rows = await cache.get(
             ("projects", run["season_type"], run["season_year"], meta.run_id, *key),
             load,
-            lambda value: validate(value, meta.run_id),
+            lambda value: validate(value, meta.run_id, run["as_of"]),
         )
     except CacheUnavailable:
         raise ReadUnavailable() from None
     # The cache retains the original immutable SQL payload; this API adapter
     # converts it after every cache read so callers receive validated models.
-    return meta, validate(rows, meta.run_id)
+    return meta, validate(rows, meta.run_id, run["as_of"])
 
 
 def _validate_summary_rows(rows):
@@ -258,7 +272,7 @@ async def projects(
     return _respond(request, meta, ("list", limit, offset), payload)
 
 
-def _validate_list_result(rows, _run_id):
+def _validate_list_result(rows, _run_id, _as_of):
     if len(rows) != 1:
         raise ValueError("invalid project list result")
     row = rows[0]
@@ -302,15 +316,15 @@ async def project(
         "project_detail",
         lambda m: (m.run_id, project_pk),
         ("detail", project_pk),
-        lambda rows, run_id: _validate_detail_rows(
-            rows, meta_run=run_id, project_pk=project_pk
+        lambda rows, run_id, as_of: _validate_detail_rows(
+            rows, meta_run=run_id, meta_as_of=as_of, project_pk=project_pk
         ),
     )
     payload = {"data": result, "meta": _json(meta)}
     return _respond(request, meta, ("detail", project_pk), payload)
 
 
-def _validate_detail_rows(rows, meta_run, project_pk):
+def _validate_detail_rows(rows, meta_run, meta_as_of, project_pk):
     if len(rows) != 1:
         raise PublicationNotFound()
     row = rows[0]
@@ -320,6 +334,7 @@ def _validate_detail_rows(rows, meta_run, project_pk):
         summary.project_pk != project_pk
         or detail.project_pk != project_pk
         or (meta_run and detail.run_id != meta_run)
+        or detail.as_of.astimezone(timezone.utc) != meta_as_of.astimezone(timezone.utc)
     ):
         raise ReadUnavailable()
     return {
@@ -363,7 +378,9 @@ async def sow_timeline(
                 project_pk,
             ),
             load,
-            lambda rs: _validate_timeline_rows(rs, meta.run_id, project_pk),
+            lambda rs: _validate_timeline_rows(
+                rs, meta.run_id, publication["as_of"], project_pk
+            ),
         )
     except CacheUnavailable:
         raise ReadUnavailable() from None
@@ -379,8 +396,8 @@ async def sow_timeline(
                 "project_pending_overrides",
                 (
                     project_pk,
-                    selection.season_type,
-                    selection.season_year,
+                    publication["season_type"],
+                    publication["season_year"],
                     meta.as_of,
                     task_ids,
                 ),
@@ -401,11 +418,15 @@ async def sow_timeline(
     return _respond(request, meta, ("timeline", project_pk), payload, pending)
 
 
-def _validate_timeline_rows(rows, run_id, project_pk):
+def _validate_timeline_rows(rows, run_id, as_of, project_pk):
     if len(rows) != 1:
         raise PublicationNotFound()
     model = ProjectTimelineDocument.model_validate(rows[0]["document"])
-    if model.run_id != run_id or model.project_pk != project_pk:
+    if (
+        model.run_id != run_id
+        or model.project_pk != project_pk
+        or model.as_of.astimezone(timezone.utc) != as_of.astimezone(timezone.utc)
+    ):
         raise ReadUnavailable()
     return rows
 
@@ -417,7 +438,7 @@ async def history(
     request: Request,
     project_pk: ProjectKey,
     database: Database,
-    season: Season,
+    season: SeasonOptional = None,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ):
@@ -428,7 +449,13 @@ async def history(
         rows = await database.fetch(
             conn,
             "project_history",
-            (project_pk, selection.season_type, selection.season_year, limit, offset),
+            (
+                project_pk,
+                meta_run["season_type"],
+                meta_run["season_year"],
+                limit,
+                offset,
+            ),
         )
     if not rows or rows[0]["total"] == 0:
         raise PublicationNotFound()
