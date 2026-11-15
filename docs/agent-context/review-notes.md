@@ -545,3 +545,11 @@ land. No live DB, external API, hosting or deployment operation was used.
   account, or S3. This approval covers T5.3 implementation, not downstream T5.4–T5.9 publishers
   or a complete weekly product pipeline. Native Dagster evidence remains in the T5.3 external
   handoff directory.
+
+## 2026-11-14 — T3.3 final independent verification
+
+The survey form implementation was corrected to use only its registered member routes, read the assignment snapshot inside the Mongo transaction, preserve exact TEXT identities and role/question snapshots, reject coercion/duplicate/missing keys, and isolate each card's busy/error state. Full unit concurrency was capped at4 after measured host contention; no production timeout or acceptance skip was added. Real local Mongo replica/HTTP and synthetic OIDC boundaries verify the behavior; standalone transactions failclosed503 without partial writes.
+
+The literal full UI lint gate initially matched91baseline errors/17warnings and was not waived. Necessary cleanup removed unused bindings while preserving initializers/module effects, split existing context/variant exports and updated consumers, and typed data/errors honestly. OrgChart now adapts its domain node (including teamContext:string[]) to the library datum, preserving lazy child, sibling, navigation and depth behavior. Native synthetic visual checks and focused event/drag/guard tests passed. Review caught a coercing discriminator, missing type export and introduced realapp typing errors; all were fixed on the same feature agent. No any/doublecast/suppression or peer feature redesign was accepted.
+
+Final Master46UI tests, lint0error17identicalbaselinewarnings, build, pinnedformat and independent Sol approval at50130284. Actual appconfig typecheck (beyond the usual build) adds zero diagnostics against the true baseline. Five preexisting diagnostic occurrences in four groups remain: app-sidebar duplicate object property, editor-theme type-only import, nav-user duplicate pk and calendar classNames. Those unrelated legacy issues are disclosed; they are not newly introduced or represented as fixed. Backend165/0skip and realMongo/HTTP acceptance remain valid; later UI-only fixes do not change server behavior. All services/data are task-owned synthetic fixtures; no wholepipeline/publication claim.
