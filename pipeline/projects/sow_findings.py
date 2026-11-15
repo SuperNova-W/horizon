@@ -118,8 +118,10 @@ def build_messages(*, as_of: str, tasks: list[dict[str, Any]],
         "due_date": task["due_date"].isoformat() if task["due_date"] else None,
         "completion": task["completion"], "evidence_state": task["evidence_state"],
     } for task in tasks]
+    # Keep private structured evidence in SQL/provenance digests only. The
+    # provider sees the narrow prose surface permitted by the Root contract.
     risk_input = [{"key": flag["flag_key"], "severity": flag["severity"],
-                   "message": flag["message"], "evidence": flag["evidence"]}
+                   "message": flag["message"]}
                   for flag in risk_flags]
     pr_input = [{"organization": pr["organization"], "repository": pr["repository"],
                  "number": pr["number"], "title": pr["title"], "merged_at": pr["merged_at"].isoformat()}

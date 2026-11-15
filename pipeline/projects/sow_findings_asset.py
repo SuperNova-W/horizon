@@ -249,7 +249,8 @@ def _task_and_status_rows(connection, expected: ProjectRun, tasks: list[dict[str
 
 
 def _matched_and_unmatched_prs(connection, expected: ProjectRun,
-                               projects: list[dict[str, Any]]) -> tuple[dict[str, list[dict[str, Any]]], set[tuple[str, str, int]]]:
+                               projects: list[dict[str, Any]],
+                               tasks_by_project: dict[str, list[dict[str, Any]]]) -> tuple[dict[str, list[dict[str, Any]]], set[tuple[str, str, int]]]:
     project_ids = [item["project_pk"] for item in projects]
     repos = connection.execute(
         """SELECT project_pk,organization,repository FROM horizon_gt_features.project_repositories
@@ -277,10 +278,18 @@ def _matched_and_unmatched_prs(connection, expected: ProjectRun,
         pk: {(item["organization"], item["repository"]) for item in values}
         for pk, values in by_project.items()
     }
+    selected_task_projects = {
+        task["task_id"]: project_pk
+        for project_pk, project_tasks in tasks_by_project.items()
+        for task in project_tasks
+    }
     for task_id, organization, repository, number, project_pk in matches:
         identity = (organization, repository, number)
-        if project_pk not in matched_by_project or identity[:2] not in allowed_repo_by_project[project_pk]:
-            _fail("T5.9 T5.4 matched PR facts point outside selected tasks or pinned project repositories.")
+        if (project_pk not in matched_by_project
+                or str(task_id) not in selected_task_projects
+                or selected_task_projects[str(task_id)] != project_pk
+                or identity[:2] not in allowed_repo_by_project[project_pk]):
+            _fail("T5.9 T5.4 matched PR facts point outside the exact selected task/project or pinned repository scope.")
         matched_by_project[project_pk].add(identity)
     boundary = expected.as_of - timedelta(days=14)
     output: dict[str, list[dict[str, Any]]] = {pk: [] for pk in project_ids}
@@ -320,7 +329,8 @@ def _load_inputs(connection, expected: ProjectRun, risk: ProjectRiskSnapshot,
     breakdowns = _selected_breakdowns(connection, expected, sows)
     tasks = _selected_tasks(connection, expected)
     tasks_by_project, statuses, overrides = _task_and_status_rows(connection, expected, tasks, breakdowns)
-    prs_by_project, allowed_pr_refs = _matched_and_unmatched_prs(connection, expected, projects)
+    prs_by_project, allowed_pr_refs = _matched_and_unmatched_prs(
+        connection, expected, projects, tasks_by_project)
     risk_by_project = {pk: [] for pk in project_pks}
     for row in risks:
         risk_by_project[row["project_pk"]].append(row)
@@ -602,20 +612,22 @@ def _tool_call(breakdown_client: SowBreakdownClient, model: str, *,
     for attempt in range(MAX_PROVIDER_ATTEMPTS):
         if not _PROVIDER_SEMAPHORE.acquire(timeout=breakdown_client.timeout_seconds):
             _fail("T5.9 provider capacity was unavailable before its bounded wait expired.")
+        request_failed = False
         try:
             raw = structured_call(client, model=model, messages=messages, system=system)
         except Exception:
+            request_failed = True
+        finally:
+            # Cancellation and other BaseException exits release the slot but
+            # still propagate; only ordinary provider errors enter the retry path.
             _PROVIDER_SEMAPHORE.release()
+        if request_failed:
             if attempt + 1 == MAX_PROVIDER_ATTEMPTS:
                 _fail("T5.9 model request failed after two bounded attempts; no findings were completed.")
             time.sleep(min(RETRY_BACKOFF_SECONDS * (2 ** attempt), MAX_RETRY_BACKOFF_SECONDS))
             messages = [*messages, {"role": "assistant", "content":
                 "The prior request did not return a usable result. Retry once using only the supplied evidence."}]
             continue
-        finally:
-            # The exception branch released immediately; avoid a double release.
-            pass
-        _PROVIDER_SEMAPHORE.release()
         try:
             return validate_tool_output(raw, allowed_task_keys=task_keys,
                                         allowed_pr_refs=allowed_pr_refs)

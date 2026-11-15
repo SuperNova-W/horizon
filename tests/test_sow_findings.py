@@ -1,12 +1,15 @@
 """Strict T5.9 tool/reference and shared private snapshot contracts."""
+import json
+import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from pipeline.projects.analysis_contracts import (ProjectRiskSnapshot,
     SowFindingsSnapshot, canonical_json, canonical_sha256)
 from pipeline.projects.sow_findings import (MAX_FINDINGS, MAX_SUMMARY_WORDS,
-    PROMPT_VERSION, tool_spec, validate_tool_output)
+    PROMPT_VERSION, build_messages, tool_spec, validate_tool_output)
 
 
 def _finding(**overrides):
@@ -85,6 +88,49 @@ def test_tool_schema_is_strict_and_caps_findings():
     assert schema["strict"] is True
     assert schema["input_schema"]["properties"]["findings"]["maxItems"] == 5
     assert schema["input_schema"]["additionalProperties"] is False
+
+
+def test_provider_payload_excludes_nested_private_risk_evidence():
+    system, messages = build_messages(as_of="2026-11-15T00:00:00Z", tasks=[],
+        risk_flags=[{"flag_key": "fixture", "severity": "warning",
+            "message": "A risk flag with opaque private SQL evidence.",
+            "evidence": {"private_contact": {"email": "risk-private@example.invalid"}}}],
+        unmatched_merged_prs=[])
+    payload = json.loads(messages[0]["content"])
+    assert payload["risk_flags"] == [{"key": "fixture", "severity": "warning",
+                                       "message": "A risk flag with opaque private SQL evidence."}]
+    assert "risk-private@example.invalid" not in messages[0]["content"]
+    assert "private_contact" not in messages[0]["content"]
+    assert "risk flags" in system
+
+
+def test_provider_cancellation_releases_exactly_one_capacity_slot(monkeypatch):
+    import pipeline.projects.sow_findings_asset as asset_module
+
+    semaphore = threading.BoundedSemaphore(4)
+    monkeypatch.setattr(asset_module, "_PROVIDER_SEMAPHORE", semaphore)
+
+    class CancelingMessages:
+        def create(self, **_kwargs):
+            raise KeyboardInterrupt
+
+    class Client:
+        timeout_seconds = 0.1
+        messages = CancelingMessages()
+        def client(self): return self
+
+    expected = SimpleNamespace(as_of=datetime(2026, 11, 15, tzinfo=timezone.utc))
+    with pytest.raises(KeyboardInterrupt):
+        asset_module._tool_call(Client(), "local-stub", expected=expected, tasks=[],
+                                risks=[], prs=[], allowed_pr_refs=set())
+    acquired = 0
+    try:
+        for _ in range(4):
+            assert semaphore.acquire(blocking=False)
+            acquired += 1
+    finally:
+        for _ in range(acquired):
+            semaphore.release()
 
 
 def test_canonical_json_sorts_maps_normalizes_time_and_keeps_null_and_array_order():
