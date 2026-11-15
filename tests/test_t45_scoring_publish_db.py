@@ -158,7 +158,9 @@ def test_real_publisher_returns_same_member_documents_for_multiple_projects():
     schema_result = _run_schema_asset(url)
     assert schema_result.success
     dagster_id = str(uuid4())
-    season_year = 2026
+    # Use a unique synthetic season so retained fixture history from another
+    # test cannot be pulled into this publisher run's prior-season document read.
+    season_year = 2200 + uuid4().int % 100_000
     suffix = f"multi{uuid4().hex[:6]}"
     with psycopg.connect(url) as connection:
         run_id, _, _ = _seed_run(connection, dagster_id, suffix=suffix, season_year=season_year,
