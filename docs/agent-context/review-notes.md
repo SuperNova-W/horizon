@@ -790,3 +790,5 @@ Original actual registered child retry recomputed correct data under parent Proj
 ## 2026-11-14 — T6.3 counterexample closure
 
 Master nine independent tests failed original9a and pass54c77c8: resolved default season applies to pending/history; no legacy latest alias; valid pinned ledger is independent of current pointers; document asOf matches immutable selected ledger before conditional304; live health/finding enums accept valid context/unavailable/warning and reject invalid healthy. Same-agent strict date/numeric/severity-count and nullable ownership contracts preserve exact futurepublisher data. Master/Sol full58/0skip/lint and all9counters plus unchanged old OpenAPI paths/schemas pass. Actual pending view privacy/query-budget proof retained; true T5.8 producer retest remains open.
+
+The authoritative live T5.6 Scope includes fifth metric merged_prs_approved_share and its after-merge exclusion acceptance. The stale mirror omitted it; aligned this section only to live scope before dispatch, as user directs use spreadsheet/no questions. No new scope was invented.

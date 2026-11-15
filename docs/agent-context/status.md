@@ -1,5 +1,11 @@
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
+## Active delivery snapshot — 2026-11-14, Master verification
+
+26 of37 active feature rows have verified baselines. This is not whole-project completion. Canonical now includes approved T4.3/T5.5/T6.3 and all14 original Taran commits plus reviewed public UI/cache, with all existing Arshia/People Portal work retained. Latest combined code1c9b434:396pipeline tests/zero skips/Ruff/build;58APItests/zero skips/lint;156UItests/lint/uncached strict production build pass. Actual scoring with final delivery inputs and actual T5.8 project publications remain required retests.
+
+Remaining feature implementations: T4.4,T4.6; T5.6–T5.9; T6.5,T6.6,T6.8,T6.9; T7.3 full integration. T6.5/T6.6 existing Taran pages are already imported and need exact adapters, not rebuilds. Final T6.1 OpenAPI-generated TypeScript types and whole-app cross-domain selection check also remain. Exclusions unchanged: T1.3deferred,T6.7held,T7.1removed,T7.Dskipped. Usernoquestions/nohosting/remote writes. Final complete left-to-right pipeline gate stays OPEN.
+
 ## T4.3 review and semester rating metrics — Master/Sol approved (2026-11-14)
 
 Approved sourcec26d394 on t4-3-review-survey-metrics, based onbd91eae, reuses T3.4 semester means/current proof, T2.6 parser/resolver, T4.1 immutable ranking snapshot and T4.2 key-scoped writer. One new asset, no DDL. Independently Master/Sol each308pipeline tests/zero skips plus Ruff/build passed. Five separately authored pure counters and actual SQL frozen-season counter fail original90ebb and passfixed: same-PR review spread, future trailer cutoff, UTC/DST/fold timing, frozen project season, zero/all-N/A TL respondent reason, casefold self-review even conflicting pks. Equal-round means and two distinct valid respondents preserved.

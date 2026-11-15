@@ -1263,6 +1263,7 @@ Add review-process metrics per project per week to `horizon_projects.project_met
 - `changes_requested_share`: share of PRs reviewed that week that received at least one REQUEST_CHANGES.
 - `reviews_per_merged_pr`: submitted reviews on PRs merged that week divided by those PRs.
 - `distinct_reviewers`: number of distinct reviewers active that week.
+- `merged_prs_approved_share`: share of PRs merged that week that had an APPROVED counting review at or before the merge.
 
 #### Exact formulas
 Same notation as T5.5 (weeks, counting reviews, author excluded case-insensitively). Let M(w) = {pr : merged, merged_at in w}.
@@ -1271,19 +1272,22 @@ Same notation as T5.5 (weeks, counting reviews, author excluded case-insensitive
 - reviews_per_merged_pr(w) = Σ_{pr in M(w)} |{counting reviews on pr with submitted_at ≤ merged_at}| / |M(w)|. M(w) empty → NULL with reason `no_merged_prs`.
 - distinct_reviewers(w) = |{reviewer identity : a counting review submitted in w}|. The identity is reviewer_pk, or the lower-cased login when the pk is NULL. This is a real 0 when there were no reviews.
 
+- merged_prs_approved_share(w) = |{pr in M(w): a counting APPROVED review has submitted_at ≤ merged_at}| / |M(w)|. M(w) empty → NULL with reason `no_merged_prs`. An approval after merge does not count.
+
 #### Worked example (fixture)
 Using the T5.5 week:
 - #30 had 1 APPROVED review before its merge and #32 had none → merged_prs_without_review_share = 1/2 = 0.5;
 - reviews_per_merged_pr = (1 + 0) / 2 = 0.5;
 - the only reviewed PR, #30, got an APPROVED review, so changes_requested_share = 0/1 = 0;
 - distinct_reviewers = 1.
+- merged_prs_approved_share = 1/2 = 0.5.
 - A COMMENT by #31's own author does not count.
 
 #### Build
 Pure functions in `horizon/pipeline/projects/metrics_review.py`; asset `project_review_metrics`.
 
 #### Done when
-Unit tests for self-review exclusion and weeks with zero merges (NULL with reason `no_merged_prs`, not 0); `./nx run horizon-dag:check` passes.
+Unit tests for self-review exclusion, weeks with zero merges (NULL with reason `no_merged_prs`, not 0), and an approval submitted after the merge (does not count toward `merged_prs_approved_share`); `./nx run horizon-dag:check` passes.
 
 ### T5.7: Ownership and capacity metrics per project
 
