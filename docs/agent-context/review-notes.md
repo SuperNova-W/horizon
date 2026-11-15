@@ -1,5 +1,27 @@
 # Review notes: what was tested, what was found, what drifted from the spec
 
+## T5.6 — review-process metrics (2026-11-14)
+
+- The live T5.6 scope requires five project/week keys, including
+  `merged_prs_approved_share`. Implementation reuses T5.5's New York Monday week windows, UTC
+  instants, latest-state T1.1 source limitation, source-pin validation, and project-run transaction
+  pattern. Counting reviews are limited to the three approved states and exclude the PR author by
+  casefolded login. A post-merge review may affect the weekly review-process denominator but never
+  the pre-merge approval/no-review/review-count numerators. Reviewer identities are tagged PK
+  versus casefolded login, with no alias matching.
+- Feature-owned `55507/horizon_t56_feature` and `55510/horizon_t56_feature_fixture` acceptance:
+  `./nx run horizon-dag:check` passed 404 tests with zero skips, plus build/Ruff. The actual
+  registered parent→subset flow produced business run
+  `e76cb947-504d-4337-8995-1cafc5a3a1c9` and subset execution
+  `da9b745c-9f2d-4a97-83a7-c659534c414b`; automatic checks passed for both. Independent SQL
+  verified 10 rows, five source-unavailable NULLs for the missing-pin project, the five worked
+  values recorded in `status.md`, no child run/metrics, key preservation and atomic rollback.
+- Regressions cover self-review exclusion, login casefolding/namespace collisions, zero-merge NULL
+  reasons, real zero distinct reviewers, late approval exclusion, chronology errors, mismatched
+  business scope, out-of-range values, malformed JSON evidence and a corrupted NULL
+  `distinct_reviewers` value under complete source. The latter is rejected; source-unavailable
+  still produces five NULLs. No independent Boss review or native CUA approval is claimed here.
+
 ## T5.5 — engineering flow metrics (2026-11-14)
 
 - Added seven exact live-scope keys to the shared, additive

@@ -63,6 +63,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_projects", "sow_task_matches"]),
     AssetKey(["horizon_projects", "sow_task_status"]),
     AssetKey(["horizon_projects", "project_flow_metrics"]),
+    AssetKey(["horizon_projects", "project_review_metrics"]),
 }
 
 
@@ -153,6 +154,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["feature_store_schema"] < groups["peopleportal_projects"]
     assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
     assert groups["project_flow_metrics"] == "12_project_metrics"
+    assert groups["project_review_metrics"] == "12_project_metrics"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
@@ -198,6 +200,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_projects", "sow_task_matches"]), "sow_matches_integrity"),
         (AssetKey(["horizon_projects", "sow_task_status"]), "sow_status_integrity"),
         (AssetKey(["horizon_projects", "project_flow_metrics"]), "project_flow_metric_integrity"),
+        (AssetKey(["horizon_projects", "project_review_metrics"]), "project_review_metric_integrity"),
     }
     source_check_names = {
         "projects_are_non_empty",

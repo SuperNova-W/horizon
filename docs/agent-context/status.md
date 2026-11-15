@@ -1,5 +1,27 @@
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
+## T5.6 review-process metrics — feature implementation locally verified (2026-11-14)
+
+Branch `t5-6-project-review`, based on the approved `2560d34` integrated baseline, adds the
+five exact live-scope review metrics through a pure calculator and one registered
+`horizon_projects/project_review_metrics` asset in the shared `project_metrics` table. The
+automatic `project_review_metric_integrity` check consumes the immutable `ProjectRun` business
+snapshot. No schema change or identity resolver was added; reviewer identity is namespace-tagged
+as source PK or casefolded login, and self-review exclusion remains case-insensitive by login.
+
+On the feature-owned disposable databases (`55507/horizon_t56_feature` and
+`55510/horizon_t56_feature_fixture`), `./nx run horizon-dag:check` passed **404 tests, 0 skipped**,
+with build and Ruff clean. The registered synthetic parent materialization is business run
+`e76cb947-504d-4337-8995-1cafc5a3a1c9`; the successful subset retry execution is
+`da9b745c-9f2d-4a97-83a7-c659534c414b`. SQL reconciled 10/10 rows across two projects and one
+week; the checked project's hand-calculated values were no-review share 0, changes-requested
+share 0.25, reviews per merged PR 4/3, distinct reviewers 4, and approved-merge share 2/3. The
+missing-pin project had five `source_unavailable` NULL rows. The subset created no child business
+run or metric rows; T5.5/T5.7 sentinel keys survived and an injected mid-insert exception rolled
+the replacement back. No user data, live schema, external source, publisher, or hosting path was
+used. Independent feature review remains pending; the overall weekly publication gate remains
+open.
+
 ## Active delivery snapshot — 2026-11-14, Master verification
 
 26 of37 active feature rows have verified baselines. This is not whole-project completion. Canonical now includes approved T4.3/T5.5/T6.3 and all14 original Taran commits plus reviewed public UI/cache, with all existing Arshia/People Portal work retained. Latest combined code1c9b434:396pipeline tests/zero skips/Ruff/build;58APItests/zero skips/lint;156UItests/lint/uncached strict production build pass. Actual scoring with final delivery inputs and actual T5.8 project publications remain required retests.
