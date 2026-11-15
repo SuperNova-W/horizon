@@ -1018,3 +1018,7 @@ fullgate; neverreuseanotheractorDB. No productionDDL/runtime/featurealgorithm ch
 ## T5.3 real-document follow-up Master acceptance — 2026-11-15
 
 Master and SAME Sol5 independently accepted 4a6eec1 on 2026-11-15: each full537/zero skips/Ruff/build; Root23/Sol25 private corpus checks, all nine originals unchanged, four ordering failures repaired, v1 retained/v2 selected once then cached. No real Claude request/key; semantic quality, citation/date grounding and joint complete-pipeline acceptance remain explicitly unverified.
+
+## T5.9 Master acceptance — 2026-11-15
+
+Master and SAME Sol5 independently accepted a877c12 on 2026-11-15: each full527/zero skips/Ruff/build, four unchanged counters and two actual registered cases. Root retained run4c959ac1-9eaf-423d-95a9-48d243e08e1b and read-only subset/terminal replays; seven native Dagster JPEGs verified. T5.8 risk is explicitly external/unimplemented; actual risk/health/publication/full-weekly and real Claude quality remain open. Additive private DDL has not been applied live.
