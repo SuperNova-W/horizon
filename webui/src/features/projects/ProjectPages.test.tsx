@@ -217,6 +217,42 @@ function showTimeline(document: SowTimelineDocument) {
   )
 }
 
+describe('project wire contracts', () => {
+  it('requires nullable SOW and ownership fields while preserving explicit null', () => {
+    expect(() => projectOperations.timeline('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta,
+      data: { ...timeline, sow: undefined },
+    })).toThrow('Invalid API response')
+    expect(projectOperations.timeline('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta,
+      data: { ...timeline, sow: null },
+    }).data.sow).toBeNull()
+
+    const missingOwnership = structuredClone(detail)
+    delete (missingOwnership.ownership as Partial<typeof detail.ownership>).unresolvedIdentityShare
+    expect(() => projectOperations.detail('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta,
+      data: { summary, detail: missingOwnership },
+    })).toThrow('Invalid API response')
+
+    const missingPendingOwners = {
+      ...timeline,
+      tasks: [{ ...tasks[0], pendingOverride: { ...tasks[0]!.pendingOverride!, ownerPks: undefined } }],
+    }
+    expect(() => projectOperations.timeline('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta, data: missingPendingOwners,
+    })).toThrow('Invalid API response')
+    expect(projectOperations.timeline('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta, data: { ...timeline, tasks: [{ ...tasks[0], pendingOverride: { ...tasks[0]!.pendingOverride!, ownerPks: [] } }] },
+    }).data.tasks[0]?.pendingOverride?.ownerPks).toEqual([])
+
+    expect(projectOperations.detail('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta,
+      data: { summary, detail },
+    }).data.detail.ownership.unresolvedIdentityShare).toBeNull()
+  })
+})
+
 describe('SOW timeline', () => {
   it('preserves publisher order, renders all statuses and places Today at the first future due task', () => {
     showTimeline(readTimeline())
@@ -311,7 +347,10 @@ describe('published project pages', () => {
       <ProjectsPage />,
       (url) => {
         if (url.pathname.endsWith('/semesters'))
-          return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
+          return { data: [
+            { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+            { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
+          ] }
         if (url.searchParams.get('offset') === '0') {
           const firstPage = Array.from({ length: 50 }, (_, index) => ({
             ...summary,
@@ -345,18 +384,43 @@ describe('published project pages', () => {
     await user.click(screen.getByRole('button', { name: 'Previous projects' }))
     expect(await screen.findByText('Showing 1–50 of 51 projects')).toBeInTheDocument()
     const calls = fetcher.mock.calls.map(([input]) => new URL(String(input)))
+    expect(calls.filter((url) => url.pathname === '/api/v1/projects')
+      .every((url) => url.searchParams.get('season') === 'FALL-2026')).toBe(true)
     expect(calls.some((url) => url.searchParams.get('offset') === '0' && url.searchParams.get('run') === meta.runId)).toBe(true)
+  })
+
+  it('selects the newest published semester across domains without falling back to older projects', async () => {
+    const fetcher = renderReadPage(
+      '/projects',
+      <ProjectsPage />,
+      (url) => {
+        if (url.pathname.endsWith('/semesters')) return { data: [
+          { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+          { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
+        ] }
+        return undefined
+      },
+      true,
+    )
+    expect(await screen.findByRole('heading', { name: 'No project publication' })).toBeInTheDocument()
+    const projectReads = fetcher.mock.calls.map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname === '/api/v1/projects')
+    expect(projectReads.length).toBeGreaterThan(0)
+    expect(projectReads.every((url) => url.searchParams.get('season') === 'SPRING-2027')).toBe(true)
   })
 
   it('loads exact detail/history envelopes and pins the timeline to the resolved project run', async () => {
     const fetcher = renderReadPage(
-      '/projects/beacon?season=FALL-2026#task-UI%3A1',
+      '/projects/beacon?run=current&offset=50#task-UI%3A1',
       <Routes>
         <Route path="/projects/:projectPk" element={<ProjectPage />} />
       </Routes>,
       (url) => {
         if (url.pathname.endsWith('/semesters'))
-          return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
+          return { data: [
+            { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+            { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
+          ] }
         if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
         if (url.pathname.endsWith('/history'))
           return {
@@ -378,6 +442,9 @@ describe('published project pages', () => {
       true,
     )
     expect(await screen.findByRole('heading', { name: 'Beacon' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
+      'href', `/projects?run=${meta.runId}&offset=50&season=SPRING-2027`,
+    )
     expect(await screen.findByRole('heading', { name: 'SOW progress' })).toBeInTheDocument()
     expect(screen.getByText('Prepare the release').closest('details')).toHaveAttribute('open')
     expect(screen.getByRole('region', { name: 'Risk flags' })).toHaveTextContent(

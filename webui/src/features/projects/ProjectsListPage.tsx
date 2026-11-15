@@ -95,14 +95,14 @@ const ProjectCard = memo(function ProjectCard({
 export function ProjectsPage() {
   const [search, setSearch] = useSearchParams()
   const semesters = usePublishedSemesters()
-  const seasons = (semesters.data ?? [])
-    .filter((semester) => semester.domains.includes('projects'))
-    .map((semester) => semester.season)
+  // Semester order is the publication registry's newest-first order across all domains.
+  // A newer ranking-only semester must not silently fall back to an older project run.
+  const seasons = (semesters.data ?? []).map((semester) => semester.season)
   const requestedSeason = search.get('season') ?? undefined
   const season = requestedSeason ?? seasons[0]
   const selection = { ...readSelection(search), ...(season ? { season } : {}) }
   const offset = Math.max(0, Number.parseInt(search.get('offset') ?? '0', 10) || 0)
-  const projects = usePublicProjectQuery(projectOperations.list(selection, 50, offset))
+  const projects = usePublicProjectQuery(projectOperations.list(selection, 50, offset), Boolean(season))
   return (
     <>
       <header className="page-intro">

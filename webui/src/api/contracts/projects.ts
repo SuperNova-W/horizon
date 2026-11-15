@@ -1,6 +1,13 @@
-import { array, boolean, date, nullable, number, object, oneOf, string } from './parse'
+import { array, boolean, date, number, object, oneOf, string } from './parse'
 
 const path = '/api/v1/projects'
+
+function requiredNullable<T>(parse: (value: unknown) => T) {
+  return (value: unknown): T | null => {
+    if (value === undefined) throw new Error('Invalid API response')
+    return value === null ? null : parse(value)
+  }
+}
 export type ProjectSelection = { season?: string; run: string }
 
 function ratio(value: unknown) {
@@ -90,7 +97,7 @@ function parseMetricSeries(value: unknown) {
   const weeks = array(metrics.weeks, date)
   const series = Object.fromEntries(
     Object.entries(object(metrics.series)).map(([key, values]) => {
-      const points = array(values, nullable(number))
+      const points = array(values, requiredNullable(number))
       if (points.length !== weeks.length) throw new Error('Invalid API response')
       return [key, points]
     }),
@@ -113,11 +120,11 @@ function parseMetricSeries(value: unknown) {
 function parseOwnership(value: unknown) {
   const ownership = object(value)
   return {
-    busFactor50: nullable(count)(ownership.busFactor50),
-    topOwnerShare: nullable(ratio)(ownership.topOwnerShare),
+    busFactor50: requiredNullable(count)(ownership.busFactor50),
+    topOwnerShare: requiredNullable(ratio)(ownership.topOwnerShare),
     activeContributors: count(ownership.activeContributors),
     teamSizeEngineering: count(ownership.teamSizeEngineering),
-    unresolvedIdentityShare: nullable(ratio)(ownership.unresolvedIdentityShare),
+    unresolvedIdentityShare: requiredNullable(ratio)(ownership.unresolvedIdentityShare),
   }
 }
 
@@ -126,10 +133,10 @@ function parseHealthMeasure(value: unknown) {
   return {
     key: string(measure.key),
     direction: oneOf(measure.direction, ['higher', 'lower', 'context', 'unavailable']),
-    value: nullable(number)(measure.value),
-    band: nullable((item) => oneOf(item, ['on_track', 'at_risk', 'off_track']))(measure.band),
-    score: nullable(number)(measure.score),
-    skippedReason: nullable(string)(measure.skippedReason),
+    value: requiredNullable(number)(measure.value),
+    band: requiredNullable((item) => oneOf(item, ['on_track', 'at_risk', 'off_track']))(measure.band),
+    score: requiredNullable(number)(measure.score),
+    skippedReason: requiredNullable(string)(measure.skippedReason),
   }
 }
 
@@ -138,8 +145,8 @@ function parseHealthDimension(value: unknown) {
   return {
     key: string(dimension.key),
     weight: number(dimension.weight),
-    score: nullable(number)(dimension.score),
-    missingReason: nullable(string)(dimension.missingReason),
+    score: requiredNullable(number)(dimension.score),
+    missingReason: requiredNullable(string)(dimension.missingReason),
     measures: array(dimension.measures, parseHealthMeasure),
   }
 }
@@ -149,7 +156,7 @@ function parseHealth(value: unknown) {
   return {
     rubricVersion: string(health.rubricVersion),
     reportingWeek: date(health.reportingWeek),
-    score: nullable(number)(health.score),
+    score: requiredNullable(number)(health.score),
     status: oneOf(health.status, ['on_track', 'at_risk', 'off_track', 'insufficient_data']),
     coverage: ratio(health.coverage),
     dimensions: array(health.dimensions, parseHealthDimension),
@@ -204,19 +211,19 @@ function parseDetail(value: unknown) {
 function parseAppliedOverride(value: unknown) {
   const override = object(value)
   return {
-    completion: nullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
-    reason: nullable(string)(override.reason),
-    setBy: nullable(string)(override.setBy),
-    setAt: nullable(date)(override.setAt),
+    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
+    reason: requiredNullable(string)(override.reason),
+    setBy: requiredNullable(string)(override.setBy),
+    setAt: requiredNullable(date)(override.setAt),
   }
 }
 
 function parsePendingOverride(value: unknown) {
   const override = object(value)
   return {
-    completion: nullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
-    ownerPks: nullable((item) => array(item, string))(override.ownerPks),
-    reason: nullable(string)(override.reason),
+    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
+    ownerPks: requiredNullable((item) => array(item, string))(override.ownerPks),
+    reason: requiredNullable(string)(override.reason),
     setAt: date(override.setAt),
   }
 }
@@ -227,16 +234,16 @@ function parseTask(value: unknown) {
     taskId: string(task.taskId),
     taskKey: string(task.taskKey),
     title: string(task.title),
-    description: nullable(string)(task.description),
+    description: requiredNullable(string)(task.description),
     acceptanceCriteria: string(task.acceptanceCriteria),
-    milestone: nullable(string)(task.milestone),
-    dueDate: nullable(date)(task.dueDate),
+    milestone: requiredNullable(string)(task.milestone),
+    dueDate: requiredNullable(date)(task.dueDate),
     dueDateSource: oneOf(task.dueDateSource, ['stated', 'inferred', 'none']),
-    sourceRef: nullable(string)(task.sourceRef),
+    sourceRef: requiredNullable(string)(task.sourceRef),
     timelineStatus: oneOf(task.timelineStatus, ['done', 'in_progress', 'not_started', 'overdue']),
-    completion: nullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(task.completion),
+    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(task.completion),
     evidenceState: oneOf(task.evidenceState, ['supported', 'uncertain', 'none']),
-    completedAt: nullable(date)(task.completedAt),
+    completedAt: requiredNullable(date)(task.completedAt),
     owners: array(task.owners, (value) => {
       const owner = object(value)
       return { userPk: string(owner.userPk), name: string(owner.name) }
@@ -249,13 +256,13 @@ function parseTask(value: unknown) {
         title: string(pr.title),
         url: string(pr.url),
         merged: boolean(pr.merged),
-        mergedAt: nullable(date)(pr.mergedAt),
+        mergedAt: requiredNullable(date)(pr.mergedAt),
         confidence: oneOf(pr.confidence, ['high', 'medium', 'low']),
         reason: string(pr.reason),
       }
     }),
-    override: nullable(parseAppliedOverride)(task.override),
-    pendingOverride: nullable(parsePendingOverride)(task.pendingOverride),
+    override: requiredNullable(parseAppliedOverride)(task.override),
+    pendingOverride: requiredNullable(parsePendingOverride)(task.pendingOverride),
   }
 }
 
@@ -280,7 +287,7 @@ function parseTimeline(value: unknown) {
     runId: string(document.runId),
     asOf: date(document.asOf),
     projectPk: string(document.projectPk),
-    sow: nullable(parseSow)(document.sow),
+    sow: requiredNullable(parseSow)(document.sow),
     progress: {
       total: count(progress.total),
       done: count(progress.done),

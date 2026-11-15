@@ -15,6 +15,7 @@ import { Card } from '../../components/ui/Card'
 import { lazy, Suspense } from 'react'
 import { Freshness } from './ProjectPublication'
 import { readSelection } from './project-selection'
+import { usePublishedSemesters } from '../../api/contracts/provisional/hooks'
 const TrendChart = lazy(() =>
   import('../../components/ui/TrendChart').then((module) => ({ default: module.TrendChart })),
 )
@@ -47,6 +48,7 @@ function ProjectPublication({
   selection: ReturnType<typeof readSelection>
 }) {
   const [search, setSearch] = useSearchParams()
+  const semesters = usePublishedSemesters()
   const project = usePublicProjectQuery(projectOperations.detail(projectPk, selection))
   // Resolve current once through the detail endpoint before loading the matching timeline.
   const timeline = usePublicProjectQuery(
@@ -57,6 +59,11 @@ function ProjectPublication({
     Boolean(project.data),
   )
   const historyOffset = Math.max(0, Number.parseInt(search.get('historyOffset') ?? '0', 10) || 0)
+  const backSearch = new URLSearchParams(search)
+  const resolvedSeason = selection.season ?? semesters.data?.[0]?.season
+  if (resolvedSeason) backSearch.set('season', resolvedSeason)
+  if (project.data) backSearch.set('run', project.data.meta.runId)
+  backSearch.delete('historyOffset')
   const history = usePublicProjectQuery(
     projectOperations.history(projectPk, selection.season, 50, historyOffset),
     Boolean(project.data),
@@ -73,7 +80,7 @@ function ProjectPublication({
     <>
       <Link
         className="portal-back text-button"
-        to={{ pathname: '/projects', search: new URLSearchParams(search).toString() }}
+        to={{ pathname: '/projects', search: backSearch.toString() }}
       >
         <ArrowLeft size={15} aria-hidden="true" /> Back to projects
       </Link>
