@@ -18,6 +18,12 @@ from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
 
 _T45_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55488", "horizon_t43_feature_fixture"),
+    ("127.0.0.1", "55489", "horizon_t43_boss_fixture"),
+    ("127.0.0.1", "55490", "horizon_t43_master_fixture"),
+    ("127.0.0.1", "55482", "horizon_t54_feature_fixture"),
+    ("127.0.0.1", "55483", "horizon_t54_boss_fixture"),
+    ("127.0.0.1", "55484", "horizon_t54_master_fixture"),
     ("127.0.0.1", "55464", "horizon_t45_feature_fixture"),
     ("127.0.0.1", "55465", "horizon_t45_boss_fixture"),
     ("127.0.0.1", "55466", "horizon_t45_master_fixture"),
@@ -30,7 +36,7 @@ def _validate_t45_fixture_database(value: str) -> None:
     params = conninfo_to_dict(value)
     effective_target = (params.get("host"), params.get("port"), params.get("dbname"))
     if effective_target not in _T45_FIXTURE_TARGETS:
-        raise ValueError("T4.5 actual-fixture tests require an explicitly approved loopback fixture database.")
+        raise ValueError("T4.5 actual-fixture tests require an explicitly approved loopback actor fixture database.")
 
 
 def _database() -> str:
@@ -310,10 +316,10 @@ def test_scored_retry_does_not_recalculate_after_metric_source_mutation():
 
 
 def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_rows():
-    """Run this against one of the separate T4.5 actual-fixture clusters only."""
+    """Run this against a separate explicitly registered actor fixture cluster only."""
     url = os.getenv("T45_FIXTURE_DATABASE_URL")
     if not url:
-        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; set it to an approved T4.5 fixture pair (55464, 55465 or 55466).")
+        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; set it to an explicitly approved actor fixture pair.")
     _validate_t45_fixture_database(url)
     postgres = PostgresResource(database_url=url)
     with psycopg.connect(url) as connection:
@@ -342,6 +348,12 @@ def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_r
 
 
 @pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55488/horizon_t43_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55489/horizon_t43_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55490/horizon_t43_master_fixture",
+    "postgresql://postgres@127.0.0.1:55482/horizon_t54_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55483/horizon_t54_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55484/horizon_t54_master_fixture",
     "postgresql://postgres@127.0.0.1:55464/horizon_t45_feature_fixture",
     "postgresql://postgres@127.0.0.1:55465/horizon_t45_boss_fixture",
     "postgresql://postgres@127.0.0.1:55466/horizon_t45_master_fixture",
