@@ -977,3 +977,10 @@ Solnativeviews andRoot8counterspass. Finaltwo negativeDBtests no longerpassonmis
 materialized, directstrictnumericcause/provider0/no writes, triggersequence2/partialrollbackzero rows.
 Eachaffected2tests/0skip/lintpass; productunchanged72885f. Rawmetricfixtures disclosed; all-realT58/
 metrics/weekly/finalgraphgate remainsopen. No newliveDDL, privategrants, numericcode orhosting.
+
+## T5.3 corpus follow-up inherited local fixture guards — 2026-11-15
+
+Rootcorrectsitsbrief: globalT53actorpairswereregistered, butT45andT54pendingview privatefixture
+allowlistsomitted55470/71/72. Addedonlytheseexistingexactfeature/boss/masterfixturepairs plus
+positiveandcrossed-pairno-connectchecks. SameT53ownerusesown55467suite/55470fixtureforzero-skip
+fullgate; neverreuseanotheractorDB. No productionDDL/runtime/featurealgorithm change.

@@ -23,6 +23,10 @@ from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
 
 _T45_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55470", "horizon_t53_feature_fixture"),
+    ("127.0.0.1", "55471", "horizon_t53_boss_fixture"),
+    ("127.0.0.1", "55472", "horizon_t53_master_fixture"),
+
     ("127.0.0.1", "55534", "horizon_t59_feature_fixture"),
     ("127.0.0.1", "55535", "horizon_t59_boss_fixture"),
     ("127.0.0.1", "55536", "horizon_t59_master_fixture"),
@@ -666,6 +670,10 @@ def test_actual_fixture_contract_has_private_evidence_sentinel_only_in_private_r
 
 
 @pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55470/horizon_t53_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55471/horizon_t53_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55472/horizon_t53_master_fixture",
+
     "postgresql://postgres@127.0.0.1:55534/horizon_t59_feature_fixture",
     "postgresql://postgres@127.0.0.1:55535/horizon_t59_boss_fixture",
     "postgresql://postgres@127.0.0.1:55536/horizon_t59_master_fixture",
@@ -716,3 +724,13 @@ def test_t45_actual_fixture_guard_rejects_nonfixture_or_rerouted_pairs_without_c
     with pytest.raises(ValueError):
         _validate_t45_fixture_database(dsn)
     assert calls == []
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55470/horizon_t53_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55471/horizon_t53_master_fixture",
+])
+def test_t53_t45_fixture_rejects_crossed_actor_pair_without_connecting(monkeypatch, dsn):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    with pytest.raises(ValueError):
+        _validate_t45_fixture_database(dsn)

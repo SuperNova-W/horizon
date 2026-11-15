@@ -11,6 +11,10 @@ from pipeline.database_target_guard import validate_local_test_database
 from pipeline.storage import PostgresResource
 
 _PENDING_VIEW_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55470", "horizon_t53_feature_fixture"),
+    ("127.0.0.1", "55471", "horizon_t53_boss_fixture"),
+    ("127.0.0.1", "55472", "horizon_t53_master_fixture"),
+
     ("127.0.0.1", "55534", "horizon_t59_feature_fixture"),
     ("127.0.0.1", "55535", "horizon_t59_boss_fixture"),
     ("127.0.0.1", "55536", "horizon_t59_master_fixture"),
@@ -98,6 +102,10 @@ def test_actual_pending_override_projection_is_select_only_and_private_sources_a
 
 
 @pytest.mark.parametrize("port,database", [
+    ("55470", "horizon_t53_feature_fixture"),
+    ("55471", "horizon_t53_boss_fixture"),
+    ("55472", "horizon_t53_master_fixture"),
+
     ("55534", "horizon_t59_feature_fixture"),
     ("55535", "horizon_t59_boss_fixture"),
     ("55536", "horizon_t59_master_fixture"),
@@ -145,3 +153,13 @@ def test_pending_view_fixture_rejects_actor_or_rerouted_input_without_connecting
     with pytest.raises(ValueError):
         _fixture_database_url(url)
     assert calls == []
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55470/horizon_t53_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55471/horizon_t53_master_fixture",
+])
+def test_t53_pending_fixture_rejects_crossed_actor_pair_without_connecting(monkeypatch, dsn):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    with pytest.raises(ValueError):
+        _fixture_database_url(dsn)
