@@ -91,3 +91,24 @@ def test_real_transaction_sets_read_only_and_anon(database_url):
 def test_t66_reserved_fixture_targets_validate_without_connecting(monkeypatch, port, database):
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
     validate_test_database_target(f"postgresql://postgres@127.0.0.1:{port}/{database}")
+
+
+@pytest.mark.parametrize("port,database", [
+    ("55543", "horizon_t68_feature_fixture"),
+    ("55544", "horizon_t68_boss_fixture"),
+    ("55545", "horizon_t68_master_fixture"),
+])
+def test_t68_reserved_fixture_targets_validate_without_connecting(monkeypatch, port, database):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    validate_test_database_target(f"postgresql://postgres@127.0.0.1:{port}/{database}")
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55543/horizon_t68_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55544/horizon_t68_master_fixture",
+    "postgresql://postgres@127.0.0.1:55545/horizon_t68_master_fixture?hostaddr=192.0.2.1",
+])
+def test_t68_crossed_or_rerouted_fixture_rejected_before_connect(monkeypatch, dsn):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    with pytest.raises(ValueError):
+        validate_test_database_target(dsn)

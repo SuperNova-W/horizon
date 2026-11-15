@@ -1027,3 +1027,8 @@ Master and SAME Sol5 independently accepted a877c12 on 2026-11-15: each full527/
 ## T5.8 actor fixture preparation — 2026-11-15
 
 Root registers only six exact loopback T58 suite/fixture pairs: feature55537/55540, boss55538/55541, Master55539/55542. Inherited T45 and pending-view fixture guards accept only the three exact T58 fixture pairs. New no-connect cases prove crossed actor names fail before any connection. This is test infrastructure, not risk/health/publisher implementation or live DDL.
+
+
+## T6.8 API fixture preparation — 2026-11-15
+
+Root reserves only three exact disposable API fixture pairs: feature55543/horizon_t68_feature_fixture, boss55544/horizon_t68_boss_fixture, Master55545/horizon_t68_master_fixture. The existing API seeding guard and six no-connect tests accept these exact pairs and reject crossed/rerouted names before a connection. No database is created or reset by the guard tests. Initial broad test_db invocation omitted fixture credentials and reported two fixture setup errors; the six affected no-connect tests subsequently passed. No product API or UI behavior changed in this preparation.
