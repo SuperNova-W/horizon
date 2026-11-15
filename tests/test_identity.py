@@ -116,3 +116,45 @@ def test_default_branch_history_only_authors_and_coauthors_are_identity_evidence
     assert ambiguous.authentik_user_pk is None
     assert ambiguous.evidence_sources == ("git_log_coauthor",)
     assert ambiguous.git_commit_count == 0
+
+
+def _pr_evidence_case():
+    roster_time = datetime(2026, 11, 15, tzinfo=timezone.utc)
+    roster = AuthentikRoster(
+        users=[
+            AuthentikUser("pk-ana", "ana", "ana@umd.test", "Ana", True, roster_time),
+            AuthentikUser("pk-bo", "bo", "bo@umd.test", "Bo", True, roster_time),
+        ],
+        retrieved_at=roster_time,
+    )
+    def commit(number, sha, email, login):
+        return PullRequestCommit("org", "repo", number, sha * 40, "Someone", email, roster_time,
+                                 "work", pull_request_author_login=login)
+    return roster, commit
+
+
+def test_personal_email_resolves_through_a_single_rostered_pr_author():
+    roster, commit = _pr_evidence_case()
+    rows = resolve_git_identities([], roster, [commit(1, "a", "Ana.Personal@gmail.test", "Ana"),
+                                               commit(2, "b", "ana.personal@gmail.test", "ana")])
+    [row] = [r for r in rows if r.author_email == "Ana.Personal@gmail.test"]
+    assert (row.authentik_user_pk, row.match_method, row.candidate_count) == ("pk-ana", "directory_email", 1)
+    assert row.source_name == "pr_author_evidence" and "pr_author" in row.evidence_sources
+
+
+def test_pr_evidence_never_guesses():
+    roster, commit = _pr_evidence_case()
+    rows = resolve_git_identities([], roster, [
+        commit(1, "a", "shared@gmail.test", "ana"), commit(2, "b", "shared@gmail.test", "bo"),  # two authors
+        commit(3, "c", "ghost@gmail.test", "not-on-roster"),                                 # unknown login
+        commit(4, "d", "nobody@gmail.test", None),                                           # no author
+    ])
+    assert {r.author_email: r.authentik_user_pk for r in rows} == {
+        "shared@gmail.test": None, "ghost@gmail.test": None, "nobody@gmail.test": None}
+    assert all(r.match_method == "unmatched" and r.source_name != "pr_author_evidence" for r in rows)
+
+
+def test_directory_email_still_wins_over_pr_evidence():
+    roster, commit = _pr_evidence_case()
+    [row] = resolve_git_identities([], roster, [commit(1, "a", "bo@umd.test", "ana")])
+    assert (row.authentik_user_pk, row.source_name) == ("pk-bo", "peopleportal_authentik_onboarded_users")

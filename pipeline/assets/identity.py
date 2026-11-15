@@ -40,15 +40,17 @@ IDENTITY_CLUSTER_SCHEMA = table_schema_from(
     group_name="04_identity",
     kinds={"python"},
     description=(
-        "Maps each distinct raw Git author identity to an Authentik user PK only "
-        "when the Git author email exactly matches one People Portal-managed "
-        "Authentik email. Missing and duplicate matches remain visible and null."
+        "Maps each distinct raw Git author identity to an Authentik user PK when the "
+        "Git author email exactly matches one People Portal-managed Authentik email, "
+        "or, for an email matching none, when all its PR commits belong to PRs opened "
+        "by one rostered member (source_name pr_author_evidence). Ambiguous and "
+        "missing matches remain visible and null."
     ),
     metadata={
         "dagster/column_schema": IDENTITY_CLUSTER_SCHEMA,
         "grain": "one row per run and distinct Git author name/email pair",
         "source": "blame_records + gitea_pull_request_commits + authentik_users",
-        "automatic_match": "exact email, exactly one roster user",
+        "automatic_match": "exact email, exactly one roster user; else one rostered PR author",
     },
 )
 def identity_clusters(

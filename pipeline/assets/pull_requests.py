@@ -61,6 +61,7 @@ PULL_REQUEST_COMMIT_SCHEMA = table_schema_from(
         "author_email": ("string", "Git commit author email."),
         "committed_at": ("datetime", "UTC committer timestamp from the commit object."),
         "message": ("string", "Full commit message from the PR-linked commit object."),
+        "pull_request_author_login": ("string?", "Gitea login of the PR's author (identity evidence only)."),
     },
 )
 
