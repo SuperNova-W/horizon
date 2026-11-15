@@ -12,6 +12,7 @@ from .cache import PublicationCache
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
 from .projects import router as project_router
+from .portfolio import router as portfolio_router
 from .routers import router
 from .lead_matching import router as lead_matching_router
 
@@ -108,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(router)
     application.include_router(project_router)
+    application.include_router(portfolio_router)
     application.include_router(lead_matching_router)
 
     @application.get("/")
