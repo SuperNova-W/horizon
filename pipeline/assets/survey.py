@@ -38,8 +38,10 @@ def survey_responses(context: AssetExecutionContext, config: ProjectSourcesConfi
     round_ids = {row["roundId"] for row in payload["rounds"]}
     if any(row["roundId"] not in round_ids for row in payload["responses"]):
         raise Failure(description="Survey answer references a round outside the export.")
+    na_answers = sum(row["value"] is None for row in payload["responses"])
     context.add_output_metadata({"season": f"{season_type}-{season_year}", "rounds": len(payload["rounds"]),
-                                 "answers": len(payload["responses"]), "survey_version": payload["surveyVersion"]})
+                                 "answers": len(payload["responses"]), "na_answers": na_answers,
+                                 "survey_version": payload["surveyVersion"]})
     return SurveyExport(season_type, season_year, payload["surveyVersion"], retrieved_at,
                         tuple(payload["rounds"]), tuple(payload["responses"]))
 
@@ -55,6 +57,7 @@ def persist_survey_responses(context: AssetExecutionContext, feature_store_schem
     export = survey_responses
     expected = {"survey_rounds": len(export.rounds), "survey_answers": len(export.responses)}
     source_version = survey_export_source_version(export.survey_version, export.rounds, export.responses)
+    na_answers = sum(row["value"] is None for row in export.responses)
     with postgres.connect() as connection:
         prior = lock_source_fetch_scope(connection, source_key="survey", season_type=export.season_type,
                                         season_year=export.season_year, retrieved_at=export.retrieved_at,
@@ -67,6 +70,7 @@ def persist_survey_responses(context: AssetExecutionContext, feature_store_schem
             context.add_output_metadata({"season": f"{export.season_type}-{export.season_year}",
                                          "rounds": MetadataValue.int(counts["survey_rounds"]),
                                          "answers": MetadataValue.int(counts["survey_answers"]),
+                                         "na_answers": MetadataValue.int(na_answers),
                                          "source_fetch": MetadataValue.text("immutable retry (read-only)")})
             return counts
         for row in export.rounds:
@@ -98,5 +102,6 @@ def persist_survey_responses(context: AssetExecutionContext, feature_store_schem
     context.add_output_metadata({"season": f"{export.season_type}-{export.season_year}",
                                  "rounds": MetadataValue.int(actual["survey_rounds"]),
                                  "answers": MetadataValue.int(actual["survey_answers"]),
+                                 "na_answers": MetadataValue.int(na_answers),
                                  "source_fetch": MetadataValue.text("complete")})
     return actual

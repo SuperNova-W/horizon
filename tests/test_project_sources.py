@@ -320,8 +320,15 @@ def test_people_portal_survey_client_validates_full_export_and_preserves_na(monk
     assert result["responses"][0]["respondentRole"] == "engineer"
 
 
+MISSING_WIRE_VALUE = object()
+
+
 @pytest.mark.parametrize("change", [
     {"value": 4},
+    {"value": True},
+    {"value": "2"},
+    {"value": 2.5},
+    {"value": MISSING_WIRE_VALUE},
     {"respondentPk": "b"},
     {"roundId": "unknown"},
     {"submittedAt": "2026-11-20T12:00:00"},
@@ -335,7 +342,10 @@ def test_people_portal_survey_client_rejects_invalid_exports_before_persistence(
                        "respondentRole": "engineer", "rateePk": "b", "rateeRole": "tech_lead",
                        "questionKey": "lead_design", "value": None, "submittedAt": "2026-11-20T12:00:00Z"}],
     }
-    response["responses"][0].update(change)
+    if change.get("value") is MISSING_WIRE_VALUE:
+        del response["responses"][0]["value"]
+    else:
+        response["responses"][0].update(change)
     use_transport(monkeypatch, lambda _request: httpx.Response(200, json=response))
     with pytest.raises(PeoplePortalError, match="Invalid People Portal survey export"):
         PeoplePortalClient(base_url="https://pp.example", service_token="token").get_survey_responses("FALL", 2026)

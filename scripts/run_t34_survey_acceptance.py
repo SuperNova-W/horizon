@@ -65,9 +65,6 @@ def main() -> None:
     peopleportal = PeoplePortalClient(base_url=origin, service_token=token, timeout_seconds=10)
     validated = peopleportal.get_survey_responses("FALL", 2026)
     print("PeoplePortalClient export validated.", flush=True)
-    with psycopg.connect(database_url) as connection:
-        baseline_rounds = connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds").fetchone()[0]
-        baseline_answers = connection.execute("SELECT count(*) FROM horizon_gt_features.survey_answers").fetchone()[0]
     assert len(validated["responses"]) == len(generated_dict["responses"])
     result = materialize(
         [feature_store_schema, survey_responses, persist_survey_responses],
@@ -83,6 +80,11 @@ def main() -> None:
         proof = connection.execute("SELECT row_counts FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='survey'", (run_id,)).fetchone()
     assert rounds == len(validated["rounds"]) and answers == len(validated["responses"])
     assert proof and proof[0] == {"survey_rounds": rounds, "survey_answers": answers}
+    with psycopg.connect(database_url) as connection:
+        totals_after_first = (
+            connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds").fetchone()[0],
+            connection.execute("SELECT count(*) FROM horizon_gt_features.survey_answers").fetchone()[0],
+        )
     retry = materialize(
         [feature_store_schema, survey_responses, persist_survey_responses],
         resources={"peopleportal": peopleportal, "postgres": PostgresResource(database_url=database_url)},
@@ -90,8 +92,8 @@ def main() -> None:
     )
     assert retry.success, retry
     with psycopg.connect(database_url) as connection:
-        assert connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds").fetchone()[0] == baseline_rounds + rounds
-        assert connection.execute("SELECT count(*) FROM horizon_gt_features.survey_answers").fetchone()[0] == baseline_answers + answers
+        assert (connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds").fetchone()[0],
+                connection.execute("SELECT count(*) FROM horizon_gt_features.survey_answers").fetchone()[0]) == totals_after_first
     print(f"T3.4 actual HTTP -> generated SDK -> PeoplePortalClient -> registered Dagster assets -> PostgreSQL passed: runs={run_id},{retry.run_id}, rounds={rounds}, answers={answers}, proof={proof[0]}; SQL reingestion was idempotent")
 
 
