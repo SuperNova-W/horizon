@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from dagster import (AssetSelection, DagsterInstance, DagsterRunStatus, ScheduleEvaluationContext,
                      build_sensor_context, define_asset_job)
+from dagster._core.remote_origin import InProcessCodeLocationOrigin, RemoteJobOrigin, RemoteRepositoryOrigin
+from dagster._core.types.loadable_target_origin import LoadableTargetOrigin
 
 from pipeline.definitions import defs, weekly_sources_schedule
 from pipeline.monitoring import project_dispatch_ready, weekly_ranking_should_launch
@@ -53,10 +55,14 @@ def test_ranking_contract_fires_after_success_and_failure():
 
 
 class _FakePostgres:
-    def __init__(self, repositories, fresh=None, logical_failure=False):
+    def __init__(self, repositories, fresh=None, logical_failure=False,
+                 project_pointer="published-previous", business_run_id=None):
         self.repositories = repositories
         self.fresh = fresh or {}
         self.logical_failure = logical_failure
+        self.project_pointer = project_pointer
+        self.business_run_id = business_run_id
+        self.publication_validation_calls = []
 
     def read_project_repositories(self, season_type, season_year):
         return self.repositories
@@ -64,11 +70,16 @@ class _FakePostgres:
     def read_latest_completed_pipeline_times(self, repositories):
         return self.fresh
 
-    def read_project_run_status(self, run_id):
-        return True, "failed" if self.logical_failure else "complete"
+    def read_project_run_for_executions(self, execution_run_ids, season_type, season_year):
+        return (True, self.business_run_id or execution_run_ids[0],
+                "failed" if self.logical_failure else "published")
 
     def read_project_publication(self, season_type, season_year):
-        return True, "published-previous"
+        return True, self.project_pointer
+
+    def read_project_publication_for_run(self, run_id, season_type, season_year):
+        self.publication_validation_calls.append(run_id)
+        return True, run_id
 
     def connect(self):
         from contextlib import contextmanager
@@ -86,14 +97,24 @@ class _FakePostgres:
         return connection()
 
 
-def _create_run(instance, repository, job_name, status, tags):
+def _create_run(instance, repository, job_name, status, tags, *, parent_run_id=None, root_run_id=None,
+                remote_job_origin=None):
     return instance.create_run(
         job_name=job_name, run_id=None, run_config={}, status=status, tags=tags,
-        root_run_id=None, parent_run_id=None, step_keys_to_execute=None,
+        root_run_id=root_run_id, parent_run_id=parent_run_id, step_keys_to_execute=None,
         execution_plan_snapshot=None, job_snapshot=None, parent_job_snapshot=None,
         asset_selection=None, asset_check_selection=None, resolved_op_selection=None,
-        op_selection=None, remote_job_origin=None, job_code_origin=None,
+        op_selection=None, remote_job_origin=remote_job_origin, job_code_origin=None,
         asset_graph=repository.asset_graph,
+    )
+
+
+def _remote_job_origin(repository, job_name):
+    location = InProcessCodeLocationOrigin(
+        LoadableTargetOrigin(module_name="pipeline.definitions"), location_name="test"
+    )
+    return RemoteJobOrigin(
+        repository_origin=RemoteRepositoryOrigin(location, repository.name), job_name=job_name
     )
 
 
@@ -123,6 +144,27 @@ def test_registered_fanout_sensor_caps_actual_run_requests_across_ticks():
         instance.report_run_failed(pending_runs[0])
         next_tick = weekly_repository_fanout_sensor.evaluate_tick(ctx).run_requests
         assert len(next_tick) == 1 and next_tick[0].tags["horizon/repository"] == "club/repo4"
+    finally:
+        instance.dispose()
+
+
+def test_queued_repository_run_occupies_a_fanout_slot():
+    repository = defs.get_repository_def()
+    instance = DagsterInstance.ephemeral()
+    repos = [("club", f"repo{i}") for i in range(5)]
+    try:
+        source = _create_run(instance, repository, "weekly_sources", DagsterRunStatus.SUCCESS,
+            {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
+        _create_run(instance, repository, "blame_ownership", DagsterRunStatus.QUEUED,
+            {"horizon/repository": "club/repo0", "horizon/phase": "repository",
+             "horizon/source_run_id": source.run_id},
+            remote_job_origin=_remote_job_origin(repository, "blame_ownership"))
+        context = build_sensor_context(instance=instance, definitions=defs,
+            resources={"postgres": _FakePostgres(repos)})
+        result = weekly_repository_fanout_sensor.evaluate_tick(context)
+        assert len(result.run_requests) == 3
+        assert "club/repo0" not in {request.tags["horizon/repository"]
+                                    for request in result.run_requests}
     finally:
         instance.dispose()
 
@@ -204,18 +246,36 @@ def test_registered_projects_sensor_waits_for_active_even_when_fresh_then_skips_
         instance.dispose()
 
 
-def test_registered_ranking_sensor_observes_project_success_and_failure():
+def test_registered_ranking_sensor_pins_current_or_previous_project_publication():
     repository = defs.get_repository_def()
+    ranking_job = define_asset_job("weekly_ranking", selection=AssetSelection.assets(feature_store_schema))
+    sensor_def = make_weekly_ranking_sensor(ranking_job)
     for status, label in ((DagsterRunStatus.SUCCESS, "success"), (DagsterRunStatus.FAILURE, "failure")):
         instance = DagsterInstance.ephemeral()
         try:
             _create_run(instance, repository, "weekly_sources", DagsterRunStatus.SUCCESS,
                         {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
             _create_run(instance, repository, "weekly_projects", status,
-                        {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
+                        {"horizon/week": "2026-W46", "horizon/season": "FALL-2026",
+                         "horizon/source_run_id": next(run.run_id for run in instance.get_runs()
+                                                        if run.job_name == "weekly_sources")})
             ctx = build_sensor_context(instance=instance, definitions=defs, resources={"postgres": _FakePostgres([])})
-            result = weekly_ranking_sensor.evaluate_tick(ctx).skip_message
-            assert f"weekly_projects {label} observed" in result
+            result = sensor_def.evaluate_tick(ctx)
+            assert len(result.run_requests) == 1
+            request = result.run_requests[0]
+            expected_id = "published-previous" if status == DagsterRunStatus.FAILURE else next(
+                run.run_id for run in instance.get_runs() if run.job_name == "weekly_projects"
+            )
+            assert request.tags["horizon/project_publication_id"] == expected_id
+            project_execution_id = next(
+                run.run_id for run in instance.get_runs() if run.job_name == "weekly_projects"
+            )
+            assert request.tags["horizon/project_trigger_execution_id"] == project_execution_id
+            assert request.tags["horizon/project_business_run_id"] == project_execution_id
+            config = request.run_config["ops"]["horizon_ranking__ranking_run"]["config"]
+            assert config["pin_project_publication"] is True
+            assert config["project_publication_id"] == expected_id
+            assert request.tags["horizon/project_fallback"] == ("true" if label == "failure" else "false")
         finally:
             instance.dispose()
 
@@ -253,15 +313,53 @@ def test_fixture_ranking_sensor_emits_request_for_success_failure_and_logical_fa
             _create_run(instance, repository, "weekly_sources", DagsterRunStatus.SUCCESS,
                         {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
             project = _create_run(instance, repository, "weekly_projects", status,
-                {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
+                {"horizon/week": "2026-W46", "horizon/season": "FALL-2026",
+                 "horizon/source_run_id": next(run.run_id for run in instance.get_runs()
+                                                if run.job_name == "weekly_sources")})
             ctx = build_sensor_context(instance=instance, definitions=defs,
                 resources={"postgres": _FakePostgres([], logical_failure=logical_failure)})
             result = sensor_def.evaluate_tick(ctx)
             assert len(result.run_requests) == 1
             request = result.run_requests[0]
             assert request.job_name == "weekly_ranking"
-            assert request.tags["horizon/project_run_id"] == "published-previous"
-            assert request.tags["horizon/project_trigger_run_id"] == project.run_id
+            expected_id = "published-previous" if expected_fallback == "true" else project.run_id
+            assert request.tags["horizon/project_publication_id"] == expected_id
+            assert request.tags["horizon/project_trigger_execution_id"] == project.run_id
+            assert request.tags["horizon/project_business_run_id"] == project.run_id
             assert request.tags["horizon/project_fallback"] == expected_fallback
+            config = request.run_config["ops"]["horizon_ranking__ranking_run"]["config"]
+            assert config["pin_project_publication"] is True
+            assert config["project_publication_id"] == expected_id
         finally:
             instance.dispose()
+
+
+def test_ranking_sensor_resolves_retry_child_to_project_business_run_scope():
+    repository = defs.get_repository_def()
+    ranking_job = define_asset_job("weekly_ranking", selection=AssetSelection.assets(feature_store_schema))
+    sensor_def = make_weekly_ranking_sensor(ranking_job)
+    instance = DagsterInstance.ephemeral()
+    try:
+        _create_run(instance, repository, "weekly_sources", DagsterRunStatus.SUCCESS,
+                    {"horizon/week": "2026-W46", "horizon/season": "FALL-2026"})
+        parent = _create_run(instance, repository, "weekly_projects", DagsterRunStatus.FAILURE,
+            {"horizon/week": "2026-W46", "horizon/season": "FALL-2026",
+             "horizon/source_run_id": next(run.run_id for run in instance.get_runs()
+                                            if run.job_name == "weekly_sources")})
+        child = _create_run(instance, repository, "weekly_projects", DagsterRunStatus.SUCCESS,
+            parent.tags, parent_run_id=parent.run_id, root_run_id=parent.run_id)
+        postgres = _FakePostgres([], business_run_id=parent.run_id,
+                                 project_pointer="a-later-publication")
+        context = build_sensor_context(instance=instance, definitions=defs,
+                                       resources={"postgres": postgres})
+        result = sensor_def.evaluate_tick(context)
+        assert len(result.run_requests) == 1
+        request = result.run_requests[0]
+        assert request.tags["horizon/project_trigger_execution_id"] == child.run_id
+        assert request.tags["horizon/project_business_run_id"] == parent.run_id
+        assert request.tags["horizon/project_publication_id"] == parent.run_id
+        assert postgres.publication_validation_calls == [parent.run_id]
+        assert request.run_config["ops"]["horizon_ranking__ranking_run"]["config"][
+            "project_publication_id"] == parent.run_id
+    finally:
+        instance.dispose()

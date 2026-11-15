@@ -393,12 +393,57 @@ def weekly_sources_schedule(context):
                             "horizon/phase": "sources"})
 
 # The per-repository blame/ownership graph; blame_run_requests() targets it.
+# This is deliberately a positive allowlist: a newly added T4/T5/T6 asset must
+# not silently enter a repository ingestion run just because it is registered.
+REPOSITORY_ASSETS = [
+    feature_store_schema,
+    gitea_repository,
+    authentik_users,
+    blame_capture,
+    git_commit_history,
+    persist_git_commit_history,
+    blame_records,
+    file_ownership,
+    member_repository_ownership,
+    member_ownership,
+    identity_clusters,
+    eligible_file_ownership,
+    engineering_contribution,
+    gitea_pull_request_reviews,
+    member_pr_review_counts,
+    gitea_pull_request_commits,
+    pr_linked_commit_messages,
+    pipeline_run_started,
+    persist_blame_records,
+    persist_blame_commit_summary,
+    persist_authentik_roster_snapshot,
+    persist_git_identity_mapping,
+    persist_file_ownership,
+    persist_member_repository_ownership,
+    persist_member_ownership,
+    persist_eligible_file_ownership,
+    persist_engineering_contribution,
+    persist_member_pr_review_counts,
+    persist_pr_linked_commit_messages,
+    pipeline_run_completed,
+    prune_blame_lines,
+]
+_REPOSITORY_KEYS = {key for definition in REPOSITORY_ASSETS for key in definition.keys}
+_FORBIDDEN_REPOSITORY_KEYS = {
+    key for definition in PROJECT_SOURCE_ASSETS + SURVEY_SOURCE_ASSETS + PROJECT_CALCULATION_ASSETS
+    for key in definition.keys
+} | {
+    key for definition in [ranking_run, ranked_members, code_and_tenure_metrics,
+                           delivery_metrics, review_and_rating_metrics, member_scores,
+                           member_explanations, publish_ranking]
+    for key in definition.keys
+}
+if _REPOSITORY_KEYS & _FORBIDDEN_REPOSITORY_KEYS:
+    raise RuntimeError("Repository asset allowlist contains an optional source or domain calculation.")
+
 blame_ownership = define_asset_job(
     "blame_ownership",
-    selection=AssetSelection.assets(*ALL_ASSETS)
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS, *PROJECT_CALCULATION_ASSETS,
-                            ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics,
-                            delivery_metrics, member_scores, member_explanations, publish_ranking),
+    selection=AssetSelection.assets(*REPOSITORY_ASSETS),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 

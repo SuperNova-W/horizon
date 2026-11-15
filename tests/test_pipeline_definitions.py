@@ -2,7 +2,7 @@ from dagster import AssetKey, Definitions
 
 from pipeline.assets.parse import _PARSED_ATTRIBUTES
 from pipeline.config import PipelineSettings
-from pipeline.definitions import defs
+from pipeline.definitions import defs, REPOSITORY_ASSETS
 from pipeline.resources import (
     AuthentikClient,
     GiteaClient,
@@ -418,6 +418,16 @@ def test_project_source_job_and_blame_job_are_separate():
     }
     assert "horizon_gt_features/gitea_repository" in blame_keys and "horizon_gt_features/pipeline_run_completed" in blame_keys
     assert not blame_keys & (ingest_keys - {"horizon_gt_features/feature_store_schema"})
+
+
+def test_repository_job_uses_only_the_explicit_repository_allowlist():
+    repository = defs.get_repository_def()
+    actual = set(repository.get_job("blame_ownership").asset_layer.selected_asset_keys)
+    allowlist = {key for asset in REPOSITORY_ASSETS for key in asset.keys}
+    assert actual == allowlist
+    assert not any(key.path[0] in {"horizon_projects", "horizon_ranking", "horizon_api"}
+                   for key in actual)
+    assert AssetKey(["horizon_gt_features", "feature_store_schema"]) in actual
 
 
 def test_persist_project_sources_depends_on_all_three_sources():

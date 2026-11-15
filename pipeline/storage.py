@@ -1191,6 +1191,25 @@ class PostgresResource(ConfigurableResource):
             ).fetchone()
         return True, row[0] if row else None
 
+    def read_project_run_for_executions(
+        self, execution_run_ids: list[str], season_type: str, season_year: int
+    ) -> tuple[bool, str | None, str | None]:
+        """Resolve only the Dagster run's explicit retry ancestry to a business project run."""
+        if not execution_run_ids:
+            return True, None, None
+        with self.connect() as connection:
+            if not connection.execute(
+                "SELECT to_regclass('horizon_projects.project_runs') IS NOT NULL"
+            ).fetchone()[0]:
+                return False, None, None
+            row = connection.execute(
+                """SELECT run_id,status FROM horizon_projects.project_runs
+                   WHERE run_id=ANY(%s) AND season_type=%s AND season_year=%s
+                   ORDER BY array_position(%s::text[],run_id) LIMIT 1""",
+                (execution_run_ids, season_type, season_year, execution_run_ids),
+            ).fetchone()
+        return True, row[0] if row else None, row[1] if row else None
+
     def read_project_publication(self, season_type: str, season_year: int) -> tuple[bool, str | None]:
         """Read the latest good project publication pointer for one configured season."""
         with self.connect() as connection:
@@ -1200,6 +1219,31 @@ class PostgresResource(ConfigurableResource):
                 """SELECT run_id FROM horizon_api.publications
                    WHERE domain='projects' AND season_type=%s AND season_year=%s""",
                 (season_type, season_year),
+            ).fetchone()
+        return True, row[0] if row else None
+
+    def read_project_publication_for_run(
+        self, run_id: str, season_type: str, season_year: int
+    ) -> tuple[bool, str | None]:
+        """Validate a specific immutable project publication, independent of the moving alias."""
+        with self.connect() as connection:
+            ledger_exists = connection.execute(
+                "SELECT to_regclass('horizon_api.publication_runs') IS NOT NULL"
+            ).fetchone()[0]
+            projects_exist = connection.execute(
+                "SELECT to_regclass('horizon_projects.project_runs') IS NOT NULL"
+            ).fetchone()[0]
+            if not ledger_exists or not projects_exist:
+                return False, None
+            row = connection.execute(
+                """SELECT p.run_id FROM horizon_projects.project_runs p
+                   JOIN horizon_api.publication_runs l
+                     ON l.domain='projects' AND l.run_id=p.run_id
+                    AND l.season_type=p.season_type AND l.season_year=p.season_year
+                    AND l.as_of=p.as_of
+                   WHERE p.run_id=%s AND p.season_type=%s AND p.season_year=%s
+                     AND p.status='published' AND p.as_of <= CURRENT_TIMESTAMP""",
+                (run_id, season_type, season_year),
             ).fetchone()
         return True, row[0] if row else None
 

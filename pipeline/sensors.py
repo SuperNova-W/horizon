@@ -16,6 +16,21 @@ from .config import get_pipeline_settings
 from .assets.project_sources import blame_run_requests
 
 
+def project_execution_lineage_ids(instance, dagster_run) -> list[str]:
+    """Return this execution and its actual retry ancestry, newest first."""
+    ordered: list[str] = []
+    pending = [dagster_run.run_id, dagster_run.parent_run_id, dagster_run.root_run_id]
+    while pending:
+        run_id = pending.pop(0)
+        if not run_id or run_id in ordered:
+            continue
+        ordered.append(run_id)
+        ancestor = instance.get_run_by_id(run_id)
+        if ancestor is not None:
+            pending.extend([ancestor.parent_run_id, ancestor.root_run_id])
+    return ordered
+
+
 def repository_fanout_batch(repositories, active_repositories, launched_repositories, limit=4):
     """Select a deterministic batch while reserving all queued/running slots."""
     capacity = max(0, limit - len(active_repositories))
@@ -301,38 +316,73 @@ def make_weekly_ranking_sensor(target_job=None):
                    and row.dagster_run.tags.get("horizon/week")]
         if not sources:
             return SkipReason("Waiting for a successful tagged weekly_sources run in the configured season.")
-        week = sources[0].tags["horizon/week"]
+        source_run = sources[0]
+        source_id = source_run.run_id
+        week = source_run.tags["horizon/week"]
         records = context.instance.get_run_records(filters=RunsFilter(job_name="weekly_projects"))
         terminal = [row.dagster_run for row in records
                     if row.dagster_run.status in {DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE}
                     and row.dagster_run.tags.get("horizon/week") == week
-                    and row.dagster_run.tags.get("horizon/season") == season]
+                    and row.dagster_run.tags.get("horizon/season") == season
+                    and row.dagster_run.tags.get("horizon/source_run_id") == source_id]
         if not terminal:
             return SkipReason(f"Waiting for weekly_projects success or failure for {week} {season}.")
         project_run = terminal[0]
         status = project_run.status.value
         logical_failed = False
         postgres = context.resources.postgres
+        project_publication_id = None
+        project_business_run_id = None
         if status == "SUCCESS":
-            contract_available, logical_status = postgres.read_project_run_status(project_run.run_id)
-            if not contract_available or logical_status is None:
+            contract_available, project_business_run_id, logical_status = postgres.read_project_run_for_executions(
+                project_execution_lineage_ids(context.instance, project_run), season_type, season_year
+            )
+            if not contract_available or project_business_run_id is None or logical_status is None:
                 return SkipReason("weekly_projects run manifest is unavailable; ranking trigger state is unknown.")
             logical_failed = logical_status == "failed"
+            if logical_status == "published":
+                publication_available, project_publication_id = postgres.read_project_publication_for_run(
+                    project_business_run_id, season_type, season_year
+                )
+                if not publication_available or project_publication_id != project_business_run_id:
+                    return SkipReason("The successful weekly_projects business run has no matching immutable project publication.")
+            elif not logical_failed:
+                return SkipReason(f"weekly_projects logical state {logical_status!r} is not terminal for ranking.")
+        else:
+            # Failed jobs can fail before project_run is materialized; when the
+            # manifest exists, preserve its business ID alongside the execution ID.
+            contract_available, project_business_run_id, _ = postgres.read_project_run_for_executions(
+                project_execution_lineage_ids(context.instance, project_run), season_type, season_year
+            )
+            if not contract_available:
+                project_business_run_id = None
         failed = status == "FAILURE" or logical_failed
         if target_job is None:
             outcome = "logical failure" if logical_failed else status.lower()
             return SkipReason(f"weekly_projects {outcome} observed; weekly_ranking cannot launch until T4 ranking assets are registered.")
-        publication_available, previous_projects_run_id = postgres.read_project_publication(season_type, season_year)
-        if not publication_available:
-            return SkipReason("horizon_api.publications contract is unavailable; prior-project fallback cannot be resolved.")
+        if failed:
+            publication_available, previous_projects_run_id = postgres.read_project_publication(season_type, season_year)
+            if not publication_available:
+                return SkipReason("horizon_api.publications contract is unavailable; prior-project fallback cannot be resolved.")
+            if previous_projects_run_id:
+                ledger_available, validated_id = postgres.read_project_publication_for_run(
+                    previous_projects_run_id, season_type, season_year
+                )
+                if not ledger_available or validated_id != previous_projects_run_id:
+                    return SkipReason("The prior project publication pointer has no valid immutable season ledger.")
+            project_publication_id = previous_projects_run_id
         return RunRequest(run_key=f"{week}:{season}:ranking:{project_run.run_id}", job_name="weekly_ranking",
                           tags={"horizon/week": week, "horizon/season": season,
                                 "horizon/phase": "ranking",
-                                "horizon/project_run_id": previous_projects_run_id or "none",
-                                "horizon/project_trigger_run_id": project_run.run_id,
+                                "horizon/project_publication_id": project_publication_id or "none",
+                                "horizon/project_business_run_id": project_business_run_id or "none",
+                                "horizon/project_trigger_execution_id": project_run.run_id,
+                                "horizon/source_run_id": source_id,
                                 "horizon/project_fallback": "true" if failed else "false"},
                           run_config={"ops": {"horizon_ranking__ranking_run": {"config": {
                               "season_type": season_type, "season_year": season_year,
+                              "pin_project_publication": True,
+                              "project_publication_id": project_publication_id,
                           }}}})
     return evaluate
 

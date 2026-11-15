@@ -29,6 +29,10 @@ class RunConfigMismatchError(ValueError):
     """An existing Dagster run ID was retried with incompatible configuration."""
 
 
+class ProjectPublicationPinError(ValueError):
+    """A requested project publication is missing, unpublished, or for another season."""
+
+
 @dataclass(frozen=True)
 class RankingRunRecord:
     ranking_run_id: str
@@ -209,6 +213,48 @@ def published_project_run(
     return row[0] if row else None
 
 
+def validate_project_publication_pin(
+    connection: psycopg.Connection, project_run_id: str | None, *,
+    season_type: str, season_year: int, ranking_as_of: datetime,
+) -> None:
+    """Validate the immutable published run; never re-read the moving pointer."""
+    if project_run_id is None:
+        return
+    row = connection.execute(
+        """SELECT p.season_type,p.season_year,p.as_of,p.status,
+                  l.season_type,l.season_year,l.as_of
+           FROM horizon_projects.project_runs p
+           LEFT JOIN horizon_api.publication_runs l
+             ON l.domain='projects' AND l.run_id=p.run_id
+           WHERE p.run_id=%s""",
+        (project_run_id,),
+    ).fetchone()
+    if row is None:
+        raise ProjectPublicationPinError("Pinned project publication has no project-run manifest.")
+    if row[0] != season_type or row[1] != season_year or row[3] != "published":
+        raise ProjectPublicationPinError("Pinned project run is not published for the requested season.")
+    if row[4] != season_type or row[5] != season_year or row[6] != row[2]:
+        raise ProjectPublicationPinError("Pinned project publication ledger is missing or inconsistent.")
+    if row[2] is None or row[2].tzinfo is None or row[2] > ranking_as_of:
+        raise ProjectPublicationPinError("Pinned project publication is future-dated or has invalid as_of.")
+
+
+def select_project_run_for_ranking(
+    connection: psycopg.Connection, *, pin_project_run: bool,
+    pinned_project_run_id: str | None, season_type: str, season_year: int,
+    ranking_as_of: datetime,
+) -> str | None:
+    """Select and validate the dispatch-time pin or current alias exactly once."""
+    selected = pinned_project_run_id if pin_project_run else published_project_run(
+        connection, season_type, season_year
+    )
+    validate_project_publication_pin(
+        connection, selected, season_type=season_type, season_year=season_year,
+        ranking_as_of=ranking_as_of,
+    )
+    return selected
+
+
 def start_ranking_run(
     connection: psycopg.Connection,
     *,
@@ -222,6 +268,7 @@ def start_ranking_run(
     role_mapping_version: str | None,
     project_run_id: str | None,
     source_runs: dict[str, str] | None,
+    pin_project_run: bool = False,
 ) -> tuple[RankingRunRecord, bool]:
     """Create once, or lock and validate persisted provenance on retry.
 
@@ -233,6 +280,7 @@ def start_ranking_run(
         _validate_retry(
             existing, season_type=season_type, season_year=season_year,
             explicit_as_of=explicit_as_of, rubric_version=explicit_rubric_version,
+            pinned_project_run_id=project_run_id, pin_project_run=pin_project_run,
         )
         return existing, False
 
@@ -261,6 +309,7 @@ def start_ranking_run(
     _validate_retry(
         existing, season_type=season_type, season_year=season_year,
         explicit_as_of=explicit_as_of, rubric_version=explicit_rubric_version,
+        pinned_project_run_id=project_run_id, pin_project_run=pin_project_run,
     )
     return existing, False
 
@@ -268,6 +317,7 @@ def start_ranking_run(
 def _validate_retry(
     existing: RankingRunRecord, *, season_type: str, season_year: int,
     explicit_as_of: datetime | None, rubric_version: str | None,
+    pinned_project_run_id: str | None = None, pin_project_run: bool = False,
 ) -> None:
     mismatches = []
     if existing.season_type != season_type:
@@ -278,6 +328,8 @@ def _validate_retry(
         mismatches.append("rubric_version")
     if explicit_as_of is not None and existing.as_of != explicit_as_of:
         mismatches.append("as_of")
+    if pin_project_run and existing.project_run_id != pinned_project_run_id:
+        mismatches.append("project_publication_id")
     if mismatches:
         raise RunConfigMismatchError(
             "Existing Dagster run ID has incompatible explicit configuration: "
@@ -288,10 +340,12 @@ def _validate_retry(
 def validate_retry_config(
     existing: RankingRunRecord, *, season_type: str, season_year: int,
     explicit_as_of: datetime | None, rubric_version: str | None,
+    pinned_project_run_id: str | None = None, pin_project_run: bool = False,
 ) -> None:
     _validate_retry(
         existing, season_type=season_type, season_year=season_year,
         explicit_as_of=explicit_as_of, rubric_version=rubric_version,
+        pinned_project_run_id=pinned_project_run_id, pin_project_run=pin_project_run,
     )
 
 

@@ -44,6 +44,10 @@ class RankingRunConfig(Config):
     season_year: int
     as_of: Optional[str] = None
     rubric_version: Optional[str] = None
+    # Sensors set pin_project_publication=True to freeze the exact project
+    # publication chosen at dispatch, including an explicitly pinned NULL.
+    pin_project_publication: bool = False
+    project_publication_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +119,8 @@ def ranking_run(
                     season_year=config.season_year,
                     explicit_as_of=explicit_as_of,
                     rubric_version=config.rubric_version,
+                    pinned_project_run_id=config.project_publication_id,
+                    pin_project_run=config.pin_project_publication,
                 )
             effective_rubric_version = (
                 config.rubric_version
@@ -132,11 +138,18 @@ def ranking_run(
                     store.latest_complete_runs(connection, requested_as_of),
                     requested_as_of,
                 )
-                project_run_id = store.published_project_run(connection, *season)
+                project_run_id = store.select_project_run_for_ranking(
+                    connection, pin_project_run=config.pin_project_publication,
+                    pinned_project_run_id=config.project_publication_id,
+                    season_type=config.season_type, season_year=config.season_year,
+                    ranking_as_of=requested_as_of,
+                )
                 source_runs = freshness.source_runs
             else:
                 role_mapping_version = None
-                project_run_id = None
+                project_run_id = (
+                    config.project_publication_id if config.pin_project_publication else None
+                )
                 source_runs = None
 
             record, created = store.start_ranking_run(
@@ -151,6 +164,7 @@ def ranking_run(
                 role_mapping_version=role_mapping_version,
                 project_run_id=project_run_id,
                 source_runs=source_runs,
+                pin_project_run=config.pin_project_publication,
             )
             if created and freshness is not None and not freshness.is_fresh:
                 failure_reason = (
@@ -164,6 +178,7 @@ def ranking_run(
     except (
         store.RubricChangedError,
         store.RunConfigMismatchError,
+        store.ProjectPublicationPinError,
         RoleMappingError,
     ) as error:
         raise Failure(description=str(error)) from error
