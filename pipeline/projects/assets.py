@@ -23,6 +23,8 @@ from .sow_breakdown import (
     PROMPT_VERSION, Breakdown, SowPayloadError, build_messages, document_text,
     parse_sow_export, structured_call, validate_download,
 )
+from .sow_matching import (PROMPT_VERSION as MATCH_PROMPT_VERSION, batches as match_batches,
+                           validate_batch_output, merge_matches, build_status)
 
 
 class SowRunConfig(Config):
@@ -525,3 +527,240 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
         "unresolved_assignees": MetadataValue.int(counts["unresolved_assignees"]),
         "project_failures": MetadataValue.json(failures)})
     return counts
+
+
+def _selected_tasks(connection, project_run: ProjectRun) -> list[dict[str, Any]]:
+    names = ("task_id", "project_pk", "task_key", "title", "description",
+             "acceptance_criteria", "due_date", "assignee_pks", "breakdown_id")
+    rows = connection.execute(
+        """SELECT t.task_id,t.project_pk,t.task_key,t.title,t.description,t.acceptance_criteria,
+                  t.due_date,t.assignee_pks,t.breakdown_id
+             FROM horizon_projects.sow_tasks t
+             JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
+             JOIN horizon_projects.sow_documents d USING (sow_id)
+            WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
+              AND b.sha256=d.sha256 AND b.prompt_version='sow-breakdown-v1' AND b.status='complete'
+            ORDER BY t.project_pk,t.sort_order,t.task_key""",
+        (project_run.as_of, project_run.season_type, project_run.season_year)).fetchall()
+    return [dict(zip(names, row)) for row in rows]
+
+
+def _candidate_prs(connection, project_run: ProjectRun, project_pk: str) -> list[dict[str, Any]]:
+    project = connection.execute(
+        "SELECT window_start,window_end FROM horizon_gt_features.projects WHERE project_pk=%s AND archived=FALSE",
+        (project_pk,)).fetchone()
+    if not project:
+        return []
+    start, end = project
+    repositories = connection.execute(
+        "SELECT organization,repository FROM horizon_gt_features.project_repositories WHERE project_pk=%s ORDER BY organization,repository",
+        (project_pk,)).fetchall()
+    result = []
+    for organization, repository in repositories:
+        pinned = project_run.source_runs.get(f"{organization}/{repository}")
+        if not pinned:
+            continue
+        rows = connection.execute(
+            """SELECT organization,repository,number,title,body,state,merged,merged_at,closed_at,created_at,author_pk,html_url
+                 FROM horizon_gt_features.gitea_pull_requests
+                WHERE organization=%s AND repository=%s AND created_at::date BETWEEN %s AND %s
+                  AND created_at<=%s ORDER BY organization,repository,number""",
+            (organization, repository, start, end, project_run.as_of)).fetchall()
+        for row in rows:
+            org, repo, number, title, body, state, merged, merged_at, closed_at, created_at, author_pk, html_url = row
+            commits = connection.execute(
+                """SELECT authentik_user_pk,committed_at,message FROM horizon_gt_features.pr_linked_commit_messages
+                    WHERE dagster_run_id=%s AND organization=%s AND repository=%s AND pull_request_number=%s
+                      AND committed_at<=%s ORDER BY committed_at,commit_sha""",
+                (pinned, org, repo, number, project_run.as_of)).fetchall()
+            merged_as_of = bool(merged and merged_at is not None and merged_at <= project_run.as_of)
+            closed_as_of = bool(closed_at is not None and closed_at <= project_run.as_of)
+            effective_state = "closed" if merged_as_of or (state == "closed" and closed_as_of) else "open"
+            result.append({"organization": org, "repository": repo, "number": number, "title": title,
+                           "body": body[:1500], "state": effective_state, "merged": merged_as_of,
+                           "merged_at": merged_at if merged_as_of else None,
+                           "created_at": created_at, "author_pk": author_pk, "url": html_url,
+                           "as_of": project_run.as_of,
+                           "commit_messages": [{"author_pk": c[0], "committed_at": c[1], "message": c[2][:300]}
+                                               for c in commits]})
+    return sorted(result, key=lambda p: (p["organization"], p["repository"], p["number"]))
+
+
+def _matching_call(client: Any, model: str, tasks: list[dict[str, Any]], prs: list[dict[str, Any]]) -> Any:
+    import json
+    from pathlib import Path
+    prompt = (Path(__file__).parent / "prompts" / "sow_match_v1.md").read_text()
+    task_input = [{"task_key": t["task_key"], "title": t["title"], "description": t["description"],
+                   "acceptance_criteria": t["acceptance_criteria"],
+                   "due_date": t["due_date"].isoformat() if t["due_date"] else None} for t in tasks]
+    pr_input = [{"organization": p["organization"], "repository": p["repository"], "number": p["number"],
+                 "title": p["title"], "body": p["body"][:1500], "state": p["state"],
+                 "merged_at": p["merged_at"].isoformat() if p["merged_at"] else None,
+                 "commit_messages": [c["message"][:300] for c in p["commit_messages"]]} for p in prs]
+    tool = {"name": "sow_match", "description": "Match supplied tasks and pull requests",
+            "input_schema": {"type": "object", "additionalProperties": False,
+                "properties": {
+                    "matches": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                        "required": ["task_key", "pr_number", "repository", "confidence", "reason"],
+                        "properties": {"task_key": {"type": "string"}, "pr_number": {"type": "integer"},
+                            "repository": {"type": "string"}, "confidence": {"enum": ["high", "medium", "low"]},
+                            "reason": {"type": "string"}}}},
+                    "completion": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                        "required": ["task_key", "completion", "rationale"],
+                        "properties": {"task_key": {"type": "string"}, "completion": {"enum": ["done", "partial", "not_done"]},
+                            "rationale": {"type": "string"}}}}}, "required": ["matches", "completion"]}}
+    response = client.messages.create(model=model, max_tokens=4096, system=prompt, tools=[tool],
+        tool_choice={"type": "tool", "name": "sow_match"},
+        messages=[{"role": "user", "content": json.dumps({"tasks": task_input, "pull_requests": pr_input})}])
+    for block in response.content:
+        if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == "sow_match":
+            return block.input
+    return None
+
+
+def _lock_project_run(connection, expected: ProjectRun) -> None:
+    row = connection.execute("SELECT season_type,season_year,as_of,source_runs,status FROM horizon_projects.project_runs WHERE run_id=%s FOR UPDATE",
+                             (expected.run_id,)).fetchone()
+    if row is None or row[4] != "running":
+        raise Failure(description="Project run is missing or is not mutable.")
+    actual_sources = dict(row[3])
+    if (row[0], row[1], row[2], actual_sources) != (
+            expected.season_type, expected.season_year, expected.as_of, expected.source_runs):
+        raise Failure(description="Project run scope changed; refusing to write against a different snapshot.")
+
+
+@asset(key=AssetKey(["horizon_projects", "sow_task_matches"]),
+       ins={"project_run": AssetIn(["horizon_projects", "project_run"]),
+            "sow_tasks": AssetIn(["horizon_projects", "sow_tasks"])},
+       group_name="11_project_matching", kinds={"anthropic", "postgres", "python"},
+       owners=["team:innovateshah"], tags={"spec": "T5.4"},
+       description="T5.4: match selected SOW tasks to project-run-pinned PR and commit evidence.",
+       metadata={"table": "horizon_projects.sow_task_matches", "prompt_version": MATCH_PROMPT_VERSION,
+                 "privacy": "private"})
+def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, sow_tasks: dict[str, int],
+                     breakdown_client: SowBreakdownClient, postgres: PostgresResource) -> dict[str, Any]:
+    del sow_tasks
+    if project_run.status != "running":
+        raise Failure(description="SOW matching requires a running immutable project run.")
+    model = breakdown_client.require_model()
+    with postgres.connect() as connection:
+        tasks = _selected_tasks(connection, project_run)
+        prs_by_project = {pk: _candidate_prs(connection, project_run, pk) for pk in sorted({t["project_pk"] for t in tasks})}
+    all_matches, all_proposals, warnings = [], [], []
+    for project_pk, project_tasks in _group_tasks(tasks).items():
+        candidates = prs_by_project[project_pk]
+        for batch_index, pr_batch in enumerate(match_batches(candidates)):
+            raw = _matching_call(breakdown_client.client(), model, project_tasks, pr_batch)
+            matches, proposals, batch_warnings = validate_batch_output(raw, project_tasks, pr_batch, batch_index=batch_index)
+            all_matches.extend(matches)
+            all_proposals.extend(proposals)
+            warnings.extend([f"{project_pk}: {warning}" for warning in batch_warnings])
+    merged = merge_matches(all_matches)
+    # Transaction covers the complete run and is scoped-replacement idempotent.
+    with postgres.connect() as connection:
+        _lock_project_run(connection, project_run)
+        connection.execute("DELETE FROM horizon_projects.sow_task_matches WHERE run_id=%s", (project_run.run_id,))
+        for row in merged:
+            connection.execute("""INSERT INTO horizon_projects.sow_task_matches
+                (run_id,task_id,organization,repository,pr_number,confidence,reason)
+                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                (project_run.run_id,row["task_id"],row["organization"],row["repository"],row["pr_number"],row["confidence"],row["reason"]))
+    # Reconcile committed rows independently; transaction-local write attempts
+    # are never reported as persisted output.
+    with postgres.connect() as connection:
+        count, matched_tasks = connection.execute(
+            "SELECT count(*),count(DISTINCT task_id) FROM horizon_projects.sow_task_matches WHERE run_id=%s",
+            (project_run.run_id,)).fetchone()
+        count, matched_tasks = int(count), int(matched_tasks)
+    selected_tasks = len(tasks)
+    context.add_output_metadata({"run_id": MetadataValue.text(project_run.run_id), "matches": MetadataValue.int(count),
+                                 "selected_tasks": MetadataValue.int(selected_tasks),
+                                 "matched_tasks": MetadataValue.int(matched_tasks),
+                                 "unmatched_tasks": MetadataValue.int(selected_tasks-matched_tasks),
+                                 "unmatched_reason": MetadataValue.text("no eligible PR evidence"),
+                                 "candidate_prs": MetadataValue.int(sum(map(len, prs_by_project.values()))),
+                                 "model_warnings": MetadataValue.json(warnings), "prompt_version": MATCH_PROMPT_VERSION})
+    return {"matches": count, "selected_tasks": selected_tasks, "matched_tasks": matched_tasks,
+            "unmatched_tasks": selected_tasks-matched_tasks,
+            "candidate_prs": sum(map(len, prs_by_project.values())), "warnings": len(warnings),
+            "validated_matches": merged, "completion_proposals": all_proposals,
+            "candidate_prs_by_project": prs_by_project}
+
+
+def _group_tasks(tasks):
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for task in tasks:
+        grouped.setdefault(task["project_pk"], []).append(task)
+    return grouped
+
+
+@asset(key=AssetKey(["horizon_projects", "sow_task_status"]),
+       ins={"project_run": AssetIn(["horizon_projects", "project_run"]),
+            "sow_tasks": AssetIn(["horizon_projects", "sow_tasks"]),
+            "sow_task_matches": AssetIn(["horizon_projects", "sow_task_matches"])},
+       group_name="11_project_matching", kinds={"postgres", "python"}, owners=["team:innovateshah"],
+       tags={"spec": "T5.4"},
+       description="T5.4: derive deterministic SOW completion, timeline, evidence and owners.",
+       metadata={"table": "horizon_projects.sow_task_status", "privacy": "private"})
+def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow_tasks: dict[str, int],
+                    sow_task_matches: dict[str, Any], postgres: PostgresResource) -> dict[str, int]:
+    del sow_tasks
+    if project_run.status != "running":
+        raise Failure(description="SOW status requires a running immutable project run.")
+    with postgres.connect() as connection:
+        tasks = _selected_tasks(connection, project_run)
+        persisted = connection.execute("""SELECT task_id,organization,repository,pr_number,confidence,reason
+            FROM horizon_projects.sow_task_matches WHERE run_id=%s ORDER BY task_id,organization,repository,pr_number""",
+            (project_run.run_id,)).fetchall()
+        match_rows = [dict(zip(("task_id","organization","repository","pr_number","confidence","reason"), row)) for row in persisted]
+        prs_by_project = {pk: _candidate_prs(connection, project_run, pk) for pk in sorted({t["project_pk"] for t in tasks})}
+        overrides = connection.execute("""SELECT DISTINCT ON (o.task_id) o.task_id,o.completion,o.owner_pks,o.reason,o.override_id,o.set_at
+            FROM horizon_projects.sow_task_overrides o JOIN horizon_projects.sow_tasks t USING (task_id)
+            WHERE o.set_at<=%s ORDER BY o.task_id,o.set_at DESC,o.override_id DESC""", (project_run.as_of,)).fetchall()
+        roster_rows = connection.execute("""SELECT project_pk,authentik_user_pk FROM horizon_gt_features.project_members
+            WHERE project_pk=ANY(%s) ORDER BY project_pk,authentik_user_pk""", (list({t["project_pk"] for t in tasks}),)).fetchall() if tasks else []
+    proposal_by_task: dict[str, list[dict[str, Any]]] = {}
+    for proposal in sow_task_matches.get("completion_proposals", []):
+        proposal_by_task.setdefault(proposal["task_id"], []).append(proposal)
+    override_by_task = {str(r[0]): {"completion": r[1], "owner_pks": list(r[2]) if r[2] is not None else None,
+                                    "reason": r[3], "override_id": str(r[4]), "set_at": r[5]} for r in overrides}
+    roster_by_project: dict[str, set[str]] = {}
+    for project_pk, user_pk in roster_rows:
+        roster_by_project.setdefault(project_pk, set()).add(user_pk)
+    pr_lookup = {}
+    linked_by_project: dict[str, dict[tuple[str,str,int],set[str]]] = {}
+    for project_pk, rows in prs_by_project.items():
+        for pr in rows:
+            key = (pr["organization"], pr["repository"], pr["number"])
+            pr_lookup[key] = pr
+            linked_by_project.setdefault(project_pk, {})[key] = {c["author_pk"] for c in pr["commit_messages"] if c["author_pk"]}
+    statuses = []
+    for task in tasks:
+        statuses.append(build_status(task, sow_task_matches.get("validated_matches", match_rows), pr_lookup, proposal_by_task.get(str(task["task_id"]), []),
+            as_of=project_run.as_of, linked_owners=linked_by_project.get(task["project_pk"], {}),
+            roster=roster_by_project.get(task["project_pk"], set()), override=override_by_task.get(str(task["task_id"]))))
+    with postgres.connect() as connection:
+        _lock_project_run(connection, project_run)
+        connection.execute("DELETE FROM horizon_projects.sow_task_status WHERE run_id=%s", (project_run.run_id,))
+        for row in statuses:
+            connection.execute("""INSERT INTO horizon_projects.sow_task_status
+                (run_id,task_id,as_of,completion,completion_value,timeline_status,evidence_state,completed_at,owner_pks,rationale)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (project_run.run_id,row.task_id,project_run.as_of,row.completion,row.completion_value,row.timeline_status,
+                 row.evidence_state,row.completed_at,list(row.owner_pks),row.rationale))
+    with postgres.connect() as connection:
+        count, no_match, owner_rows, null_completed = connection.execute(
+            """SELECT count(*),count(*) FILTER (WHERE evidence_state='none'),
+                      count(*) FILTER (WHERE cardinality(owner_pks)>0),
+                      count(*) FILTER (WHERE completed_at IS NULL)
+                 FROM horizon_projects.sow_task_status WHERE run_id=%s""", (project_run.run_id,)).fetchone()
+        count, no_match, owner_rows, null_completed = map(int, (count, no_match, owner_rows, null_completed))
+    context.add_output_metadata({"run_id": MetadataValue.text(project_run.run_id), "status_rows": MetadataValue.int(count),
+                                 "selected_tasks": MetadataValue.int(len(tasks)),
+                                 "missing_status_rows": MetadataValue.int(len(tasks)-count),
+                                 "no_match_rows": MetadataValue.int(no_match),
+                                 "no_match_reason": MetadataValue.text("no eligible PR evidence"),
+                                 "owner_rows": MetadataValue.int(owner_rows),
+                                 "null_completed_at": MetadataValue.int(null_completed)})
+    return {"status_rows": count, "selected_tasks": len(tasks), "missing_status_rows": len(tasks)-count,
+            "no_match_rows": no_match, "owner_rows": owner_rows}

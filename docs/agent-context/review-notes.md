@@ -561,3 +561,60 @@ The service export retains immutable submitted role/question identity, required 
 Root reproduced a delayed old HTTP response overwriting newer SQL because retrieval was stamped after the request; the same feature agent moved the stamp before it. Real overlapping empty/nonempty asset tests fail against the old code and pass fixed. Sol review also found feature-only hardcoded actor URIs, omitted value accepted as N/A, and an averaging fixture that could not distinguish pooled weighting. Exact paired actor guards, required-key rejection and an unequal-count/different-means fixture close those findings. Missing-value mutation proof fails old code; current client passes. N/A metadata is aggregate-only; independent actual SQL/persist/retry proof confirms2answers/1NULL/na_answers1. Pinned formatting and ordinary T3.3 compatibility pass.
 
 Final source codea610b399 approved by SolBoss3 and Master. Root208pipeline/0skip and own realMongo/HTTP/SDK/Dagster/SQL twice pass; final canonical276pipeline/195server/0skip plusformat pass. Native horizontal browser evidence and all original failures remain in the external review reports. Successful proof represents an actual retrieval even when empty; old-marker rows must not be aggregated merely by season. No live schema/data or external calls; final complete weekly pipeline remains unfinished.
+
+## 2026-11-14 — T5.4 SOW matching and status (independent review pending)
+
+- Implemented on `t5-4-sow-matching` from exact base `c652a6f206dada6efe3077e37b99ff085bb07f14`.
+  Reuses T5.3 tasks, the project-run pinned repository source runs, `SowBreakdownClient` and its
+  bounded Anthropic factory, `pr_linked_commit_messages`, and the canonical project roster. New
+  pipeline assets are exactly `sow_task_matches` and `sow_task_status`; both are stage 11,
+  owned by `team:innovateshah`, tagged `spec: T5.4`, and registered in the weekly project graph.
+  `sow_matches_integrity` and `sow_status_integrity` check task/project/PR scope, season and
+  source-run provenance, future cutoffs, evidence confidence, completion/timeline timestamps,
+  canonical owners and exact row counts.
+- The matching prompt receives only task keys/descriptive fields and allowlisted PR repository,
+  number, title, truncated body, as-of state/merge time and truncated commit-message text. It is
+  not given private task IDs, assignees, PR URLs, author identifiers, or raw source attribution.
+  Full `(organization,repository,number)` identity is validated against the current project's
+  candidates. Same-name repository or PR-number collisions are dropped and recorded as private
+  warnings. Valid matches merge deterministically across batches; done requires an eligible
+  matched merged PR from that same batch, while an unrelated later batch cannot erase earlier
+  valid evidence. Owner resolution consumes only existing canonical pks. The asset transactions
+  check and lock the exact running `project_runs` scope before replacing scoped rows, then
+  independently reconcile SQL row counts after commit.
+- Pure tests cover 150+1 chunking, strict tool fields, invalid/ambiguous references, response-order
+  independent confidence/reason merging, no-match/partial/done/evidence/timeline thresholds,
+  mixed open/merged PRs, low-confidence merged completion with NULL `completed_at`, explicit and
+  NULL/empty owner overrides, project-roster validation, SOW owner retention, and overdue dates.
+  The registered Dagster DB test materializes a parsed synthetic PDF task breakdown then both T5.4
+  assets with a recorded stub tool; it exercises 151 candidates in 150+1 batches, future-created
+  PR and future commit exclusion, future merge interpreted as open at `as_of`, source truncation,
+  ambiguous/bad model references and stable batch completion. It checks two actual parsed tasks:
+  one merged match and one unfinished task retaining its SOW assignee without a PR. It also checks
+  as-of/latest-tie overrides, same-run row counts and both asset check functions. Injecting a
+  second-status-row failure confirms the transaction preserves the prior committed status set;
+  matching replacement retry is idempotent and a write failure rolls back its scoped delete.
+- The separate owned fixture database installs actual schema DDL, writes a synthetic override and
+  reads the real security-barrier `horizon_api.pending_sow_task_overrides` view under `SET ROLE
+  anon` in a read-only transaction. It verifies the exact projection, no private-schema SELECT,
+  and no write path. No new role or private-schema grant was added by production DDL; the fixture
+  creates its local anon test role only to exercise the existing serving contract.
+- Full `./nx run horizon-dag:check` completed build and Ruff clean with 292 passed and zero
+  skips. The existing T4.5 test fixture guard was extended, with Root approval, to accept the
+  exact three T5.4 actor fixture pairs alongside its original T4.5 pairs. This is test-only shared
+  fixture routing; the production guard/schema are unchanged. The T4.5 DB test ran against this
+  worker's own fixture DB (55482), and its exact-pair, cross-pair rejection, and no-connect guard
+  tests passed; combined targeted T4.5/T5.4 tests: 39 passed. The captured full check is
+  `horizon-land/t5-4-full-gates-final.log`.
+- Fresh registered T5.4 DB acceptance passed and printed Dagster run
+  `b995733f-d253-47e5-a26b-b80214d9db1a`: 2 actual parsed tasks, 1 match, 2 status rows, with
+  both SQL integrity checks passing; retry and injected rollback assertions also passed. Output:
+  `horizon-land/t5-4-acceptance.log`. T5.4 is pending independent Boss5/Root review; no bundle,
+  push, PR, merge or upstream status update was performed.
+- Approved spec drift: carry validated T5.3 SOW assignees into status owners even without matched
+  PR delivery evidence, then union canonical merged PR/commit contributors. Approved Root serving
+  boundary drift: add the curated pending-override view and its anon SELECT grant. T6.7 remains
+  held. Matching does not mark the project run computed or claim project publication; T5.8 owns
+  that lifecycle and publisher.
+- Approved test-only drift: the T4.5 fixture guard lists the exact 55482/83/84 T5.4 fixture pairs
+  so the cross-feature DB suite can run without using another actor's database.

@@ -46,6 +46,11 @@ T53_ACCEPTANCE_TARGETS = frozenset({
     ("55469", "horizon_t53_master"), ("55470", "horizon_t53_feature_fixture"),
     ("55471", "horizon_t53_boss_fixture"), ("55472", "horizon_t53_master_fixture"),
 })
+T54_ACCEPTANCE_TARGETS = frozenset({
+    ("55479", "horizon_t54_feature"), ("55480", "horizon_t54_boss"),
+    ("55481", "horizon_t54_master"), ("55482", "horizon_t54_feature_fixture"),
+    ("55483", "horizon_t54_boss_fixture"), ("55484", "horizon_t54_master_fixture"),
+})
 _ROUTING_ENV = {"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
                 "PGSERVICE", "PGSERVICEFILE"}
 
@@ -73,3 +78,8 @@ def validate_local_test_database(value: str, *, allowed_targets=None) -> None:
 def validate_t53_acceptance_database(value: str) -> None:
     """Allow only the six explicitly reserved T5.3 acceptance databases."""
     validate_local_test_database(value, allowed_targets=T53_ACCEPTANCE_TARGETS)
+
+
+def validate_t54_acceptance_database(value: str) -> None:
+    """Allow only the six exact, pre-registered T5.4 actor pairs."""
+    validate_local_test_database(value, allowed_targets=T54_ACCEPTANCE_TARGETS)

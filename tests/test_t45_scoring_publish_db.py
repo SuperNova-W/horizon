@@ -27,6 +27,12 @@ _T45_FIXTURE_TARGETS = {
     ("127.0.0.1", "55464", "horizon_t45_feature_fixture"),
     ("127.0.0.1", "55465", "horizon_t45_boss_fixture"),
     ("127.0.0.1", "55466", "horizon_t45_master_fixture"),
+    # Shared disposable fixture clusters approved for the parallel T5.4 actor
+    # suites. This validates fixture routing only; the production guard is
+    # unchanged and each actor still owns its own pair.
+    ("127.0.0.1", "55482", "horizon_t54_feature_fixture"),
+    ("127.0.0.1", "55483", "horizon_t54_boss_fixture"),
+    ("127.0.0.1", "55484", "horizon_t54_master_fixture"),
 }
 
 
@@ -364,10 +370,21 @@ def test_t45_actual_fixture_guard_accepts_registered_pairs_without_connecting(mo
 
 
 @pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55482/horizon_t54_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55483/horizon_t54_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55484/horizon_t54_master_fixture",
+])
+def test_t45_actual_fixture_guard_accepts_registered_t54_pairs_without_connecting(monkeypatch, dsn):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Guard validation must not connect."))
+    _validate_t45_fixture_database(dsn)
+
+
+@pytest.mark.parametrize("dsn", [
     "postgresql://postgres@127.0.0.1:55461/horizon_t45_feature",
     "postgresql://postgres@127.0.0.1:55462/horizon_t45_boss",
     "postgresql://postgres@127.0.0.1:55463/horizon_t45_master",
     "postgresql://postgres@127.0.0.1:55467/horizon_t53_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55482/horizon_t54_master_fixture",
     "postgresql://postgres@127.0.0.1:55465/horizon_t45_boss_fixture?host=remote.example",
     "postgresql://postgres@127.0.0.1:55465/horizon_t45_boss_fixture?hostaddr=192.0.2.1",
 ])

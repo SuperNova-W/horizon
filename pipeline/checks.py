@@ -49,6 +49,7 @@ from .monitoring import (
 from .ranking.members import RankedMember, select_ranked_members, tech_lead_selection_evidence
 from .ranking.sources import check_source_freshness
 from .ranking import store as ranking_store
+from .projects.assets import sow_task_matches, sow_task_status
 from .assets.ranking import RankingRun
 from .projects.assets import ProjectRun, SowDocumentRef, project_run as project_run_asset, sow_documents, sow_tasks
 from .projects.sow_breakdown import PROMPT_VERSION
@@ -950,3 +951,101 @@ def sow_task_integrity(
                   "tasks": tasks, "missing_breakdowns": missing, "null_due_dates": null_dates,
                   "resolved_assignees": owners, "invalid_due_dates": bad_dates,
                   "invalid_assignee_roster_refs": bad_assignees, "invalid_assignee_evidence": bad_evidence})
+
+
+@asset_check(asset=sow_task_matches, blocking=True,
+             description="Every SOW match references a selected task and a repository-scoped candidate PR.",
+             additional_ins={"project_run": AssetIn(["horizon_projects", "project_run"])})
+def sow_matches_integrity(context: AssetCheckExecutionContext, sow_task_matches: dict,
+                          project_run: ProjectRun, postgres: PostgresResource) -> AssetCheckResult:
+    del sow_task_matches
+    with postgres.connect() as connection:
+        row = connection.execute("""SELECT count(*),
+          count(*) FILTER (WHERE t.task_id IS NULL OR p.organization IS NULL OR pr.number IS NULL
+            OR d.sow_id IS NULL OR pr.created_at>%s OR pr.created_at::date NOT BETWEEN project.window_start AND project.window_end
+            OR project.project_pk IS NULL
+            OR (r.source_runs->>(m.organization||'/'||m.repository)) IS NULL),
+          count(*) FILTER (WHERE pr.number IS NOT NULL AND pr.created_at>%s)
+          FROM horizon_projects.sow_task_matches m
+          JOIN horizon_projects.project_runs r USING (run_id)
+          LEFT JOIN horizon_projects.sow_tasks t ON t.task_id=m.task_id
+          LEFT JOIN horizon_gt_features.project_repositories p ON p.project_pk=t.project_pk
+            AND p.organization=m.organization AND p.repository=m.repository
+          LEFT JOIN horizon_gt_features.gitea_pull_requests pr ON pr.organization=m.organization
+            AND pr.repository=m.repository AND pr.number=m.pr_number
+          LEFT JOIN horizon_projects.sow_breakdowns b ON b.breakdown_id=t.breakdown_id
+          LEFT JOIN horizon_projects.sow_documents d ON d.sow_id=b.sow_id AND d.is_current
+            AND d.uploaded_at<=r.as_of AND b.sha256=d.sha256 AND b.prompt_version='sow-breakdown-v1'
+          LEFT JOIN horizon_gt_features.projects project ON project.project_pk=t.project_pk
+            AND project.season_type=r.season_type AND project.season_year=r.season_year AND NOT project.archived
+          WHERE m.run_id=%s""", (project_run.as_of, project_run.as_of, project_run.run_id)).fetchone()
+        count, invalid, future = map(int, row)
+        invalid_owners = connection.execute("""SELECT count(*) FROM horizon_projects.sow_task_matches m
+          JOIN horizon_projects.sow_tasks t USING (task_id)
+          JOIN horizon_projects.project_runs r USING (run_id)
+          JOIN horizon_gt_features.projects p ON p.project_pk=t.project_pk
+          JOIN horizon_gt_features.project_repositories pr ON pr.project_pk=t.project_pk
+            AND pr.organization=m.organization AND pr.repository=m.repository
+          WHERE m.run_id=%s AND (p.season_type<>r.season_type OR p.season_year<>r.season_year)""",
+          (project_run.run_id,)).fetchone()[0]
+    passed = invalid == 0 and future == 0 and int(invalid_owners) == 0
+    return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR,
+        description="SOW matches remain within selected project and source PR scope." if passed else
+                     "SOW matching contains an invalid task, repository, season or future PR reference.",
+        metadata={"run_id": project_run.run_id, "matches": count, "invalid_references": invalid,
+                  "future_prs": future, "wrong_season": int(invalid_owners)})
+
+
+@asset_check(asset=sow_task_status, blocking=True,
+             description="One deterministic status per selected SOW task with valid owners and evidence state.",
+             additional_ins={"project_run": AssetIn(["horizon_projects", "project_run"]),
+                             "sow_task_matches": AssetIn(["horizon_projects", "sow_task_matches"])})
+def sow_status_integrity(context: AssetCheckExecutionContext, sow_task_status: dict,
+                         project_run: ProjectRun, sow_task_matches: dict,
+                         postgres: PostgresResource) -> AssetCheckResult:
+    del sow_task_status, sow_task_matches
+    with postgres.connect() as connection:
+        row = connection.execute("""WITH selected AS (
+          SELECT t.task_id,t.project_pk,t.due_date FROM horizon_projects.sow_tasks t
+          JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
+          JOIN horizon_projects.sow_documents d USING (sow_id)
+          WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
+            AND b.sha256=d.sha256 AND b.prompt_version='sow-breakdown-v1' AND b.status='complete'),
+          stats AS (SELECT count(*) AS expected FROM selected),
+          bad AS (SELECT count(*) FILTER (WHERE x.task_id IS NOT NULL AND (s.as_of<>%s OR
+               (s.completion='done' AND (s.completion_value<>1 OR s.timeline_status<>'done')) OR
+               (s.completion='partial' AND (s.completion_value<>0.5 OR s.timeline_status NOT IN ('in_progress','overdue'))) OR
+               (s.completion='not_done' AND s.completion_value<>0) OR
+               s.evidence_state<>CASE WHEN EXISTS (SELECT 1 FROM horizon_projects.sow_task_matches m
+                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND m.confidence='high') THEN 'supported'
+                  WHEN EXISTS (SELECT 1 FROM horizon_projects.sow_task_matches m
+                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id) THEN 'uncertain' ELSE 'none' END OR
+               s.timeline_status<>CASE WHEN s.completion='done' THEN 'done'
+                 WHEN x.due_date<(s.as_of AT TIME ZONE 'America/New_York')::date THEN 'overdue'
+                 WHEN s.completion='partial' OR EXISTS (SELECT 1 FROM horizon_projects.sow_task_matches m
+                    JOIN horizon_gt_features.gitea_pull_requests pr ON pr.organization=m.organization
+                      AND pr.repository=m.repository AND pr.number=m.pr_number
+                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND pr.created_at<=s.as_of
+                      AND (pr.state='open' OR (pr.closed_at>s.as_of AND NOT (pr.merged AND pr.merged_at<=s.as_of))))
+                 THEN 'in_progress' ELSE 'not_started' END OR
+               s.completed_at IS DISTINCT FROM (SELECT max(pr.merged_at)
+                 FROM horizon_projects.sow_task_matches m JOIN horizon_gt_features.gitea_pull_requests pr
+                   ON pr.organization=m.organization AND pr.repository=m.repository AND pr.number=m.pr_number
+                 WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND s.completion='done'
+                   AND m.confidence IN ('high','medium') AND pr.merged AND pr.merged_at<=s.as_of) OR
+               EXISTS (SELECT 1 FROM unnest(s.owner_pks) o(pk) WHERE NOT EXISTS (
+                  SELECT 1 FROM horizon_gt_features.project_members pm WHERE pm.project_pk=x.project_pk
+                    AND pm.authentik_user_pk=o.pk)))) AS invalid,
+             count(*) FILTER (WHERE x.task_id IS NOT NULL) AS actual,
+             count(*) FILTER (WHERE x.task_id IS NULL) AS extra
+          FROM horizon_projects.sow_task_status s LEFT JOIN selected x USING (task_id) WHERE s.run_id=%s)
+          SELECT stats.expected,bad.actual,bad.invalid,bad.extra FROM stats CROSS JOIN bad""",
+            (project_run.as_of, project_run.season_type, project_run.season_year,
+             project_run.as_of, project_run.run_id)).fetchone()
+        expected, actual, invalid, extra = map(int, row)
+    passed = expected == actual and invalid == 0 and extra == 0
+    return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR,
+        description="SOW status rows reconcile to selected tasks and canonical project owners." if passed else
+                     "SOW statuses are missing, inconsistent, or reference an invalid owner.",
+        metadata={"run_id": project_run.run_id, "selected_tasks": expected, "status_rows": actual,
+                  "invalid_rows": invalid, "extra_rows": extra})

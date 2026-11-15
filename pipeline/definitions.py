@@ -49,6 +49,8 @@ from .assets import (
     project_run,
     sow_documents,
     sow_tasks,
+    sow_task_matches,
+    sow_task_status,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
@@ -77,6 +79,8 @@ from .checks import (
     sow_source_contract_freshness,
     sow_fetch_integrity,
     sow_task_integrity,
+    sow_matches_integrity,
+    sow_status_integrity,
     ranking_source_provenance,
     ranked_member_snapshot_integrity,
 )
@@ -136,6 +140,8 @@ _ORIGINAL_ASSETS = [
         sow_tasks,
         survey_responses,
         persist_survey_responses,
+        sow_task_matches,
+        sow_task_status,
     ]
 (
     peopleportal_projects,
@@ -183,6 +189,8 @@ _ORIGINAL_ASSETS = [
     sow_tasks,
     survey_responses,
     persist_survey_responses,
+    sow_task_matches,
+    sow_task_status,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -230,6 +238,8 @@ ALL_ASSETS = [
     sow_tasks,
     survey_responses,
     persist_survey_responses,
+    sow_task_matches,
+    sow_task_status,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -252,6 +262,8 @@ ALL_CHECKS = normalize_checks([
         sow_source_contract_freshness,
         sow_fetch_integrity,
         sow_task_integrity,
+        sow_matches_integrity,
+        sow_status_integrity,
         ranking_source_provenance,
         ranked_member_snapshot_integrity,
         code_tenure_metric_integrity,
@@ -268,7 +280,7 @@ PROJECT_SOURCE_ASSETS = [
 ]
 SURVEY_SOURCE_ASSETS = [survey_responses, persist_survey_responses]
 
-PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks]
+PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks, sow_task_matches, sow_task_status]
 
 # T1.1: season-wide project roster and PR source tables.
 ingest_project_sources = define_asset_job(
@@ -286,8 +298,8 @@ weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
 weekly_projects = define_asset_job(
     "weekly_projects",
-    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks),
-    description="T5.3: open one project run and break down current SOWs after weekly source ingestion.",
+    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status),
+    description="T5.3–T5.4: open a project run, break down current SOWs, match delivery evidence and calculate task status.",
 )
 weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
 

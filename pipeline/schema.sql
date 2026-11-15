@@ -871,6 +871,59 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_tasks (
 CREATE INDEX IF NOT EXISTS sow_tasks_project_idx
     ON horizon_projects.sow_tasks (project_pk, breakdown_id);
 
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_matches (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    task_id UUID NOT NULL REFERENCES horizon_projects.sow_tasks(task_id),
+    organization TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    pr_number BIGINT NOT NULL CHECK (pr_number > 0),
+    confidence TEXT NOT NULL CHECK (confidence IN ('high','medium','low')),
+    reason TEXT NOT NULL,
+    PRIMARY KEY (run_id,task_id,organization,repository,pr_number)
+);
+CREATE INDEX IF NOT EXISTS sow_task_matches_task_idx
+    ON horizon_projects.sow_task_matches (task_id,run_id);
+
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_status (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    task_id UUID NOT NULL REFERENCES horizon_projects.sow_tasks(task_id),
+    as_of TIMESTAMPTZ NOT NULL,
+    completion TEXT NOT NULL CHECK (completion IN ('done','partial','not_done')),
+    completion_value DOUBLE PRECISION NOT NULL CHECK (completion_value IN (0,0.5,1)),
+    timeline_status TEXT NOT NULL CHECK (timeline_status IN ('done','in_progress','not_started','overdue')),
+    evidence_state TEXT NOT NULL CHECK (evidence_state IN ('supported','uncertain','none')),
+    completed_at TIMESTAMPTZ,
+    owner_pks TEXT[] NOT NULL DEFAULT '{}',
+    rationale TEXT NOT NULL,
+    PRIMARY KEY (run_id,task_id),
+    CHECK ((completion='done' AND completion_value=1 AND timeline_status='done')
+        OR (completion='partial' AND completion_value=0.5 AND timeline_status IN ('in_progress','overdue'))
+        OR (completion='not_done' AND completion_value=0 AND timeline_status IN ('not_started','overdue','in_progress'))),
+    CHECK (completed_at IS NULL OR completion='done')
+);
+
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_overrides (
+    override_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    task_id UUID NOT NULL REFERENCES horizon_projects.sow_tasks(task_id),
+    completion TEXT CHECK (completion IN ('done','partial','not_done')),
+    owner_pks TEXT[],
+    reason TEXT NOT NULL,
+    set_by_pk TEXT NOT NULL,
+    set_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sow_task_overrides_latest_idx
+    ON horizon_projects.sow_task_overrides (task_id,set_at DESC,override_id DESC);
+
+CREATE SCHEMA IF NOT EXISTS horizon_api;
+CREATE OR REPLACE VIEW horizon_api.pending_sow_task_overrides WITH (security_barrier=true) AS
+SELECT o.override_id,o.task_id,t.project_pk,d.season_type,d.season_year,
+       o.completion,o.owner_pks,o.reason,o.set_at
+  FROM horizon_projects.sow_task_overrides o
+  JOIN horizon_projects.sow_tasks t USING (task_id)
+  JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
+  JOIN horizon_projects.sow_documents d USING (sow_id);
+REVOKE ALL ON TABLE horizon_api.pending_sow_task_overrides FROM PUBLIC;
+
 DO $t72_public_reads$
 DECLARE
     read_table TEXT;
@@ -879,7 +932,8 @@ BEGIN
         GRANT USAGE ON SCHEMA horizon_api TO anon;
         FOREACH read_table IN ARRAY ARRAY[
             'publications', 'publication_runs', 'ranking_leaderboard', 'ranking_member_detail',
-            'project_summaries', 'project_detail', 'project_sow_timeline'
+            'project_summaries', 'project_detail', 'project_sow_timeline',
+            'pending_sow_task_overrides'
         ] LOOP
             IF EXISTS (
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

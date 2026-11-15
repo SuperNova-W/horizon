@@ -98,6 +98,47 @@ multi-host lookalikes, routing environment overrides and all other targets are r
 connection or mutation. See `review-notes.md` for the review sequence and counters. Native UI
 evidence and per-feature commands/run metadata are in the external expanded-scope handoff.
 
+## T5.4 SOW matching and task status — implementation complete, review pending (2026-11-14)
+
+Branch `t5-4-sow-matching` is based on `c652a6f206dada6efe3077e37b99ff085bb07f14`. It reuses
+T5.3's parsed current-SOW tasks, `project_run` source-run snapshot, existing bounded
+`SowBreakdownClient`/Anthropic factory, canonical project roster and pinned
+`pr_linked_commit_messages`; there is no duplicate identity resolver or model client. It adds
+exactly two ordered assets, `horizon_projects/sow_task_matches` and
+`horizon_projects/sow_task_status`, in `11_project_matching`, plus two blocking SQL integrity
+checks. `weekly_projects` depends on both assets and checks. Deterministic postprocessing unions
+matches across 150-PR batches, derives completion/evidence/timeline/owners, preserves T5.3 SOW
+assignees on unfinished tasks, and applies only the latest override at or before `as_of`.
+
+The full pipeline check passed build, Ruff and 292 tests with zero skips. The existing T4.5 fixture
+test guard now accepts the three exact T5.4 actor fixture pairs in addition to its original T4.5
+pairs; this approved test-infrastructure-only extension let the T4.5 actual fixture test run
+against this worker's own 55482 fixture DB. No production guard or schema behavior changed. The
+targeted T4.5/T5.4 fixture and no-connect guard suites passed 39 tests. A registered local Dagster flow
+consumed tasks parsed from a synthetic PDF and recorded stub tool outputs, with assertions for
+151 candidate PRs split 150+1, future-source cutoffs, 1500/300-character truncation, invalid
+reference warnings, stable cross-batch completion, owner retention, overrides, retries and
+rollback. The separate fixture database exercised the actual `pending_sow_task_overrides` view as
+read-only `anon`, including private-schema denial and write denial. No real Anthropic call, live
+database, paid service, hosting, deployment, push, PR or tracker write was used. Independent
+Boss5/Root review is still pending; this is not a complete project publisher claim.
+
+Actual registered DB acceptance run `b995733f-d253-47e5-a26b-b80214d9db1a` persisted 2 parsed
+tasks, 1 matching row and 2 status rows; both blocking SQL integrity checks passed. The full
+`horizon-dag:check` output is captured at `horizon-land/t5-4-full-gates-final.log`, and the
+fresh focused acceptance output at `horizon-land/t5-4-acceptance.log`.
+
+Approved test-infrastructure drift: extend only the T4.5 test fixture allowlist with the exact
+T5.4 fixture pairs (55482/`horizon_t54_feature_fixture`, 55483/`horizon_t54_boss_fixture`,
+55484/`horizon_t54_master_fixture`) and test acceptance/rejection before connection. This is
+shared local fixture validation; it adds no production target or permissions.
+
+Approved input drift retains T5.3 `assignee_pks` in private status ownership even when no PR is
+matched, unioned with roster-valid merged PR and pinned commit contributors. The additive
+security-barrier `horizon_api.pending_sow_task_overrides` view exposes only its approved nine
+columns to the existing `anon` SELECT allowlist. This implements Root's pending-override boundary;
+T6.7 remains held, and the view is not a correction writer or UI.
+
 ## Track 3.1 local delivery (2026-11-14)
 
 Branch `t3-1-role-service-api` implements the People Portal Horizon project roster endpoint,

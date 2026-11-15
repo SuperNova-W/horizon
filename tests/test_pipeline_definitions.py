@@ -59,6 +59,8 @@ ASSET_KEYS = {
     AssetKey(["horizon_projects", "sow_documents"]),
     AssetKey(["horizon_projects", "project_run"]),
     AssetKey(["horizon_projects", "sow_tasks"]),
+    AssetKey(["horizon_projects", "sow_task_matches"]),
+    AssetKey(["horizon_projects", "sow_task_status"]),
 }
 
 
@@ -139,6 +141,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["publish_ranking"] == "24_ranking_publish"
     assert groups["sow_documents"] == "02_optional_sources"
     assert groups["project_run"] == groups["sow_tasks"] == "10_project_calculation"
+    assert groups["sow_task_matches"] == groups["sow_task_status"] == "11_project_matching"
     weekly = repository.get_job("horizon_weekly")
     assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
     assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"
@@ -173,6 +176,8 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "sow_source_contract_freshness"),
         (AssetKey(["horizon_projects", "sow_documents"]), "sow_fetch_integrity"),
         (AssetKey(["horizon_projects", "sow_tasks"]), "sow_task_integrity"),
+        (AssetKey(["horizon_projects", "sow_task_matches"]), "sow_matches_integrity"),
+        (AssetKey(["horizon_projects", "sow_task_status"]), "sow_status_integrity"),
     }
     source_check_names = {
         "projects_are_non_empty",
