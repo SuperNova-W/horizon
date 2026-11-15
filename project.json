@@ -40,6 +40,14 @@
         "cwd": "{projectRoot}"
       }
     },
+    "test-t44": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install-deps"],
+      "options": {
+        "command": ".venv/bin/python -m pytest -q -s tests/test_metrics_delivery.py tests/test_t44_delivery_asset_db.py tests/test_t44_frozen_manifest_db.py",
+        "cwd": "{projectRoot}"
+      }
+    },
     "check": {
       "executor": "nx:run-commands",
       "dependsOn": [
@@ -59,6 +67,14 @@
       ],
       "options": {
         "command": "mkdir -p .dagster && DAGSTER_HOME=\"$PWD/.dagster\" .venv/bin/dagster dev -m pipeline.definitions",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "serve-t44": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install-deps"],
+      "options": {
+        "command": "mkdir -p .dagster && .venv/bin/dagster dev --port 3073 -m pipeline.definitions",
         "cwd": "{projectRoot}"
       }
     },

@@ -831,3 +831,22 @@ Root verified55516–55521 free and centrally registered six exact suite/fixture
 no-connect positive/mismatched-pair checks and the two inherited fixture allowlists. No service or
 feature implementation started in this wiring change. Root's omitted-zero/source policy is recorded
 in integration-contracts.md and the T5.7 Sol guide; no alias or historical-activity reconstruction added.
+
+## T4.4 delivery metric implementation (2026-11-14)
+
+The feature check passes all registered pipeline tests with zero skips, Ruff, and build on the
+T4.4 loopback databases (latest output: `evidence/t44-full-check.log`). Pure acceptance covers the
+live worked example, partial credit, individual and whole-team ownership, NY-local due/completion
+dates and DST-fold ordering, override cutoff/tie/NULL inheritance/empty ownership/fallback
+completion, future due and semester-end undated tasks, no-SOW/no-owned/no-due/no-done reasons,
+and finite ratio/reason integrity. The registered Dagster acceptance retains peer metric values,
+terminal replay and incomplete-snapshot rejection.
+
+For non-NULL project selection, a registered test executes the existing T5.3 parse and T5.4 match
+assets and uses their private task/status/match outputs. Local PDF content and PeoplePortal/Claude
+responses are stubbed. Only the future T5.8 published project ledger, summary and immutable
+timeline boundary is contract-fixtured; there is no T5.8 publisher claim. The asset selects the
+published project run pinned by the ranking snapshot, validates same-season and as-of bounds,
+timeline and SOW identities, exact task/status IDs, and every private status as-of against the
+pinned project-run as-of. Missing/all-deleted/extra/mismatched status and cross-SOW proofs fail
+before writes. Actual T5.8 publisher integration remains an explicit final retest requirement.

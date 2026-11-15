@@ -213,7 +213,7 @@ def _pointer_preserves_published_run(connection, run_id: str, pointer_id: str | 
 
 @asset(
     key=AssetKey(["horizon_ranking", "member_scores"]),
-    deps=[AssetKey(["horizon_ranking", "code_and_tenure_metrics"]), AssetKey(["horizon_ranking", "review_and_rating_metrics"]), AssetKey(["horizon_ranking", "ranked_members"])],
+    deps=[AssetKey(["horizon_ranking", "code_and_tenure_metrics"]), AssetKey(["horizon_ranking", "review_and_rating_metrics"]), AssetKey(["horizon_ranking", "delivery_metrics"]), AssetKey(["horizon_ranking", "ranked_members"])],
     group_name="22_ranking_scoring", kinds={"python", "postgres"},
     owners=["team:MichaelHiddenMB"], tags={"spec": "T4.5"},
     description="T4.5: Scores complete role-applicable metric rows without rounding and persists immutable percentiles and member scores.",

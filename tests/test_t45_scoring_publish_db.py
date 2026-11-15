@@ -130,7 +130,8 @@ def _seed_run(connection, dagster_id: str, *, suffix: str = "", season_year: int
 def _run_actual_assets(dagster_id: str, url: str):
     resources = {"postgres":PostgresResource(database_url=url)}
     deps = [SourceAsset(AssetKey(["horizon_ranking","ranked_members"])),
-            SourceAsset(AssetKey(["horizon_ranking","code_and_tenure_metrics"]))]
+            SourceAsset(AssetKey(["horizon_ranking","code_and_tenure_metrics"])),
+            SourceAsset(AssetKey(["horizon_ranking","delivery_metrics"]))]
     assets = [*deps,member_scores,publish_ranking]
     definitions = Definitions(assets=assets,resources=resources)
     job = definitions.resolve_implicit_global_asset_job_def()
@@ -140,7 +141,8 @@ def _run_actual_assets(dagster_id: str, url: str):
 
 def _run_score_asset(dagster_id: str, url: str):
     assets = [SourceAsset(AssetKey(["horizon_ranking","ranked_members"])),
-              SourceAsset(AssetKey(["horizon_ranking","code_and_tenure_metrics"])),member_scores]
+              SourceAsset(AssetKey(["horizon_ranking","code_and_tenure_metrics"])),
+              SourceAsset(AssetKey(["horizon_ranking","delivery_metrics"])),member_scores]
     job = Definitions(assets=assets,resources={"postgres":PostgresResource(database_url=url)}).resolve_implicit_global_asset_job_def()
     return job.execute_in_process(op_selection=["horizon_ranking__member_scores"],
         instance=DagsterInstance.ephemeral(),run_id=dagster_id,raise_on_error=False)

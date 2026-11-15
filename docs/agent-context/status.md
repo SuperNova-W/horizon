@@ -629,3 +629,31 @@ Approved code64122223985095a8c1fdadfbc01903ebcd20333a. Master/Sol separately361t
 ## 2026-11-14 — T6.3 final Master/Sol approval
 
 Approved codef82aa91e72c90b2ad634b24beaf3c9b2ef2cc4eb (source54c77c8). Master/Sol independently full58APItests/zero skips, all nine separately authored Master counterexamples, lint and structural OpenAPI compatibility pass on distinct owned55450/55451. Original9a failed omitted-season pending/history defaults, runlatest policy, explicit ledger without pointers, detail/timeline asOf conditional validation and exact health/finding enums; same Luna closed all cases and strict date/NULL/risk-count/numeric contracts. Actual feature_store_schema and real T5.4 security-barrier nine-field view/anon grants/private+write denial are exercised; T5.8 summary/detail/timeline documents remain clearly labeled contract fixtures. Dynamic history includes late published backfills without stale cache. Canonical source stack preserves all14 original Taran commits/UI/cache and real survey/SOW/ranking/flow code. Actual real T5.8 publisher output still required at final gate; no UI redesign, live data/schema, hosting or remote writes.
+
+## T4.4 delivery metrics — implementation complete, frozen T5.8 publication retest pending (2026-11-14)
+
+Branch `t4-4-delivery-metrics` implements pure `verified_completion`, `on_time_rate`,
+`team_verified_completion`, and `team_on_time_rate` calculations plus the single
+`horizon_ranking/delivery_metrics` asset. The asset depends on frozen `ranked_members` and the real
+T5.4 `sow_task_status` producer, preserves T4.2/T4.3 keys through the existing key-scoped writer,
+and is an explicit input to T4.5 scoring. It does not add schema DDL.
+
+The selector pins `RankingRun.project_run_id` and checks the published project run, matching
+season/as_of publication ledger, frozen summary `has_sow`, and shared `ProjectTimelineDocument`
+(run/project/as_of, SOW identity, unique task IDs, progress total). A registered non-NULL scenario
+executes the existing T5.3 parse and T5.4 status/match assets, then fixture-binds only the future
+T5.8 publication ledger/summary/timeline boundary. Thus numeric task values, owners, and matches
+come from the actual local source assets, while publication is not claimed as real. The selector
+requires exact task and status sets, private status `as_of` equal to the selected project run's
+`as_of`, and one consistent historical breakdown; missing, all-deleted, extra, cross-SOW, and
+mismatched-as-of proofs fail before writes. A NULL project run succeeds with `no_sow` without
+touching future project serving tables.
+
+The final feature-owned `./nx run horizon-dag:check` output is recorded in
+`expanded-scope-2026-11-14/evidence/t44-full-check.log`; registered loopback databases are
+`horizon_t44_feature` / `horizon_t44_feature_fixture` on 55492/55495. Acceptance covers worked
+A/B/TL values, overrides and fallback, NY-local due/completion and DST folds, future due and
+semester-end undated tasks, NULL/no-SOW/empty-set reasons, status/proof failures, key-scoped peer
+preservation, terminal replay, and integrity rejection of nonfinite/out-of-range ratios or invalid
+missing reasons. The actual T5.8 publisher and final scoring integration remain open; no full
+Track4 score or whole-pipeline acceptance is claimed.
