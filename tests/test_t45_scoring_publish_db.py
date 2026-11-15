@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from pydantic import ValidationError
 from dagster import AssetKey, DagsterInstance, Definitions, SourceAsset, asset
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
@@ -225,7 +226,9 @@ def _run_explanations_only(dagster_id: str, url: str):
     resources = {"postgres": PostgresResource(database_url=url)}
     definitions = Definitions(assets=assets, resources=resources)
     job = definitions.resolve_implicit_global_asset_job_def()
-    return job.execute_in_process(op_selection=["horizon_ranking__member_explanations"],
+    # Include the fake score output in this fresh ephemeral instance so the
+    # explanation body runs instead of failing while loading an absent pickle.
+    return job.execute_in_process(op_selection=["*horizon_ranking__member_explanations"],
         resources=resources, instance=DagsterInstance.ephemeral(), run_id=dagster_id, raise_on_error=False)
 
 
@@ -402,11 +405,20 @@ def test_boolean_bucket_score_stops_before_explanation_provider_or_write(monkeyp
             "SELECT overall_score,coverage,status,explanation FROM horizon_ranking.member_scores WHERE ranking_run_id=%s ORDER BY authentik_user_pk",
             (run_id,),
         ).fetchall()
+        definition = connection.execute(
+            "SELECT definition FROM horizon_ranking.rubric_versions WHERE rubric_version='v1'"
+        ).fetchone()[0]
+        from pipeline.ranking.rubric import Rubric
+        from pipeline.assets.ranking_explanations import _build_member_inputs
+        with pytest.raises(ValidationError, match="numeric explanation input"):
+            _build_member_inputs(connection, run_id, Rubric.model_validate(definition))
 
     calls = []
     monkeypatch.setattr(explanation_assets, "explain_many", lambda *args, **kwargs: calls.append(1))
     explained = _run_explanations_only(dagster_id, url)
     assert not explained.success
+    failure_messages = [event.event_specific_data.error.message for event in explained.get_step_failure_events()]
+    assert any("T4.6 explanation materialization failed" in message for message in failure_messages)
     assert calls == []
     with psycopg.connect(url) as connection:
         after = connection.execute(
@@ -570,23 +582,34 @@ def test_explanation_write_rollback_and_terminal_replay_are_read_only():
     with psycopg.connect(url) as connection:
         connection.execute("DROP TRIGGER IF EXISTS reject_t46_explanation ON horizon_ranking.member_scores")
         connection.execute("DROP FUNCTION IF EXISTS horizon_ranking.reject_t46_explanation()")
+        connection.execute("DROP SEQUENCE IF EXISTS horizon_ranking.t46_reject_explanation_attempts")
+        connection.execute("CREATE SEQUENCE horizon_ranking.t46_reject_explanation_attempts START WITH 1")
         connection.execute(f"""CREATE FUNCTION horizon_ranking.reject_t46_explanation() RETURNS trigger
             LANGUAGE plpgsql AS $$ BEGIN
-              IF NEW.ranking_run_id='{run_id}'::uuid AND NEW.authentik_user_pk LIKE 'B%%'
-              THEN RAISE EXCEPTION 'injected explanation write failure'; END IF;
+              IF NEW.ranking_run_id='{run_id}'::uuid THEN
+                PERFORM nextval('horizon_ranking.t46_reject_explanation_attempts');
+                IF NEW.authentik_user_pk LIKE 'B%%'
+                THEN RAISE EXCEPTION 'injected explanation write failure'; END IF;
+              END IF;
               RETURN NEW;
             END; $$""")
         connection.execute("""CREATE TRIGGER reject_t46_explanation BEFORE UPDATE OF explanation ON horizon_ranking.member_scores
             FOR EACH ROW EXECUTE FUNCTION horizon_ranking.reject_t46_explanation()""")
     rejected = _run_explanations_only(dagster_id, url)
     assert not rejected.success
+    failure_messages = [event.event_specific_data.error.message for event in rejected.get_step_failure_events()]
+    assert any("T4.6 explanation materialization failed" in message for message in failure_messages)
     with psycopg.connect(url) as connection:
+        assert connection.execute(
+            "SELECT last_value,is_called FROM horizon_ranking.t46_reject_explanation_attempts"
+        ).fetchone() == (2, True)
         assert connection.execute(
             "SELECT count(*) FROM horizon_ranking.member_scores WHERE ranking_run_id=%s AND explanation IS NOT NULL",
             (run_id,),
         ).fetchone()[0] == 0
         connection.execute("DROP TRIGGER reject_t46_explanation ON horizon_ranking.member_scores")
         connection.execute("DROP FUNCTION horizon_ranking.reject_t46_explanation()")
+        connection.execute("DROP SEQUENCE horizon_ranking.t46_reject_explanation_attempts")
     published = _run_actual_assets(dagster_id, url)
     assert published.success
     with psycopg.connect(url) as connection:
