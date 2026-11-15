@@ -20,8 +20,9 @@ def test_api_200_reads_published_nullable_ownership_from_real_producer():
         pointer=db.execute("""SELECT run_id,season_type,season_year FROM horizon_api.publications
             WHERE domain='projects' AND season_type='FALL' AND season_year=2026""").fetchone()
         assert pointer is not None
-        row=db.execute("SELECT project_pk FROM horizon_api.project_summaries WHERE run_id=%s ORDER BY project_pk LIMIT 1",
-            (pointer[0],)).fetchone()
+        row=db.execute("""SELECT project_pk FROM horizon_api.project_detail
+            WHERE run_id=%s AND document #> '{ownership,activeContributors}'='null'::jsonb
+            ORDER BY project_pk LIMIT 1""",(pointer[0],)).fetchone()
         assert row is not None
         project_pk=row[0]
     app=create_app(Settings(api_database_url=url,_env_file=None))

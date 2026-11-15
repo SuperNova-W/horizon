@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 import json
 from types import SimpleNamespace
 from uuid import uuid4
@@ -66,21 +66,35 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
     postgres.ensure_schema()
     project_pk=f"t58-{uuid4()}"; repo=f"repo-{uuid4().hex[:8]}"; pr_number=83
     no_sow_pk=f"t58-empty-{uuid4()}"
-    as_of=datetime(2026,11,21,17,tzinfo=timezone.utc)  # noon New York; two fully completed review weeks
+    missing_ownership_repo=f"unavailable-{uuid4().hex[:8]}"
+    as_of=datetime.now(timezone.utc).replace(microsecond=0)
     org,_source_run=_seed(url,project_pk,repo,pr_number,as_of)
+    local_as_of=as_of.astimezone(NEW_YORK)
+    current_week=local_as_of.date()-timedelta(days=local_as_of.weekday())
+    newest_complete_week=current_week-timedelta(days=7)
+    older_complete_week=newest_complete_week-timedelta(days=7)
+    review_week_data=[]
+    for number,week_start,duration in ((86,older_complete_week,73),(87,newest_complete_week,96)):
+        created_at=datetime.combine(week_start,time(12),tzinfo=NEW_YORK).astimezone(timezone.utc)
+        review_at=created_at+timedelta(hours=duration)
+        review_week_data.append((number,created_at,review_at))
+    current_week_pr_at=datetime.combine(current_week+timedelta(days=1),time(12),tzinfo=NEW_YORK).astimezone(timezone.utc)
     with psycopg.connect(url) as db:
-        db.execute("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=TIMESTAMPTZ '2026-11-18 12:00:00+00' WHERE organization=%s AND repository=%s AND number=85",
-            (org,repo))
-        db.execute("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=TIMESTAMPTZ '2026-11-02 12:00:00+00' WHERE organization=%s AND repository=%s AND number=86",
-            (org,repo))
-        db.execute("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=TIMESTAMPTZ '2026-11-09 12:00:00+00' WHERE organization=%s AND repository=%s AND number=87",
-            (org,repo))
+        db.execute("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=%s WHERE organization=%s AND repository=%s AND number=85",
+            (current_week_pr_at,org,repo))
+        db.cursor().executemany("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=%s WHERE organization=%s AND repository=%s AND number=%s",
+            [(created_at,org,repo,number) for number,created_at,_review_at in review_week_data])
         db.execute("""INSERT INTO horizon_gt_features.gitea_pr_reviews
             (organization,repository,pr_number,review_id,reviewer_login,reviewer_pk,state,submitted_at,retrieved_at)
-            VALUES (%s,%s,86,1,'reviewer-a','user-100','APPROVED',TIMESTAMPTZ '2026-11-05 13:00:00+00',%s),
-                   (%s,%s,87,1,'reviewer-a','user-100','APPROVED',TIMESTAMPTZ '2026-11-13 12:00:00+00',%s)""",
-            (org,repo,as_of,org,repo,as_of))
+            VALUES (%s,%s,%s,1,'reviewer-a','user-100','APPROVED',%s,%s),
+                   (%s,%s,%s,1,'reviewer-a','user-100','APPROVED',%s,%s)""",
+            (org,repo,review_week_data[0][0],review_week_data[0][2],as_of,
+             org,repo,review_week_data[1][0],review_week_data[1][2],as_of))
     _add_no_sow_project(url,no_sow_pk,f"org-{no_sow_pk}",f"empty-{uuid4().hex[:8]}")
+    with psycopg.connect(url) as db:
+        db.execute("""INSERT INTO horizon_gt_features.project_repositories
+            (project_pk,organization,repository,default_branch,retrieved_at)
+            VALUES(%s,%s,%s,'main',%s)""",(no_sow_pk,f"org-{no_sow_pk}",missing_ownership_repo,as_of))
     body="Section API: deliver dashboard @alex."
     content=_pdf(body)
     document={"sow_id":f"sow-{uuid4()}","project_pk":project_pk,"season_type":"FALL","season_year":2026,
@@ -89,7 +103,7 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         "download_url":"https://download.fixture.invalid/source"}
     run_config={"ops":{
         "horizon_projects__sow_documents":{"config":{"season_type":"FALL","season_year":2026}},
-        "horizon_projects__project_run":{"config":{"season_type":"FALL","season_year":2026,"as_of":as_of.isoformat()}},
+        "horizon_projects__project_run":{"config":{"season_type":"FALL","season_year":2026}},
     }}
     metric_defs=[project_flow_metrics,project_flow_metric_integrity,project_review_metrics,
         project_review_metric_integrity,project_ownership_metrics,project_ownership_metric_integrity]
@@ -97,6 +111,16 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         project_health,project_health_integrity,publish_projects,project_publication_integrity]
     materialize_args={"resources":{"postgres":postgres,"peopleportal":_Portal(document,content),
         "breakdown_client":_DualAnalysisClient(pr_number,repo,org)},"run_config":run_config,"raise_on_error":False}
+    breakdown_client=materialize_args["resources"]["breakdown_client"]
+    original_create=breakdown_client.breakdown.create
+    due_date=(as_of.astimezone(NEW_YORK).date()-timedelta(days=2)).isoformat()
+    def create_with_current_due_date(**kwargs):
+        response=original_create(**kwargs)
+        if kwargs.get("tools",[{}])[0].get("name")=="sow_breakdown":
+            for task in response.content[0].input["tasks"]:
+                task["due_date"]=due_date
+        return response
+    breakdown_client.breakdown.create=create_with_current_due_date
     if os.getenv("T58_PERSIST_DAGSTER_RUN"):
         with DagsterInstance.get() as instance:
             result=materialize([*T54_ASSETS,*metric_defs,*chain_defs],instance=instance,**materialize_args)
@@ -116,7 +140,10 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         assert db.execute("SELECT count(*) FROM horizon_projects.project_risk_flags WHERE run_id=%s",(run_id,)).fetchone()[0]>=0
         review_evidence=db.execute("SELECT evidence FROM horizon_projects.project_risk_flags WHERE run_id=%s AND project_pk=%s AND flag_key='review_bottleneck'",
             (run_id,project_pk)).fetchone()
-        assert review_evidence and review_evidence[0]["complete_week_medians_hours"]==[73.0,96.0]
+        review_metrics=db.execute("""SELECT week_start,value,missing_reason FROM horizon_projects.project_metrics
+            WHERE run_id=%s AND project_pk=%s AND metric_key='median_time_to_first_review_hours'
+            ORDER BY week_start""",(run_id,project_pk)).fetchall()
+        assert review_evidence and review_evidence[0]["complete_week_medians_hours"]==[73.0,96.0], review_metrics
         assert db.execute("SELECT count(*) FROM horizon_projects.project_health WHERE run_id=%s",(run_id,)).fetchone()[0]==2
         assert db.execute("SELECT count(*) FROM horizon_api.project_summaries WHERE run_id=%s",(run_id,)).fetchone()[0]==2
         assert db.execute("SELECT count(*) FROM horizon_api.project_detail WHERE run_id=%s",(run_id,)).fetchone()[0]==2
@@ -128,6 +155,9 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         delivery=next(d for d in detail["health"]["dimensions"] if d["key"]=="delivery")
         support=next(m for m in delivery["measures"] if m["key"]=="supported_share")
         assert support["value"]==0  # T54 completion=done from a medium proposal is not supported evidence.
+        ownership_row=db.execute("""SELECT value,missing_reason FROM horizon_projects.project_metrics
+            WHERE run_id=%s AND project_pk=%s AND metric_key='active_contributors'""",(run_id,no_sow_pk)).fetchone()
+        assert ownership_row==(None,"source_unavailable")
         selected_task_id=frozen_input["tasks"][0][0]
         owner_only_id=db.execute("""INSERT INTO horizon_projects.sow_task_overrides
             (task_id,completion,owner_pks,reason,set_by_pk,set_at)
@@ -167,6 +197,7 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         original_sow=db.execute("""SELECT sow_id,file_name,content_type,sha256,uploaded_by_pk,uploaded_at,retrieved_at
             FROM horizon_projects.sow_documents WHERE project_pk=%s AND season_type='FALL' AND season_year=2026 AND is_current""",
             (project_pk,)).fetchone()
+        assert original_sow[6] <= project_run.as_of
         replacement_sow_id=f"replacement-{uuid4()}"
         db.execute("UPDATE horizon_projects.sow_documents SET is_current=FALSE WHERE sow_id=%s",(original_sow[0],))
         db.execute("""INSERT INTO horizon_projects.sow_documents

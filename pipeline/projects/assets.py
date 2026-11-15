@@ -232,7 +232,8 @@ def sow_documents(
 @asset(
     key=AssetKey(["horizon_projects", "project_run"]),
     deps=[AssetKey(["horizon_gt_features", "persist_project_sources"]),
-          AssetKey(["horizon_gt_features", "pipeline_run_completed"])],
+          AssetKey(["horizon_gt_features", "pipeline_run_completed"]),
+          AssetKey(["horizon_projects", "sow_documents"])],
     group_name="10_project_calculation",
     kinds={"postgres", "python"},
     owners=["team:innovateshah"],

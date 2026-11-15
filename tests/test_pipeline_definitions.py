@@ -156,6 +156,12 @@ def test_t57_asset_consumes_the_project_run_and_actual_ownership_sources():
     } <= deps
 
 
+def test_project_run_freezes_after_current_sow_source_retrieval():
+    assets = defs.get_repository_def().assets_defs_by_key
+    key = AssetKey(["horizon_projects", "project_run"])
+    assert AssetKey(["horizon_projects", "sow_documents"]) in assets[key].asset_deps[key]
+
+
 def test_t58_risk_health_publication_feed_actual_t59_findings():
     repository = defs.get_repository_def()
     assets = repository.assets_defs_by_key
