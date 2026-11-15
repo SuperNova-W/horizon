@@ -1022,3 +1022,8 @@ Master and SAME Sol5 independently accepted 4a6eec1 on 2026-11-15: each full537/
 ## T5.9 Master acceptance — 2026-11-15
 
 Master and SAME Sol5 independently accepted a877c12 on 2026-11-15: each full527/zero skips/Ruff/build, four unchanged counters and two actual registered cases. Root retained run4c959ac1-9eaf-423d-95a9-48d243e08e1b and read-only subset/terminal replays; seven native Dagster JPEGs verified. T5.8 risk is explicitly external/unimplemented; actual risk/health/publication/full-weekly and real Claude quality remain open. Additive private DDL has not been applied live.
+
+
+## T5.8 actor fixture preparation — 2026-11-15
+
+Root registers only six exact loopback T58 suite/fixture pairs: feature55537/55540, boss55538/55541, Master55539/55542. Inherited T45 and pending-view fixture guards accept only the three exact T58 fixture pairs. New no-connect cases prove crossed actor names fail before any connection. This is test infrastructure, not risk/health/publisher implementation or live DDL.
