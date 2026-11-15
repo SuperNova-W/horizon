@@ -54,6 +54,39 @@ describe('Horizon workspace', () => {
     expect(await screen.findByRole('heading', { name: 'Tech lead matching' })).toBeInTheDocument()
   })
 
+  it('marks only tech lead matching current in the sidebar and mobile drawer', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+    renderApp('/projects/lead-matching')
+
+    const sidebar = screen.getByRole('navigation', { name: 'Primary navigation' })
+    const sidebarCurrent = within(sidebar).getAllByRole('link', { current: 'page' })
+    expect(sidebarCurrent).toHaveLength(1)
+    expect(sidebarCurrent[0]).toHaveAccessibleName('Tech lead matching')
+    expect(within(sidebar).getByRole('link', { name: 'Projects' })).not.toHaveClass('active')
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation' }))
+    const drawer = screen.getByRole('dialog', { name: 'Workspace navigation' })
+    const drawerNav = within(drawer).getByRole('navigation', { name: 'Primary navigation' })
+    const drawerCurrent = within(drawerNav).getAllByRole('link', { current: 'page' })
+    expect(drawerCurrent).toHaveLength(1)
+    expect(drawerCurrent[0]).toHaveAccessibleName('Tech lead matching')
+    expect(within(drawerNav).getByRole('link', { name: 'Projects' })).not.toHaveClass('active')
+  })
+
+  it.each(['/projects', '/projects/beacon'])(
+    'keeps Projects current at %s',
+    (path) => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+      renderApp(path)
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
+      const current = within(nav).getAllByRole('link', { current: 'page' })
+      expect(current).toHaveLength(1)
+      expect(current[0]).toHaveAccessibleName('Projects')
+      expect(within(nav).getByRole('link', { name: 'Tech lead matching' })).not.toHaveClass('active')
+    },
+  )
+
   it('supports direct feature links and does not show invented records', async () => {
     renderApp('/rankings')
     expect(await screen.findByRole('heading', { name: 'Member Rankings' })).toBeInTheDocument()

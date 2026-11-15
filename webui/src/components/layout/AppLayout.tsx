@@ -35,12 +35,17 @@ function Navigation({
   const visible = routes
     .filter((route) => route.navigation)
     .sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path))
+  const exactRoute = visible.find((route) => matchPath({ path: route.path, end: true }, location.pathname))
+  const activeRoute = exactRoute ?? visible
+    .filter((route) => matchPath({ path: route.path, end: false }, location.pathname))
+    .sort((a, b) => b.path.length - a.path.length)[0]
   return (
     <nav ref={navigation} aria-label="Primary navigation" className="portfolio-navigation">
       {visible.map((route) => (
         <NavLink
           key={route.path}
           to={route.path}
+          end={route.path !== activeRoute?.path || Boolean(exactRoute)}
           onClick={onNavigate}
           onPointerEnter={() => void route.preload?.()}
           onFocus={() => void route.preload?.()}
