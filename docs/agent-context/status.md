@@ -29,6 +29,22 @@ NULLs/privacy and200/304 verified; raw input metrics were fixtures. Full all-rea
 remains open. Evidence: t62-master-resolver-full-and-counter.log, t62-master-resolver-lint-openapi.log,
 T6-ranking-resolver-boss-final-review.md and t65-master-api-proof.log. No remote/live operation.
 
+## T4.6 independent acceptance — 2026-11-15
+
+Master and required Solapprove final43cafe48217fc487a5abe35c1be1fd1a5aaead27 (product72885f).
+Eachfull492tests/zero skips/Ruff/build, independentRoot8/Sol4counterprobes andrealpersistentasset/
+publication/admin/API proof pass. Sameowner repairedfourindependentfindings; finaltest-onlyhelper
+correction causallyreachesstrictnumeric/actualSQLrollbackbody (eachaffected2/zero skips+lint).
+SolsevenoriginalnativeJPEGviews/hashes verified; Rootinspectedgroup/run. Exactprivateinputs/cache/
+fallback/hash/blockingpublisher/adminimmutablefinalpointer policies verified, publicallowlist unchanged.
+
+Rootactualretainedrankings cbce0f61-498e-46bf-8479-7680feb006fc and744f1135-19f4-48e2-9636-21a51e3a0dd0,
+all3checksTRUE, fallback4/provider0 then cache4, immutableweekly/docs/ledger andoldfinalprovenance
+preserved. Anonymouscurrent/final/explicitB200/304/isFinaltrue andoldAfalse, exactmemberdoc/privacy.
+Rawnumericinputs synthetic; actualT58/delivery/allmetrics/completeweekly/UI/finalgraphgate staysopen.
+Evidence T4_6_MASTER_REVIEW.md, t4-6-boss-review.md and t46-master-*; Rootbundleintegration follows.
+No newDDL/identity/scorealgorithm/heldT67API/auth/hosting/live/remoteoperation.
+
 ## T4.4 independent acceptance — 2026-11-14
 
 Master and required Sol reviewer approve final `fe3e421bc8a8d845d6974bc13132853b5bd83c14`.

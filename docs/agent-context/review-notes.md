@@ -968,3 +968,12 @@ not fabricatedvalues or nullablemodeldrift. Freezepriorpublicationonce, stalepub
 findings distinct fromnoSOW/incomplete. Fourprivateprovenancefields areownedbyT59first andT58reuses.
 Rootregisters sixexact55531–36actorpairs and154no-connectchecks; future riskproducer remains an
 explicitintegrationgate, nofakecomputedasset. BindingRootENDfreeze inT5.9-BINDING-CONTRACT.md.
+
+## T4.6 independent acceptance and causal regression closure — 2026-11-15
+
+Four independentbugs fixed bysameLuna: finalizationdeadlock, longfallbacklabel, Boolean numericcoercion,
+wrong canonicalhash acceptedby publisher. Bothreviewers full492/0skip andrealpersistentSQL/CLI/API,
+Solnativeviews andRoot8counterspass. Finaltwo negativeDBtests no longerpassonmissingIO: source
+materialized, directstrictnumericcause/provider0/no writes, triggersequence2/partialrollbackzero rows.
+Eachaffected2tests/0skip/lintpass; productunchanged72885f. Rawmetricfixtures disclosed; all-realT58/
+metrics/weekly/finalgraphgate remainsopen. No newliveDDL, privategrants, numericcode orhosting.
