@@ -354,31 +354,32 @@ ingest_project_sources = define_asset_job(
 weekly_ranking = define_asset_job(
     "weekly_ranking",
     selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics, delivery_metrics, member_scores, member_explanations, publish_ranking),
-    description="T4.1–T4.6: Open a ranking run, calculate metrics and scores, explain them, then publish atomically.",
+    description="Weekly step 4 of 4 (T4.1–T4.6): open a ranking run pinned to this week's project publication, calculate metrics and scores, explain them, then publish atomically.",
 )
 weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
 weekly_projects = define_asset_job(
     "weekly_projects",
     selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, project_risk_flags, sow_findings, project_health, publish_projects),
-    description="T5.3–T5.9: calculate actual SOW/status and project metrics, deterministic risk flags, and findings.",
+    description=("Weekly step 3 of 4 (T5.3–T5.9): SOW tasks, PR matching, project metrics, risk flags, "
+                 "findings and health, then one atomic project publication."),
 )
 weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
 
-# Scheduled source graph and explicit manually reviewable shared graph.  The
-# latter contains only registered implementations; project/ranking publishers
-# are intentionally absent until their owning tracks land.
+# Scheduled source graph, plus the complete shared graph (horizon_weekly) that
+# runs every registered stage, sources through project and ranking publication.
 weekly_sources = define_asset_job(
     "weekly_sources",
     selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS),
-    description="T7.3: Weekly project, PR, SOW and private survey source ingestion.",
+    description="Weekly step 1 of 4 (T7.3): project, PR, SOW and private survey source ingestion. Scheduled Sunday 23:59 New York.",
 )
 horizon_weekly = define_asset_job(
     "horizon_weekly",
     selection=AssetSelection.all(),
-    description=("T7.3: Available source, repository and T4.1–T4.2 ranking graph for one configured org/repo; "
-                 "all-club execution uses weekly_sources and repository fan-out. Project scoring and publication "
-                 "remain unavailable until their owning features land."),
+    description=("The complete Horizon pipeline in one run, left to right: sources → repository blame and "
+                 "ownership (one configured org/repo) → project metrics, health and publication → member "
+                 "ranking, explanations and publication. The scheduled all-club run uses weekly_sources, "
+                 "then blame_ownership per repository (at most four at once), weekly_projects and weekly_ranking."),
 )
 @schedule(job=weekly_sources, cron_schedule="59 23 * * 0",
           execution_timezone="America/New_York", name="weekly_sources_schedule")
@@ -444,7 +445,7 @@ if _REPOSITORY_KEYS & _FORBIDDEN_REPOSITORY_KEYS:
 blame_ownership = define_asset_job(
     "blame_ownership",
     selection=AssetSelection.assets(*REPOSITORY_ASSETS),
-    description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
+    description="Weekly step 2 of 4 (T2.x): blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 
 defs = Definitions(

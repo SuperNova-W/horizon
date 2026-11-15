@@ -80,6 +80,9 @@ def _resolve_as_of(value: Optional[str]) -> datetime:
     deps=[
         AssetKey(["horizon_gt_features", "persist_project_sources"]),
         AssetKey(["horizon_gt_features", "pipeline_run_completed"]),
+        # ranking_run reads the projects publication pointer (T4.4 delivery); in a
+        # combined run the same cycle's project publication must land first.
+        AssetKey(["horizon_projects", "publish_projects"]),
     ],
     group_name="20_ranking_setup",
     kinds={"postgres"},
