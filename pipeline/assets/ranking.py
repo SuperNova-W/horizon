@@ -24,7 +24,7 @@ from ..ranking.members import (
     select_ranked_members,
     tech_lead_selection_evidence,
 )
-from ..ranking.rubric import load_rubric
+from ..ranking.rubric import DEFAULT_RUBRIC_VERSION, load_rubric
 from ..ranking.sources import check_source_freshness
 from ..storage import PostgresResource
 
@@ -127,7 +127,7 @@ def ranking_run(
                 )
             effective_rubric_version = (
                 config.rubric_version
-                or (existing.rubric_version if existing else "v1")
+                or (existing.rubric_version if existing else DEFAULT_RUBRIC_VERSION)
             )
             loaded = load_rubric(effective_rubric_version)
             store.upsert_rubric(connection, loaded)

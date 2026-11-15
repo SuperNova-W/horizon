@@ -111,6 +111,11 @@ class LoadedRubric:
         return self.rubric.version
 
 
+# Rubric used when a run does not name one. v2 is v1 without the survey buckets
+# (surveys are ignored until the survey source is live).
+DEFAULT_RUBRIC_VERSION = "v2"
+
+
 def load_rubric(version: str = "v1", path: Path | None = None) -> LoadedRubric:
     """Read, validate and hash one rubric file.
 

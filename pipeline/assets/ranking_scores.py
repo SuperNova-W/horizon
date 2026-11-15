@@ -58,6 +58,27 @@ def _load_score_input(connection, run_id: str, rubric: Rubric):
     return members, groups, member_roles, derived
 
 
+def _drop_metrics_outside_rubric(connection, run_id: str, rubric) -> int:
+    """Remove metric rows the run's rubric does not score.
+
+    Upstream metric assets compute every known metric (for example survey
+    ratings). A rubric version can leave some out (v2 ignores surveys), so the
+    unused rows are removed from this non-final run before scoring; every
+    later check then sees exactly the rubric's metrics.
+    """
+    removed = 0
+    for role, spec in rubric.roles.items():
+        removed += connection.execute(
+            """DELETE FROM horizon_ranking.metric_values v
+               USING horizon_ranking.ranked_members m
+               WHERE v.ranking_run_id=%s AND m.ranking_run_id=v.ranking_run_id
+                 AND m.authentik_user_pk=v.authentik_user_pk AND m.project_pk=v.project_pk
+                 AND m.role=%s AND NOT (v.metric_key = ANY(%s))""",
+            (run_id, role, sorted(_role_metric_keys(spec))),
+        ).rowcount
+    return removed
+
+
 def _write_scores(connection, run_id: str, members, groups, rubric):
     scores_by_identity: dict[tuple[str, str], MemberScore] = {}
     for (role, _group), rows in groups.items():
@@ -254,6 +275,7 @@ def member_scores(context: AssetExecutionContext, postgres: PostgresResource) ->
                 return count
             if run.status != "running" or run.is_final:
                 raise ValueError("Only a non-final running ranking run can be scored.")
+            _drop_metrics_outside_rubric(connection, run.ranking_run_id, rubric)
             members, groups, _roles, derived = _load_score_input(connection, run.ranking_run_id, rubric)
             _write_scores(connection, run.ranking_run_id, members, groups, rubric)
             null_count = connection.execute("SELECT count(*) FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND raw_value IS NULL", (run.ranking_run_id,)).fetchone()[0]
