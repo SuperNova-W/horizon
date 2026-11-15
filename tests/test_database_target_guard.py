@@ -7,6 +7,7 @@ from pipeline.database_target_guard import validate_local_test_database
 
 
 @pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55491/horizon_full_integration",
     "postgresql://postgres@127.0.0.1:55448/horizon_verify",
     "postgresql://postgres@localhost:55452/horizon_ranking_verify",
     "postgresql://postgres@127.0.0.1:55455/horizon_t42_agent",
