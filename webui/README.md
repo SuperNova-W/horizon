@@ -17,6 +17,8 @@ From the **TechOps repository root**:
 
 Open <http://127.0.0.1:5174>. This is a separate port from People Portal. No Supabase, credentials, `.env`, or backend service is required. The checked-in npm lockfile is installed with `npm ci`; other targets run that prerequisite automatically. Stop the server before reinstalling dependencies in another terminal.
 
+For a local API on a port other than 8054, set `VITE_HORIZON_API_PROXY_TARGET` to its loopback origin when starting Vite (for example, `VITE_HORIZON_API_PROXY_TARGET=http://127.0.0.1:8067`). The development proxy defaults to 8054 when unset. This setting is for local development only; do not put credentials in it.
+
 ```sh
 ./nx build horizonui
 ./nx run horizonui:typecheck

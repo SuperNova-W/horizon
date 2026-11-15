@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react-swc'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ command, mode, isPreview }) => {
+  const apiProxyTarget =
+    process.env.VITE_HORIZON_API_PROXY_TARGET ?? 'http://127.0.0.1:8054'
   const allowed = command === 'serve' && !isPreview && mode === 'development'
   const requested =
     (process.env.VITE_HORIZON_DEMO ?? loadEnv(mode, process.cwd(), 'VITE_').VITE_HORIZON_DEMO) ===
@@ -54,7 +56,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       host: '127.0.0.1',
       port: 5174,
       strictPort: true,
-      proxy: { '/api': { target: 'http://127.0.0.1:8054', changeOrigin: false } },
+      proxy: { '/api': { target: apiProxyTarget, changeOrigin: false } },
     },
     preview: { host: '127.0.0.1', port: 4174, strictPort: true },
   }
