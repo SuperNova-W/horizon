@@ -26,7 +26,7 @@ class FindingProposal(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     finding_type: Literal["milestone_risk", "uncovered_scope", "unplanned_work", "evidence_gap", "other"]
     severity: Literal["info", "warning", "critical"]
-    summary: str = Field(min_length=1)
+    summary: str = Field(min_length=1, max_length=1000)
     task_keys: list[str]
     pr_refs: list[PrReference]
 
@@ -37,7 +37,12 @@ class FindingOutput(BaseModel):
 
 
 def tool_spec() -> dict[str, Any]:
-    """Claude schema. Local semantic caps are checked as a whole after parsing."""
+    """Claude schema. Local semantic caps are checked as a whole after parsing.
+
+    Strict tool schemas reject maxItems, maxLength and minimum, so the
+    five-finding cap, summary length and PR number range are enforced only by
+    validate_tool_output.
+    """
     return {
         "name": "record_sow_findings",
         "description": "Return at most five cautious, evidence-cited SOW observations.",
@@ -45,20 +50,20 @@ def tool_spec() -> dict[str, Any]:
         "input_schema": {
             "type": "object", "additionalProperties": False,
             "required": ["findings"],
-            "properties": {"findings": {"type": "array", "maxItems": MAX_FINDINGS,
+            "properties": {"findings": {"type": "array",
                 "items": {"type": "object", "additionalProperties": False,
                     "required": ["finding_type", "severity", "summary", "task_keys", "pr_refs"],
                     "properties": {
                         "finding_type": {"type": "string", "enum": sorted(FINDING_TYPES)},
                         "severity": {"type": "string", "enum": sorted(SEVERITIES)},
-                        "summary": {"type": "string", "maxLength": 1000},
+                        "summary": {"type": "string"},
                         "task_keys": {"type": "array", "items": {"type": "string"}},
                         "pr_refs": {"type": "array", "items": {"type": "object",
                             "additionalProperties": False,
                             "required": ["organization", "repository", "number"],
                             "properties": {"organization": {"type": "string"},
                                 "repository": {"type": "string"},
-                                "number": {"type": "integer", "minimum": 1}}}},
+                                "number": {"type": "integer"}}}},
                     }}}},
         },
     }

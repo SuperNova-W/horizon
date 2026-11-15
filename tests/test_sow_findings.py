@@ -86,7 +86,12 @@ def test_tool_schema_is_strict_and_caps_findings():
     schema = tool_spec()
     assert schema["name"] == "record_sow_findings"
     assert schema["strict"] is True
-    assert schema["input_schema"]["properties"]["findings"]["maxItems"] == 5
+    # Strict schemas reject maxItems; the cap is enforced after parsing.
+    assert "maxItems" not in schema["input_schema"]["properties"]["findings"]
+    too_many = {"findings": [{"finding_type": "other", "severity": "info", "summary": "x",
+                              "task_keys": [], "pr_refs": []}] * 6}
+    with pytest.raises(ValueError):
+        validate_tool_output(too_many, allowed_task_keys=set(), allowed_pr_refs=set())
     assert schema["input_schema"]["additionalProperties"] is False
 
 
