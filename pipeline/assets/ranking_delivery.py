@@ -130,14 +130,24 @@ def delivery_metrics(context: AssetExecutionContext, postgres: PostgresResource)
         members = connection.execute("""SELECT authentik_user_pk,project_pk,role FROM horizon_ranking.ranked_members
             WHERE ranking_run_id=%s ORDER BY project_pk,authentik_user_pk""", (run.ranking_run_id,)).fetchall()
         if run.status != "running" or run.is_final:
-            prior = connection.execute("""SELECT authentik_user_pk,project_pk,array_agg(metric_key)
-                FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)
-                GROUP BY authentik_user_pk,project_pk""", (run.ranking_run_id,list(ALL_KEYS))).fetchall()
+            prior = connection.execute("""SELECT authentik_user_pk,project_pk,metric_key,raw_value,missing_reason
+                FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)""",
+                (run.ranking_run_id,list(ALL_KEYS))).fetchall()
             expected = {(u,p):_role_keys(role) for u,p,role in members}
-            actual = {(u,p):set(keys) for u,p,keys in prior}
+            actual = {}
+            for user,project,key,_value,_reason in prior:
+                actual.setdefault((user,project),set()).add(key)
             if actual != expected:
                 raise RuntimeError("Terminal ranking run has incomplete T4.4 metrics; refusing immutable replay.")
-            return sum(map(len, actual.values()))
+            context.add_output_metadata({
+                "ranking_run_id":MetadataValue.text(run.ranking_run_id),
+                "persisted_rows":MetadataValue.int(len(prior)),
+                "ranked_members":MetadataValue.int(len(members)),
+                "null_rows":MetadataValue.int(sum(row[3] is None for row in prior)),
+                "null_reasons":MetadataValue.json(dict(Counter(row[4] for row in prior if row[3] is None and row[4]))),
+                "retry":MetadataValue.text("read-only terminal replay"),
+            })
+            return len(prior)
         store.assert_run_writable(connection, run.ranking_run_id)
         project_inputs, _ = _selected_project_inputs(connection, run)
         out = []

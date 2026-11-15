@@ -64,10 +64,26 @@ def test_null_project_run_writes_only_own_keys_and_terminal_replay_is_read_only(
             assert all(value is None and reason=="no_sow" for _,key,value,reason in rows if key in {
                 "verified_completion","on_time_rate","team_verified_completion","team_on_time_rate"})
             assert db.execute("SELECT raw_value FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key='prs_reviewed'",(run_id,)).fetchone()[0]==2
+            before_replay = db.execute("""SELECT authentik_user_pk,metric_key,raw_value,missing_reason
+                FROM horizon_ranking.metric_values WHERE ranking_run_id=%s ORDER BY authentik_user_pk,metric_key""",
+                (run_id,)).fetchall()
             db.execute("UPDATE horizon_ranking.ranking_runs SET status='scored' WHERE ranking_run_id=%s",(run_id,))
         replay = _run(url,dagster_id)
         assert replay.success
+        event = next(event for event in replay.get_asset_materialization_events()
+                     if event.asset_key.to_user_string()=="horizon_ranking/delivery_metrics")
+        metadata = event.event_specific_data.materialization.metadata
+        assert metadata["ranking_run_id"].value==run_id
+        assert metadata["persisted_rows"].value==4
+        assert metadata["ranked_members"].value==2
+        assert metadata["null_rows"].value==4
+        assert metadata["null_reasons"].value=={"no_sow":4}
+        assert metadata["retry"].value=="read-only terminal replay"
         with psycopg.connect(url) as db:
+            after_replay = db.execute("""SELECT authentik_user_pk,metric_key,raw_value,missing_reason
+                FROM horizon_ranking.metric_values WHERE ranking_run_id=%s ORDER BY authentik_user_pk,metric_key""",
+                (run_id,)).fetchall()
+            assert after_replay==before_replay
             db.execute("DELETE FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key='on_time_rate'",(run_id,))
         rejected = _run(url,dagster_id)
         assert not rejected.success
