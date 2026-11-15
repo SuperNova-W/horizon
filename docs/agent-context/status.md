@@ -32,6 +32,18 @@ ONLY future T5.8 publication ledger/summary/timeline is a named fixture; full ac
 ranking input and whole-pipeline gates remain open. Existing sources/components/identities reused;
 no live schema, external API, hosting or remote operations. Root bundle/integration handoff follows.
 
+## T5.7 independent acceptance — 2026-11-15
+
+Master and required Sol approve final ea7c4bcb4a09f5cadda976d9cda01a9739bc8d3c, basebf52db4.
+Master full432/zero skips/build/Ruff and3independent hand probes pass. Sol retains431baseline plus
+final17affected/probes, actual parent/subset SQL and six original native horizontal Dagster views.
+Master retained actual business69bb8e08-3873-43e1-81d4-97bd69bb72d7 → subsetc8ae8af4-5e6b-4496-a4ee-bd66183c86a2:
+48rows/6projects/19NULLs/oneweek,12peerkeys preserved and rollback verified; no child business rows.
+Only eligible evidence counter was repaired by the same owner after Sol found it counted ineligible rows.
+No numeric formula changed. Current activity/roster limitations, actual health/publish/fullweekly and
+final whole-project graph readability gates remain open. Evidence T5_7_MASTER_REVIEW.md and
+track5/T5.7-BOSS-FINAL.md. No live/remote/hosting operation.
+
 ## T5.7 ownership/capacity metrics — feature implementation locally verified (2026-11-14)
 
 Branch `t5-7-project-ownership`, based on `bf52db4d6d6b0092a3ac020592cd0b8e55ee0467`, adds

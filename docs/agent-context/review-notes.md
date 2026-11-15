@@ -944,3 +944,11 @@ or existing retained publication data may be reset. Taran's existing project pag
 Today uses UTC date-only boundaries; keep publisher order, put marker before first dated today/future
 task or after last dated task if all past, omit when all undated. Duplicate task keys retain one stable
 first-match anchor and distinct task-ID React keys. Actual T5.8 publisher integration remains open.
+
+## T5.7 independent acceptance closure — 2026-11-15
+
+Same owner repaired ineligible-summary evidence counts; Master full432/0skip and3hand probes plus
+Sol431baseline/final17affected/actual SQL/native views pass. Immutable business-parent replacement
+retains peer keys, fails corruption and rolls back partial inserts. Master retained48rows/19NULLs and
+separate subset execution. Latest-state activity/current roster caveat remains, and the actualT58/full
+weekly/final global readability gate is explicitly not inferred from this feature acceptance.
