@@ -599,18 +599,28 @@ Final source codea610b399 approved by SolBoss3 and Master. Root208pipeline/0skip
   anon` in a read-only transaction. It verifies the exact projection, no private-schema SELECT,
   and no write path. No new role or private-schema grant was added by production DDL; the fixture
   creates its local anon test role only to exercise the existing serving contract.
-- Full `./nx run horizon-dag:check` completed build and Ruff clean with 292 passed and zero
-  skips. The existing T4.5 test fixture guard was extended, with Root approval, to accept the
+- Full `./nx run horizon-dag:check` initially completed build and Ruff clean with 292 passed and
+  zero skips. The existing T4.5 test fixture guard was extended, with Root approval, to accept the
   exact three T5.4 actor fixture pairs alongside its original T4.5 pairs. This is test-only shared
   fixture routing; the production guard/schema are unchanged. The T4.5 DB test ran against this
   worker's own fixture DB (55482), and its exact-pair, cross-pair rejection, and no-connect guard
   tests passed; combined targeted T4.5/T5.4 tests: 39 passed. The captured full check is
   `horizon-land/t5-4-full-gates-final.log`.
-- Fresh registered T5.4 DB acceptance passed and printed Dagster run
-  `b995733f-d253-47e5-a26b-b80214d9db1a`: 2 actual parsed tasks, 1 match, 2 status rows, with
-  both SQL integrity checks passing; retry and injected rollback assertions also passed. Output:
-  `horizon-land/t5-4-acceptance.log`. T5.4 is pending independent Boss5/Root review; no bundle,
-  push, PR, merge or upstream status update was performed.
+- First independent Boss5 review found two contract counterexamples. Fixes bind matching output
+  to project-run ID, season/as_of/source_runs, and a SHA-256 selected-task snapshot; status rejects
+  missing/foreign/stale scope, requires valid proposal task IDs, exactly reconciles match keys,
+  confidence and reasons to persisted same-run SQL rows before writes, and rechecks those facts
+  under the project-run lock. Status derives only from persisted matches. Actual T5.3→T5.4 A→B
+  regression verifies a stale payload cannot create rows, missing/tampered scope and altered
+  matches cannot mutate the original rows, and a valid same-run retry still succeeds. Rationale
+  deterministically includes only proposals with the winning completion value, excluding losing
+  batch no-evidence claims; added response-order and open-only/downgrade fixtures.
+- The revised full `./nx run horizon-dag:check` passed build and Ruff with 294 tests, zero skips.
+  Fresh registered DB acceptance printed run `a1674e23-4c78-4911-b2fb-0d70df000a74`: 2 actual
+  parsed tasks, 1 match, 2 status rows; both SQL integrity checks passed, as did retry and injected
+  rollback assertions. Logs: `horizon-land/t5-4-review1-full-gates.log` and
+  `horizon-land/t5-4-review1-acceptance.log`. T5.4 awaits re-review; no push, PR, merge or upstream
+  status update was performed.
 - Approved spec drift: carry validated T5.3 SOW assignees into status owners even without matched
   PR delivery evidence, then union canonical merged PR/commit contributors. Approved Root serving
   boundary drift: add the curated pending-override view and its anon SELECT grant. T6.7 remains

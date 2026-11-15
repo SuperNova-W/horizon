@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from dagster import DagsterInstance, materialize
+from dagster import DagsterInstance, Failure, materialize
 from psycopg.types.json import Jsonb
 from reportlab.pdfgen import canvas
 
@@ -152,6 +152,41 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         result=materialize(ASSETS,resources=resources,run_config=run_config,instance=instance,raise_on_error=False)
     assert result.success,result.all_events
     run_id=result.run_id
+    matching_payload=result.output_for_node("horizon_projects__sow_task_matches")
+    prior_record=result.output_for_node("horizon_projects__project_run")
+    # A true subset rerun must not accept matching IO from another run even
+    # when both runs select the same project, source snapshot and task set.
+    foreign_run_id=str(uuid4())
+    with psycopg.connect(url) as conn:
+        conn.execute("""INSERT INTO horizon_projects.project_runs(run_id,season_type,season_year,as_of,source_runs,status)
+          VALUES(%s,%s,%s,%s,%s,'running')""",
+          (foreign_run_id,prior_record.season_type,prior_record.season_year,prior_record.as_of,
+           Jsonb(prior_record.source_runs)))
+    foreign_record=ProjectRun(foreign_run_id,prior_record.season_type,prior_record.season_year,
+                              prior_record.as_of,prior_record.source_runs,"running")
+    with pytest.raises(Failure,match="different run/task snapshot"):
+        sow_task_status.op.compute_fn.decorated_fn(_context(foreign_run_id),foreign_record,{"tasks":2},
+                                                    matching_payload,PostgresResource(database_url=url))
+    wrong_scope={**matching_payload,"provenance":{**matching_payload["provenance"],"task_fingerprint":"subset"}}
+    with pytest.raises(Failure,match="different run/task snapshot"):
+        sow_task_status.op.compute_fn.decorated_fn(_context(run_id),prior_record,{"tasks":1},wrong_scope,
+                                                    PostgresResource(database_url=url))
+    wrong_run={**matching_payload,"provenance":{**matching_payload["provenance"],"run_id":foreign_run_id}}
+    with pytest.raises(Failure,match="different run/task snapshot"):
+        sow_task_status.op.compute_fn.decorated_fn(_context(run_id),prior_record,{"tasks":2},wrong_run,
+                                                    PostgresResource(database_url=url))
+    wrong_matches={**matching_payload,"validated_matches":[]}
+    with pytest.raises(Failure,match="does not reconcile"):
+        sow_task_status.op.compute_fn.decorated_fn(_context(run_id),prior_record,{"tasks":2},wrong_matches,
+                                                    PostgresResource(database_url=url))
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_task_status WHERE run_id=%s",(run_id,)).fetchone()[0]==2
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_task_matches WHERE run_id=%s",(foreign_run_id,)).fetchone()[0]==0
+        assert conn.execute("SELECT count(*) FROM horizon_projects.sow_task_status WHERE run_id=%s",(foreign_run_id,)).fetchone()[0]==0
+    missing_provenance={key:value for key,value in matching_payload.items() if key!="provenance"}
+    with pytest.raises(Failure,match="different run/task snapshot"):
+        sow_task_status.op.compute_fn.decorated_fn(_context(run_id),prior_record,{"tasks":2},missing_provenance,
+                                                    PostgresResource(database_url=url))
     assert len([c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_breakdown"])==1
     matching_calls=[c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_match"]
     assert len(matching_calls)==2
@@ -223,14 +258,8 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
     assert replay_match["matches"]==1
     # A later status-row fault rolls back every row in that asset transaction.
     with psycopg.connect(url) as conn:
-        tasks=[{"task_id":str(row[0]),"task_key":row[1],"due_date":None,"assignee_pks":[]}
-               for row in conn.execute("SELECT task_id,task_key FROM horizon_projects.sow_tasks WHERE project_pk=%s ORDER BY task_key",(project_pk,)).fetchall()]
         selected_task_count=len(_selected_tasks(conn,record))
-    api_task=next(t for t in tasks if t["task_key"]=="API-1")
-    matches=[{"task_id":api_task["task_id"],"organization":org,"repository":repo,"pr_number":number,
-              "confidence":"medium","reason":"PR title and merged commit implement the API."}]
-    proposals=[{"task_id":api_task["task_id"],"completion":"done","rationale":"Merged implementation covers acceptance criteria."}]
-    match_input={"validated_matches":matches,"completion_proposals":proposals}
+    match_input=replay_match
     class _FailSecondInsert:
         def __init__(self, conn): self.conn,self.inserts=conn,0
         def execute(self, query, params=None):
@@ -257,4 +286,3 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         conn.execute("UPDATE horizon_projects.project_runs SET status='computed' WHERE run_id=%s",(run_id,))
     with pytest.raises(Exception,match="not mutable"):
         sow_task_status.op.compute_fn.decorated_fn(_context(run_id),record,{"tasks":selected_task_count},match_input,PostgresResource(database_url=url))
-

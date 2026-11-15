@@ -77,6 +77,38 @@ def test_completion_confidence_timeline_and_assignee_retention():
     assert result.completed_at is None
 
 
+def test_winning_completion_rationale_excludes_losing_no_evidence_batch():
+    task = {"task_id": "t", "task_key": "API-1", "due_date": None, "assignee_pks": []}
+    key = ("org", "repo", 1)
+    pr = {key: {"organization": "org", "repository": "repo", "number": 1,
+                "merged": True, "merged_at": AS_OF, "state": "closed", "author_pk": "user-1"}}
+    matches = [{"task_id": "t", "organization": "org", "repository": "repo", "pr_number": 1,
+                "confidence": "high", "reason": "Merged implementation."}]
+    proposals = [{"task_id": "t", "completion": "done", "rationale": "Merged API meets acceptance."},
+                 {"task_id": "t", "completion": "not_done", "rationale": "No eligible pull request evidence was found."},
+                 {"task_id": "t", "completion": "done", "rationale": "Merged API meets acceptance."}]
+    first = _status(task, proposals, matches, pr)
+    reversed_result = _status(task, list(reversed(proposals)), matches, pr)
+    assert first == reversed_result
+    assert first.completion == "done"
+    assert first.rationale == "Merged API meets acceptance.; Merged implementation."
+
+
+def test_open_only_downgraded_completion_uses_supporting_rationale():
+    task = {"task_id": "t", "task_key": "API-1", "due_date": None, "assignee_pks": []}
+    key = ("org", "repo", 1)
+    open_pr = {key: {"organization": "org", "repository": "repo", "number": 1,
+                     "merged": False, "merged_at": None, "state": "open", "author_pk": "user-1"}}
+    matches = [{"task_id": "t", "organization": "org", "repository": "repo", "pr_number": 1,
+                "confidence": "medium", "reason": "Open API implementation PR."}]
+    proposals = [{"task_id": "t", "completion": "partial", "rationale": "Open API is in progress."},
+                 {"task_id": "t", "completion": "not_done", "rationale": "No eligible pull request evidence was found."}]
+    result = _status(task, proposals, matches, open_pr)
+    assert result.completion == "partial"
+    assert "Open API is in progress." in result.rationale
+    assert "No eligible pull request evidence" not in result.rationale
+
+
 def test_mixed_open_and_merged_matches_use_latest_eligible_merge_and_high_evidence():
     task = {"task_id": "t", "task_key": "API-1", "due_date": date(2026, 11, 13), "assignee_pks": []}
     key1, key2 = ("org", "repo", 1), ("org", "repo", 2)

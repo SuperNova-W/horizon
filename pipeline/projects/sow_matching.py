@@ -164,7 +164,11 @@ def build_status(task: dict[str, Any], matches: list[dict[str, Any]], prs: dict[
         if p.get("author_pk") in roster:
             owners.add(p["author_pk"])
         owners.update(linked_owners.get((p["organization"], p["repository"], p["number"]), set()) & roster)
-    reason_bits = sorted(set(p["rationale"] for p in proposals if p.get("rationale")))
+    # Only rationales that support the selected proposal may explain status.
+    # In particular, a no-evidence response from another PR batch must not
+    # contradict the winning completion from a batch with eligible evidence.
+    supporting_proposals = [p for p in proposals if p["completion"] == completion]
+    reason_bits = sorted(set(p["rationale"] for p in supporting_proposals if p.get("rationale")))
     reason_bits.extend(sorted(set(m["reason"] for m in eligible)))
     reason = "; ".join(dict.fromkeys(reason_bits)) or "No eligible pull request evidence was found."
     completed_at = max((p["merged_at"] for p in merged_eligible

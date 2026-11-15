@@ -545,6 +545,58 @@ def _selected_tasks(connection, project_run: ProjectRun) -> list[dict[str, Any]]
     return [dict(zip(names, row)) for row in rows]
 
 
+def _matching_provenance(project_run: ProjectRun, tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Bind in-memory model output to one immutable project run and task snapshot."""
+    task_scope = sorted((str(t["project_pk"]), str(t["task_id"]), t["task_key"],
+                         str(t["breakdown_id"])) for t in tasks)
+    task_fingerprint = hashlib.sha256(json.dumps(task_scope, separators=(",", ":"),
+        ensure_ascii=False).encode("utf-8")).hexdigest()
+    return {"run_id": project_run.run_id, "season_type": project_run.season_type,
+            "season_year": project_run.season_year, "as_of": project_run.as_of.isoformat(),
+            "source_runs": dict(sorted(project_run.source_runs.items())),
+            "task_fingerprint": task_fingerprint}
+
+
+def _validated_status_input(payload: Any, project_run: ProjectRun, tasks: list[dict[str, Any]],
+                            match_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fail closed unless matching IO belongs to this run and matches persisted SQL facts."""
+    if not isinstance(payload, dict) or payload.get("provenance") != _matching_provenance(project_run, tasks):
+        raise Failure(description="SOW matching output is missing or belongs to a different run/task snapshot.")
+    task_ids = {str(task["task_id"]) for task in tasks}
+
+    def canonical_matches(rows: Any) -> list[tuple[str, str, str, int, str, str]]:
+        if not isinstance(rows, list):
+            raise Failure(description="SOW matching output has invalid match facts.")
+        result = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise Failure(description="SOW matching output has invalid match facts.")
+            task_id, organization, repository = row.get("task_id"), row.get("organization"), row.get("repository")
+            number, confidence, reason = (row.get("pr_number"), row.get("confidence"), row.get("reason"))
+            if (not isinstance(task_id, str) or task_id not in task_ids or
+                    not isinstance(organization, str) or not isinstance(repository, str) or
+                    isinstance(number, bool) or not isinstance(number, int) or number <= 0 or
+                    not isinstance(confidence, str) or confidence not in {"low", "medium", "high"} or
+                    not isinstance(reason, str)):
+                raise Failure(description="SOW matching output has out-of-scope or malformed match facts.")
+            result.append((task_id, organization, repository, number, confidence, reason))
+        return sorted(result)
+
+    if canonical_matches(payload.get("validated_matches")) != canonical_matches(match_rows):
+        raise Failure(description="SOW matching output does not reconcile to this run's persisted matches.")
+    proposals = payload.get("completion_proposals")
+    if not isinstance(proposals, list):
+        raise Failure(description="SOW matching output has invalid completion provenance.")
+    for proposal in proposals:
+        if (not isinstance(proposal, dict) or not isinstance(proposal.get("task_id"), str) or
+                proposal["task_id"] not in task_ids or
+                not isinstance(proposal.get("completion"), str) or
+                proposal["completion"] not in {"done", "partial", "not_done"} or
+                not isinstance(proposal.get("rationale"), str) or not proposal["rationale"].strip()):
+            raise Failure(description="SOW completion proposal is outside this run's selected task set.")
+    return proposals
+
+
 def _candidate_prs(connection, project_run: ProjectRun, project_pk: str) -> list[dict[str, Any]]:
     project = connection.execute(
         "SELECT window_start,window_end FROM horizon_gt_features.projects WHERE project_pk=%s AND archived=FALSE",
@@ -684,7 +736,8 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
             "unmatched_tasks": selected_tasks-matched_tasks,
             "candidate_prs": sum(map(len, prs_by_project.values())), "warnings": len(warnings),
             "validated_matches": merged, "completion_proposals": all_proposals,
-            "candidate_prs_by_project": prs_by_project}
+            "candidate_prs_by_project": prs_by_project,
+            "provenance": _matching_provenance(project_run, tasks)}
 
 
 def _group_tasks(tasks):
@@ -712,7 +765,11 @@ def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow
         persisted = connection.execute("""SELECT task_id,organization,repository,pr_number,confidence,reason
             FROM horizon_projects.sow_task_matches WHERE run_id=%s ORDER BY task_id,organization,repository,pr_number""",
             (project_run.run_id,)).fetchall()
-        match_rows = [dict(zip(("task_id","organization","repository","pr_number","confidence","reason"), row)) for row in persisted]
+        match_rows = [dict(zip(("task_id","organization","repository","pr_number","confidence","reason"), row))
+                      for row in persisted]
+        for row in match_rows:
+            row["task_id"] = str(row["task_id"])
+        completion_proposals = _validated_status_input(sow_task_matches, project_run, tasks, match_rows)
         prs_by_project = {pk: _candidate_prs(connection, project_run, pk) for pk in sorted({t["project_pk"] for t in tasks})}
         overrides = connection.execute("""SELECT DISTINCT ON (o.task_id) o.task_id,o.completion,o.owner_pks,o.reason,o.override_id,o.set_at
             FROM horizon_projects.sow_task_overrides o JOIN horizon_projects.sow_tasks t USING (task_id)
@@ -720,7 +777,7 @@ def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow
         roster_rows = connection.execute("""SELECT project_pk,authentik_user_pk FROM horizon_gt_features.project_members
             WHERE project_pk=ANY(%s) ORDER BY project_pk,authentik_user_pk""", (list({t["project_pk"] for t in tasks}),)).fetchall() if tasks else []
     proposal_by_task: dict[str, list[dict[str, Any]]] = {}
-    for proposal in sow_task_matches.get("completion_proposals", []):
+    for proposal in completion_proposals:
         proposal_by_task.setdefault(proposal["task_id"], []).append(proposal)
     override_by_task = {str(r[0]): {"completion": r[1], "owner_pks": list(r[2]) if r[2] is not None else None,
                                     "reason": r[3], "override_id": str(r[4]), "set_at": r[5]} for r in overrides}
@@ -736,11 +793,24 @@ def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow
             linked_by_project.setdefault(project_pk, {})[key] = {c["author_pk"] for c in pr["commit_messages"] if c["author_pk"]}
     statuses = []
     for task in tasks:
-        statuses.append(build_status(task, sow_task_matches.get("validated_matches", match_rows), pr_lookup, proposal_by_task.get(str(task["task_id"]), []),
+        statuses.append(build_status(task, match_rows, pr_lookup, proposal_by_task.get(str(task["task_id"]), []),
             as_of=project_run.as_of, linked_owners=linked_by_project.get(task["project_pk"], {}),
             roster=roster_by_project.get(task["project_pk"], set()), override=override_by_task.get(str(task["task_id"]))))
     with postgres.connect() as connection:
         _lock_project_run(connection, project_run)
+        current_tasks = _selected_tasks(connection, project_run)
+        current_rows = connection.execute("""SELECT task_id,organization,repository,pr_number,confidence,reason
+            FROM horizon_projects.sow_task_matches WHERE run_id=%s ORDER BY task_id,organization,repository,pr_number""",
+            (project_run.run_id,)).fetchall()
+        current_matches = [dict(zip(("task_id","organization","repository","pr_number","confidence","reason"), row))
+                          for row in current_rows]
+        for row in current_matches:
+            row["task_id"] = str(row["task_id"])
+        if _matching_provenance(project_run, current_tasks) != _matching_provenance(project_run, tasks):
+            raise Failure(description="Selected SOW task snapshot changed before status writes.")
+        _validated_status_input(sow_task_matches, project_run, current_tasks, current_matches)
+        if current_matches != match_rows:
+            raise Failure(description="Persisted matching facts changed before status writes.")
         connection.execute("DELETE FROM horizon_projects.sow_task_status WHERE run_id=%s", (project_run.run_id,))
         for row in statuses:
             connection.execute("""INSERT INTO horizon_projects.sow_task_status

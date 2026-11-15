@@ -110,7 +110,7 @@ checks. `weekly_projects` depends on both assets and checks. Deterministic postp
 matches across 150-PR batches, derives completion/evidence/timeline/owners, preserves T5.3 SOW
 assignees on unfinished tasks, and applies only the latest override at or before `as_of`.
 
-The full pipeline check passed build, Ruff and 292 tests with zero skips. The existing T4.5 fixture
+The full pipeline check passed build, Ruff and 294 tests with zero skips. The existing T4.5 fixture
 test guard now accepts the three exact T5.4 actor fixture pairs in addition to its original T4.5
 pairs; this approved test-infrastructure-only extension let the T4.5 actual fixture test run
 against this worker's own 55482 fixture DB. No production guard or schema behavior changed. The
@@ -123,10 +123,20 @@ read-only `anon`, including private-schema denial and write denial. No real Anth
 database, paid service, hosting, deployment, push, PR or tracker write was used. Independent
 Boss5/Root review is still pending; this is not a complete project publisher claim.
 
-Actual registered DB acceptance run `b995733f-d253-47e5-a26b-b80214d9db1a` persisted 2 parsed
+Independent review counterexamples were fixed: status matching IO now carries run/scope/task-set
+provenance, is reconciled against the current run's persisted match rows before writes and again
+under the project-run lock, and status derives only from persisted facts. Foreign-run, absent or
+tampered provenance and altered in-memory matches fail closed without changing existing rows.
+Completion rationale now includes only proposals supporting the selected outcome, with stable
+deduplication. Regressions cover losing-batch no-evidence rationale, open-only downgrades, an
+actual parsed T5.3→T5.4 A→B stale-payload subset rerun, missing/tampered provenance, no mutation,
+and a valid same-run idempotent retry.
+
+Fresh registered DB acceptance run `a1674e23-4c78-4911-b2fb-0d70df000a74` persisted 2 parsed
 tasks, 1 matching row and 2 status rows; both blocking SQL integrity checks passed. The full
-`horizon-dag:check` output is captured at `horizon-land/t5-4-full-gates-final.log`, and the
-fresh focused acceptance output at `horizon-land/t5-4-acceptance.log`.
+`horizon-dag:check` output is captured at `horizon-land/t5-4-review1-full-gates.log` (294 passed,
+zero skips, build/Ruff clean); the focused acceptance output is at
+`horizon-land/t5-4-review1-acceptance.log`.
 
 Approved test-infrastructure drift: extend only the T4.5 test fixture allowlist with the exact
 T5.4 fixture pairs (55482/`horizon_t54_feature_fixture`, 55483/`horizon_t54_boss_fixture`,
