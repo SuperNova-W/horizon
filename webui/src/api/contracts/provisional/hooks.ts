@@ -184,6 +184,7 @@ export function usePublishedShortlistCandidates(
     minCoverage: number
     projectPk: string
     minTenure: number
+    valid: boolean
     limit: number
     offset: number
   },
@@ -197,7 +198,7 @@ export function usePublishedShortlistCandidates(
         Object.entries(filters).map(([key, value]) => [key, String(value)]),
       ),
     },
-    available: Boolean(filters.season && filters.runId),
+    available: Boolean(filters.season && filters.runId && filters.valid),
     staleTime: 0,
     operation: capability?.shortlistCandidates({
       season: filters.season,

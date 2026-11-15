@@ -289,6 +289,16 @@
   line-height: 1.55;
 }
 
+.shortlist-validation {
+  color: var(--danger);
+  font-weight: 600;
+  margin: 0.75rem 0;
+}
+
+.shortlist-filters input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .shortlist-filters input {
   min-width: 8rem;
 }

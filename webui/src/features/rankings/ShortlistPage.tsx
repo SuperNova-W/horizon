@@ -39,11 +39,11 @@ function stableCompare(a: string, b: string) {
 }
 
 function parseMinimum(value: string | null, maximum: number, integer = false) {
-  if (value === null || value === '') return 0
+  if (value === null || value === '') return { value: 0, valid: true }
   const parsed = Number(value)
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > maximum || (integer && !Number.isInteger(parsed)))
-    return 0
-  return parsed
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)
+  const valid = decimal && Number.isFinite(parsed) && parsed >= 0 && parsed <= maximum && (!integer || Number.isSafeInteger(parsed))
+  return { value: valid ? parsed : 0, valid }
 }
 
 function bucketKeys(rows: readonly DraftT62Ranking[]) {
@@ -120,9 +120,18 @@ export function ShortlistPage() {
   const minScoreText = search.get('minScore') ?? ''
   const minCoverageText = search.get('minCoverage') ?? ''
   const minTenureText = search.get('minTenure') ?? ''
-  const minScore = parseMinimum(search.get('minScore'), 100)
-  const minCoverage = parseMinimum(search.get('minCoverage'), 1)
-  const minTenure = parseMinimum(search.get('minTenure'), Number.MAX_SAFE_INTEGER, true)
+  const parsedMinScore = parseMinimum(search.get('minScore'), 100)
+  const parsedMinCoverage = parseMinimum(search.get('minCoverage'), 1)
+  const parsedMinTenure = parseMinimum(search.get('minTenure'), Number.MAX_SAFE_INTEGER, true)
+  const minScore = parsedMinScore.value
+  const minCoverage = parsedMinCoverage.value
+  const minTenure = parsedMinTenure.value
+  const filtersValid = parsedMinScore.valid && parsedMinCoverage.valid && parsedMinTenure.valid
+  const invalidMinimums = [
+    !parsedMinScore.valid ? 'Minimum score must be a finite number from 0 to 100.' : '',
+    !parsedMinCoverage.valid ? 'Minimum coverage must be a finite number from 0 to 1.' : '',
+    !parsedMinTenure.valid ? 'Minimum tenure must be a nonnegative whole number.' : '',
+  ].filter(Boolean)
   const selector = search.get('run') ?? 'current'
   const offsetValue = Number(search.get('offset') ?? 0)
   const offset = Number.isSafeInteger(offsetValue) && offsetValue >= 0 ? offsetValue : 0
@@ -146,6 +155,7 @@ export function ShortlistPage() {
     minCoverage,
     projectPk,
     minTenure,
+    valid: filtersValid,
     limit: PAGE_SIZE,
     offset,
   })
@@ -161,7 +171,9 @@ export function ShortlistPage() {
   }, [search, setSearch])
 
   useEffect(() => {
-    if (seasons.length && (!urlSeason || !seasons.some((entry) => entry.season === urlSeason))) {
+    if (seasons.length && !urlSeason) {
+      update({ season }, false)
+    } else if (seasons.length && !seasons.some((entry) => entry.season === urlSeason)) {
       update({ season, run: 'current', projectPk: null })
       setPinned(null)
     }
@@ -170,12 +182,6 @@ export function ShortlistPage() {
     if ((!pinned || pinned.season !== season || pinned.selector !== selector) && selectedRun && season)
       setPinned({ season, selector, runId: selectedRun.runId })
   }, [pinned, season, selectedRun, selector])
-  useEffect(() => {
-    if (runs.isSuccess && selector !== 'current' && !selectedRun) {
-      update({ run: 'current', projectPk: null })
-      setPinned(null)
-    }
-  }, [runs.isSuccess, selectedRun, selector, update])
   useEffect(() => {
     if (projectPk && projectChoices.isSuccess && !projectChoices.data.some((project) => project.projectPk === projectPk))
       update({ projectPk: null })
@@ -192,7 +198,7 @@ export function ShortlistPage() {
 
   const page = candidates.data
   const coherent = Boolean(page && page.meta.runId === resolvedRunId)
-  const ready = Boolean(season && resolvedRunId && coherent)
+  const ready = Boolean(season && resolvedRunId && coherent && filtersValid)
   const exportReady = ready && selectedValuesMatch(selected.values(), season, resolvedRunId)
   const rows = ready ? page!.data : EMPTY_ROWS
   const selectedValues = [...selected.values()].sort((a, b) =>
@@ -279,14 +285,21 @@ export function ShortlistPage() {
           </select>
         </label>
         <label className="select-label">Minimum score
-          <input aria-label="Minimum score" type="number" min="0" max="100" step="any" value={minScoreText} onChange={(event) => update({ minScore: event.target.value })} />
+          <input aria-label="Minimum score" aria-invalid={!parsedMinScore.valid} aria-describedby={!parsedMinScore.valid ? 'shortlist-minimum-error' : undefined} type="number" min="0" max="100" step="any" value={minScoreText} onChange={(event) => update({ minScore: event.target.value })} />
         </label>
         <label className="select-label">Minimum coverage
-          <input aria-label="Minimum coverage" type="number" min="0" max="1" step="0.01" value={minCoverageText} onChange={(event) => update({ minCoverage: event.target.value })} />
+          <input aria-label="Minimum coverage" aria-invalid={!parsedMinCoverage.valid} aria-describedby={!parsedMinCoverage.valid ? 'shortlist-minimum-error' : undefined} type="number" min="0" max="1" step="0.01" value={minCoverageText} onChange={(event) => update({ minCoverage: event.target.value })} />
         </label>
         <label className="select-label">Minimum tenure (semesters)
-          <input aria-label="Minimum tenure" type="number" min="0" step="1" value={minTenureText} onChange={(event) => update({ minTenure: event.target.value })} />
+          <input aria-label="Minimum tenure" aria-invalid={!parsedMinTenure.valid} aria-describedby={!parsedMinTenure.valid ? 'shortlist-minimum-error' : undefined} type="number" min="0" step="1" value={minTenureText} onChange={(event) => update({ minTenure: event.target.value })} />
         </label>
+      </div>
+      {invalidMinimums.length > 0 && <p id="shortlist-minimum-error" className="shortlist-validation" role="alert" aria-live="assertive">{invalidMinimums.join(' ')}</p>}
+      <div className="shortlist-actions">
+        <span>{selected.size} selected</span>
+        <button className="button button-primary" type="button" onClick={exportCsv} disabled={!selected.size || !asOf || !exportReady}>
+          <Download size={16} aria-hidden="true" /> Export CSV
+        </button>
       </div>
       {semesters.isLoading ? <LoadingState label="Loading semesters" />
         : semesters.isError ? <ErrorState description={error(semesters.error)} onRetry={() => void semesters.refetch()} />
@@ -294,7 +307,8 @@ export function ShortlistPage() {
             : runs.isLoading ? <LoadingState label="Loading published runs" />
               : runs.isError ? <ErrorState description={error(runs.error)} onRetry={() => void runs.refetch()} />
                 : !runOptions.length ? <EmptyState title="No published rankings" description="There are no published ranking runs for this semester." />
-                  : !resolvedRunId ? <LoadingState label="Resolving published run" />
+                  : runs.isSuccess && selector !== 'current' && !selectedRun ? <EmptyState title="Published run unavailable" description="The selected published run is not available for this semester. Choose a listed run to continue." />
+                    : !resolvedRunId ? <LoadingState label="Resolving published run" />
                     : candidates.isLoading ? <LoadingState label="Loading shortlist candidates" />
                       : candidates.isError ? <ErrorState description={error(candidates.error)} onRetry={() => void candidates.refetch()} />
                         : page ? <>
@@ -305,12 +319,6 @@ export function ShortlistPage() {
                           </p>
                           {projectChoices.isError && <ErrorState description={`Could not load the complete project list. ${error(projectChoices.error)}`} onRetry={() => void projectChoices.refetch()} />}
                           {!ready ? <LoadingState label="Verifying publication snapshot" /> : <>
-                            <div className="shortlist-actions">
-                              <span>{selected.size} selected</span>
-                              <button className="button button-primary" type="button" onClick={exportCsv} disabled={!selected.size || !asOf || !exportReady}>
-                                <Download size={16} aria-hidden="true" /> Export CSV
-                              </button>
-                            </div>
                             {rows.length === 0 && <p>No ranked members match these filters.</p>}
                             {rows.length > 0 && <DataTable
                               caption="Shortlist candidates"
@@ -342,7 +350,7 @@ export function ShortlistPage() {
         </ul>}
       </section>
       {replacementNotice && <p className="shortlist-replacement" role="status">{replacementNotice}</p>}
-      <p className="shortlist-policy">Filters change candidate browsing and keep your selected contexts. Choosing another project or role for the same person replaces the earlier context.</p>
+      <p className="shortlist-policy">Filters change candidate browsing and keep your selected contexts. Choosing another project or role for the same person replaces the earlier context. {filtersValid ? '' : 'CSV export is paused until minimum filters are valid; selected contexts are retained.'}</p>
     </Card>
   )
 }
