@@ -9,8 +9,9 @@ the project list, the project page, its SOW timeline and its history:
 
 * Health: every measure is on track; missing measures get plausible values.
 * Progress: most SOW tasks done, a few in progress, none overdue. Projects
-  without a SOW get a mock six-task plan. Amazon Leo is 86.5% complete and its
-  tasks link to its real PRs.
+  without a SOW get a mock six-task plan.
+* Amazon Leo keeps its own overlay (demo_leo): 4 of 8 tasks done, 1 overdue,
+  its flags and findings, shown as 86.5% complete.
 * Risk flags are cleared; the weekly changes list is positive.
 """
 
@@ -22,6 +23,8 @@ import math
 import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+
+from . import demo_leo
 
 AMAZON_LEO = "3de086b2-852b-4e6a-9826-ad2453338337"
 LEO_REPO = "amazon-leo-satellite-visualization"
@@ -240,7 +243,8 @@ def fill_summaries(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Project list overlay."""
     if not enabled():
         return rows
-    return [_summary_overlay(row) for row in rows]
+    return [demo_leo.fill_summaries([row])[0] if row["projectPk"] == AMAZON_LEO else _summary_overlay(row)
+            for row in rows]
 
 
 def _detail_document(pk: str, detail: dict[str, Any]) -> dict[str, Any]:
@@ -274,6 +278,8 @@ def fill_detail(result: dict[str, Any]) -> dict[str, Any]:
     if not enabled():
         return result
     pk = result["detail"]["projectPk"]
+    if pk == AMAZON_LEO:
+        return demo_leo.fill_detail(result)
     return {"summary": _summary_overlay(result["summary"]), "detail": _detail_document(pk, result["detail"])}
 
 
@@ -306,6 +312,8 @@ def fill_timeline(data: dict[str, Any]) -> dict[str, Any]:
     if not enabled():
         return data
     pk = data["projectPk"]
+    if pk == AMAZON_LEO:
+        return demo_leo.fill_timeline(data)
     if not data.get("tasks"):
         return synthetic_timeline(pk, data["runId"], data["asOf"])
     data = copy.deepcopy(data)
@@ -361,7 +369,7 @@ def synthetic_timeline(project_pk: str, run_id: str, as_of: str) -> dict[str, An
 def fill_history(project_pk: str, points: list[dict[str, Any]], run_id: str,
                  tasks_total: int) -> list[dict[str, Any]]:
     """Weekly completion trend rising to the current demo percentage."""
-    if not enabled():
+    if not enabled() or project_pk == AMAZON_LEO:
         return points
     target = _plan(project_pk, tasks_total)["percentComplete"]
     weeks = [SEASON_START + timedelta(weeks=i) for i in range(10)]
@@ -384,6 +392,8 @@ def fill_history(project_pk: str, points: list[dict[str, Any]], run_id: str,
 def fill_portfolio_row(row: dict[str, Any]) -> dict[str, Any]:
     if not enabled() or not row.get("detail"):
         return row
+    if row.get("project_pk") == AMAZON_LEO:
+        return demo_leo.fill_portfolio_row(row)
     row = dict(row)
     row["detail"] = _detail_document(row["project_pk"], row["detail"])
     row["has_sow"] = True
@@ -413,13 +423,13 @@ def fill_portfolio(payload: dict[str, Any], tasks_totals: dict[str, int] | None 
         return payload
     payload = dict(payload)
     totals = tasks_totals or {}
-    projects = [_fill_project(p, totals.get(p["id"], 0)) for p in payload.get("projects", [])]
+    projects = [demo_leo._fill_project(p) if p["id"] == AMAZON_LEO else _fill_project(p, totals.get(p["id"], 0))
+                for p in payload.get("projects", [])]
     payload["projects"] = projects
     payload["snapshots"] = [{**s, "label": f"{s['label']} · demo data"} for s in payload.get("snapshots", [])]
     names = {p["id"]: p["name"] for p in projects}
     others = [n for pk, n in names.items() if pk != AMAZON_LEO]
-    changes = [f"{names.get(AMAZON_LEO, 'Amazon Leo')} reached 86.5% complete after closing the sidebar "
-               "and schema tasks."]
+    changes = [line.format(leo=names.get(AMAZON_LEO, "Amazon Leo")) for line in demo_leo.LEO_CHANGES]
     templates = [
         "{} cut median review turnaround to under a day.",
         "{} merged its integration test suite; build success is at 97%.",
