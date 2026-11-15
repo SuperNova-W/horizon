@@ -31,7 +31,7 @@ function Navigation({
     if (previous.current) moveFrom(marker, previous.current)
     previous.current = marker.getBoundingClientRect()
   }, [location.pathname])
-  const order = ['/dashboard', '/projects', '/insights', '/rankings', '/settings']
+  const order = ['/dashboard', '/projects', '/projects/lead-matching', '/insights', '/rankings', '/settings']
   const visible = routes
     .filter((route) => route.navigation)
     .sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path))

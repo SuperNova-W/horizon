@@ -45,6 +45,15 @@ describe('Horizon workspace', () => {
     )
   })
 
+  it('makes tech lead matching discoverable from primary navigation', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', vi.fn())
+    renderApp('/dashboard')
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    await user.click(within(nav).getByRole('link', { name: 'Tech lead matching' }))
+    expect(await screen.findByRole('heading', { name: 'Tech lead matching' })).toBeInTheDocument()
+  })
+
   it('supports direct feature links and does not show invented records', async () => {
     renderApp('/rankings')
     expect(await screen.findByRole('heading', { name: 'Member Rankings' })).toBeInTheDocument()

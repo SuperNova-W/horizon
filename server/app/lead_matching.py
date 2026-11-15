@@ -11,6 +11,7 @@ from pydantic import Field, StringConstraints
 
 from pipeline.anthropic_factory import create_anthropic_client
 from pipeline.ranking.lead_matching import calculate_fit
+from pipeline.ranking.read_models import FileTypeEvidence, validate_file_type_evidence
 
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
@@ -39,14 +40,6 @@ class CandidateRequest(Model):
     domains: list[Chip] = Field(max_length=50)
 
 
-class FileTypeEvidence(Model):
-    schema_version: str
-    status: Literal["available", "unavailable"]
-    missing_reason: str | None
-    extension_counts: dict[str, Annotated[int, Field(ge=0, strict=True)]]
-    total_eligible_source_lines: Annotated[int, Field(ge=0, strict=True)] | None
-
-
 class CandidateContext(Model):
     season: str
     run_id: str
@@ -55,6 +48,7 @@ class CandidateContext(Model):
     project_pk: str
     project_name: str
     role: Literal["engineer", "tech_lead"]
+    status: Literal["ranked", "insufficient_data", "group_too_small"]
     comparison_group: str
     comparison_group_label: str
     eligibility: Literal["engineer", "tech_lead"] | None
@@ -136,28 +130,37 @@ async def extract(request: ExtractionRequest, http_request: Request):
             _provider_admissions -= 1
         raise
     task = asyncio.create_task(asyncio.to_thread(invoke))
-    try:
-        try:
-            response = await asyncio.shield(task)
-        except asyncio.CancelledError:
-            # Keep the slot held until the blocking SDK actually exits.
-            try:
-                await task
-            except Exception:
-                pass
-            finally:
-                _provider_slots.release()
-                async with _provider_admission_lock:
-                    _provider_admissions -= 1
-            raise
-    except Exception:
+    released = False
+
+    async def release_capacity():
+        global _provider_admissions
+        nonlocal released
+        if released:
+            return
+        released = True
         _provider_slots.release()
         async with _provider_admission_lock:
             _provider_admissions -= 1
+
+    def worker_finished(worker):
+        # Consume exceptions even if the request was cancelled while the SDK ran.
+        try:
+            worker.exception()
+        except asyncio.CancelledError:
+            pass
+        asyncio.create_task(release_capacity())
+
+    task.add_done_callback(worker_finished)
+    try:
+        response = await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # The detached worker callback retains capacity until the blocking SDK exits,
+        # including when the request task receives another cancellation.
+        raise
+    except Exception:
+        await release_capacity()
         raise HTTPException(503, "Skill extraction is temporarily unavailable.") from None
-    _provider_slots.release()
-    async with _provider_admission_lock:
-        _provider_admissions -= 1
+    await release_capacity()
     return response
 
 
@@ -167,7 +170,7 @@ async def candidates(body: CandidateRequest, db: Database, season: Season = None
     if season_year:
         season_year = int(season_year)
     query = """WITH latest_season AS (
-          SELECT season_type,season_year FROM horizon_api.publication_runs WHERE domain='ranking'
+        SELECT season_type,season_year FROM horizon_api.publications
           ORDER BY season_year DESC,CASE season_type WHEN 'FALL' THEN 1 ELSE 0 END DESC LIMIT 1
         ), selected AS (
           SELECT COALESCE(%s::text,(SELECT season_type FROM latest_season)) season_type,
@@ -202,7 +205,7 @@ async def candidates(body: CandidateRequest, db: Database, season: Season = None
     async with db.snapshot() as connection:
         rows = await (await connection.execute(query, (season_type, season_year))).fetchall()
         current_row = await (await connection.execute("""WITH latest_season AS (
-          SELECT season_type,season_year FROM horizon_api.publication_runs WHERE domain='ranking'
+          SELECT season_type,season_year FROM horizon_api.publications
           ORDER BY season_year DESC,CASE season_type WHEN 'FALL' THEN 1 ELSE 0 END DESC LIMIT 1
         ), selected AS (
           SELECT COALESCE(%s::text,(SELECT season_type FROM latest_season)) season_type,
@@ -222,6 +225,11 @@ async def candidates(body: CandidateRequest, db: Database, season: Season = None
               WHERE l.authentik_user_pk=ANY(%s::text[])
               ORDER BY l.authentik_user_pk,l.as_of DESC,pr.published_at DESC,l.ranking_run_id,l.project_pk""",
                 (users,))).fetchall()
+    try:
+        rows = [{**row, "file_type_evidence": validate_file_type_evidence(row["file_type_evidence"])} for row in rows]
+        score_rows = [{**row, "file_type_evidence": validate_file_type_evidence(row["file_type_evidence"])} for row in score_rows]
+    except Exception:
+        raise HTTPException(503, "Published file evidence is unavailable.") from None
     current = ({"runId": str(current_row["run_id"]), "asOf": current_row["as_of"], "publishedAt": current_row["published_at"]} if current_row else None)
     contexts: dict[str, list[dict]] = {}
     by_user: dict[str, dict] = {}
@@ -232,7 +240,7 @@ async def candidates(body: CandidateRequest, db: Database, season: Season = None
         season_name, year, run, as_of, published_at, eligibility, evidence = (row["season_type"],row["season_year"],row["ranking_run_id"],row["as_of"],row["published_at"],row["eligibility"],row["file_type_evidence"])
         context = {"season": f"{season_name}-{year}", "runId": str(run), "asOf": as_of,
                    "publishedAt": published_at, "projectPk": project, "projectName": project_name,
-                   "role": role, "comparisonGroup": group, "comparisonGroupLabel": group_label,
+                   "role": role, "status": row["status"], "comparisonGroup": group, "comparisonGroupLabel": group_label,
                    "eligibility": eligibility, "score": score, "rankInGroup": rank, "rankedInGroup": ranked,
                    "fileTypeEvidence": evidence}
         contexts.setdefault(user, []).append(context)
@@ -243,7 +251,7 @@ async def candidates(body: CandidateRequest, db: Database, season: Season = None
         season_name, year, run, as_of, published_at, evidence = (row["season_type"],row["season_year"],row["ranking_run_id"],row["as_of"],row["published_at"],row["file_type_evidence"])
         score_contexts.setdefault(user, []).append({"season": f"{season_name}-{year}", "runId": str(run),
             "asOf": as_of, "publishedAt": published_at, "projectPk": project, "projectName": project_name,
-            "role": role, "comparisonGroup": group, "comparisonGroupLabel": group_label, "eligibility": None,
+            "role": role, "status": row["status"], "comparisonGroup": group, "comparisonGroupLabel": group_label, "eligibility": None,
             "score": score, "rankInGroup": rank, "rankedInGroup": ranked, "fileTypeEvidence": evidence})
     output = []
     for user, user_contexts in contexts.items():
@@ -251,9 +259,11 @@ async def candidates(body: CandidateRequest, db: Database, season: Season = None
         all_contexts = sorted(score_contexts.get(user, []), key=lambda c: (-c["asOf"].timestamp(), -c["publishedAt"].timestamp(), c["runId"], c["projectPk"]))
         scores = [c for c in all_contexts if c["score"] is not None]
         score_context = scores[0] if scores else None
-        latest = ordered[0]
         missing_score = next((c for c in all_contexts if c["score"] is None and (score_context is None or (c["asOf"], c["publishedAt"]) > (score_context["asOf"], score_context["publishedAt"]))), None)
-        evidence_context = latest
+        evidence_context = min(
+            [*ordered, *all_contexts],
+            key=lambda c: (-c["asOf"].timestamp(), -c["publishedAt"].timestamp(), c["runId"], c["projectPk"]),
+        )
         fit = calculate_fit(body.skills, evidence_context["fileTypeEvidence"])
         candidate = {**by_user[user], "eligibilityContexts": user_contexts, "scoreContext": score_context,
                     "latestMissingScoreContext": missing_score, "evidenceContext": evidence_context,

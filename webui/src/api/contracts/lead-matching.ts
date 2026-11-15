@@ -2,9 +2,49 @@ import type { ReadOperation } from '../transport'
 import { array, date, number, object, oneOf, string } from './parse'
 
 export interface LeadRequirements { skills: string[]; domains: string[] }
+export interface LeadFileTypeEvidence {
+  schemaVersion: 'language-extensions-v1'
+  status: 'available' | 'unavailable'
+  missingReason: string | null
+  extensionCounts: Record<string, number>
+  totalEligibleSourceLines: number | null
+}
+export interface LeadCandidateContext {
+  season: string
+  runId: string
+  asOf: string
+  publishedAt: string
+  projectPk: string
+  projectName: string
+  role: 'engineer' | 'tech_lead'
+  status: 'ranked' | 'insufficient_data' | 'group_too_small'
+  comparisonGroup: string
+  comparisonGroupLabel: string
+  eligibility: 'engineer' | 'tech_lead' | null
+  score: number | null
+  rankInGroup: number | null
+  rankedInGroup: number | null
+  fileTypeEvidence: LeadFileTypeEvidence
+}
+export interface LeadCandidate {
+  userPk: string
+  name: string
+  eligibilityContexts: LeadCandidateContext[]
+  scoreContext: LeadCandidateContext | null
+  latestMissingScoreContext: LeadCandidateContext | null
+  evidenceContext: LeadCandidateContext
+  fit: number | null
+  matchedSkills: string[]
+  noObservedSkills: string[]
+  unverifiedSkills: string[]
+  domainsUnverified: boolean
+  canonicalSkills: string[]
+  domains: string[]
+  domainEvidence: 'unverified'
+}
 export interface LeadMatchResponse {
   currentPublication: { runId: string; asOf: string; publishedAt: string } | null
-  data: Array<Record<string, unknown>>
+  data: LeadCandidate[]
   skills: string[]
   domains: string[]
 }
@@ -19,8 +59,9 @@ const nullableCount = (value: unknown) => nullable(value, (input) => {
   if (!Number.isInteger(parsed) || parsed < 0) throw new Error('Invalid API response')
   return parsed
 })
-function parseEvidence(value: unknown) {
+function parseEvidence(value: unknown): LeadFileTypeEvidence {
   const item = object(value)
+  if (item.schemaVersion !== 'language-extensions-v1') throw new Error('Invalid API response')
   const status = oneOf(item.status, ['available', 'unavailable'])
   const rawCounts = object(item.extensionCounts)
   const counts: Record<string, number> = {}
@@ -34,20 +75,21 @@ function parseEvidence(value: unknown) {
   const missingReason = nullable(item.missingReason, string)
   if ((status === 'available' && (total === null || missingReason !== null || Object.values(counts).reduce((sum, value) => sum + value, 0) !== total)) ||
       (status === 'unavailable' && (total !== null || missingReason === null))) throw new Error('Invalid API response')
-  return { schemaVersion: string(item.schemaVersion), status, missingReason, extensionCounts: counts, totalEligibleSourceLines: total }
+  return { schemaVersion: 'language-extensions-v1' as const, status, missingReason, extensionCounts: counts, totalEligibleSourceLines: total }
 }
-function parseContext(value: unknown) {
+function parseContext(value: unknown): LeadCandidateContext {
   const item = object(value)
   return {
     season: string(item.season), runId: string(item.runId), asOf: date(item.asOf), publishedAt: date(item.publishedAt),
     projectPk: string(item.projectPk), projectName: string(item.projectName), role: oneOf(item.role, ['engineer', 'tech_lead']),
+    status: oneOf(item.status, ['ranked', 'insufficient_data', 'group_too_small']),
     comparisonGroup: string(item.comparisonGroup), comparisonGroupLabel: string(item.comparisonGroupLabel),
     eligibility: nullable(item.eligibility, (input) => oneOf(input, ['engineer', 'tech_lead'])),
     score: nullableNumber(item.score), rankInGroup: nullableCount(item.rankInGroup), rankedInGroup: nullableCount(item.rankedInGroup),
     fileTypeEvidence: parseEvidence(item.fileTypeEvidence),
   }
 }
-function parseCandidate(value: unknown) {
+function parseCandidate(value: unknown): LeadCandidate {
   const item = object(value)
   const fit = nullableNumber(item.fit)
   if (fit !== null && (fit < 0 || fit > 100)) throw new Error('Invalid API response')

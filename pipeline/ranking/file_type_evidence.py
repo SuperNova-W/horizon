@@ -42,8 +42,7 @@ def collect_members_file_type_evidence(connection, run, members) -> list[dict[st
     for project, org, repo in repo_rows:
         repos_by_project.setdefault(project, []).append((org, repo))
     if not repo_rows:
-        return [{"schemaVersion": FILE_TYPE_RULES_VERSION, "status": "available", "missingReason": None,
-                 "extensionCounts": {}, "totalEligibleSourceLines": 0} for _ in members]
+        return [dict(unavailable, missingReason="project_repository_mapping_missing") for _ in members]
     pinned = sorted({(org, repo, pins[f"{org}/{repo}"]) for _project, org, repo in repo_rows if f"{org}/{repo}" in pins})
     if not pinned:
         return [dict(unavailable, missingReason="source_pin_missing") for _ in members]
@@ -86,6 +85,9 @@ def collect_members_file_type_evidence(connection, run, members) -> list[dict[st
         ownership.setdefault((source_run, org, repo, user), []).append((path, lines))
     results = []
     for member in members:
+        if not repos_by_project.get(member.project_pk):
+            results.append(dict(unavailable, missingReason="project_repository_mapping_missing"))
+            continue
         member_pins = []
         missing_pin = False
         for org, repo in repos_by_project.get(member.project_pk, []):

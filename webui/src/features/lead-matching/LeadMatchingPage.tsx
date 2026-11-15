@@ -19,10 +19,19 @@ export function LeadMatchingPage() {
   const [retryKey, setRetryKey] = useState(0)
   const latestRequest = useRef(0)
   const latestExtraction = useRef(0)
-  const skills = useMemo(() => split(skillsText).slice(0, 50), [skillsText])
-  const domains = useMemo(() => split(domainsText).slice(0, 50), [domainsText])
+  const inputRevision = useRef(0)
+  const skills = useMemo(() => split(skillsText), [skillsText])
+  const domains = useMemo(() => split(domainsText), [domainsText])
+  const inputLimitError = skills.length > 50 || domains.length > 50 || skills.some((item) => item.length > 120) || domains.some((item) => item.length > 120)
+  const fixtureMode = import.meta.env.VITE_HORIZON_FIXTURE_MODE === 'true'
   useEffect(() => {
     const requestId = ++latestRequest.current
+    if (inputLimitError) {
+      setCandidateData(null)
+      setCandidateLoading(false)
+      setCandidateError(false)
+      return
+    }
     if (skills.length === 0 && domains.length === 0 && !matchRequested) {
       setCandidateData(null)
       setCandidateLoading(false)
@@ -38,14 +47,19 @@ export function LeadMatchingPage() {
       .catch(() => { if (latestRequest.current === requestId && !controller.signal.aborted) setCandidateError(true) })
       .finally(() => { if (latestRequest.current === requestId) setCandidateLoading(false) })
     return () => controller.abort()
-  }, [client, skills, domains, season, matchRequested, retryKey])
+  }, [client, skills, domains, season, matchRequested, retryKey, inputLimitError])
 
   async function extract() {
     const requestId = ++latestExtraction.current
+    const revision = inputRevision.current
     setNotice('')
     try {
       const extracted = await client.get(extractLeadRequirements(sow))
       if (latestExtraction.current !== requestId) return
+      if (inputRevision.current !== revision) {
+        setNotice('Your edits were kept while extraction was running. Run extraction again to update them.')
+        return
+      }
       setSkillsText(extracted.skills.join('\n'))
       setDomainsText(extracted.domains.join('\n'))
       setMatchRequested(true)
@@ -57,33 +71,37 @@ export function LeadMatchingPage() {
   return <div className="lead-matching-page">
     <header><p className="eyebrow">Project planning</p><h1>Tech lead matching</h1>
       <p>Compare requested language skills with published file evidence. Missing file evidence does not establish lack of ability.</p></header>
+    {fixtureMode && <p role="note">Local interface fixture: publication rows and identities are synthetic and do not represent a live publication.</p>}
     <section aria-labelledby="sow-heading"><h2 id="sow-heading">Statement of Work</h2>
       <label htmlFor="lead-sow">Paste SOW text</label>
-      <textarea id="lead-sow" maxLength={50000} value={sow} onChange={(event) => setSow(event.target.value)} rows={7} />
+      <textarea id="lead-sow" maxLength={50000} value={sow} onChange={(event) => { inputRevision.current += 1; setSow(event.target.value) }} rows={7} />
       <button type="button" disabled={!sow.trim()} onClick={extract}>Extract editable requirements</button>
     </section>
     <section aria-labelledby="requirements-heading"><h2 id="requirements-heading">Requirements</h2>
-      <div className="lead-fields"><label>Skills, one per line<textarea value={skillsText} onChange={(event) => setSkillsText(event.target.value)} rows={5} /></label>
-      <label>Domains, one per line<textarea value={domainsText} onChange={(event) => setDomainsText(event.target.value)} rows={5} /></label></div>
+      <div className="lead-fields"><label>Skills, one per line<textarea value={skillsText} onChange={(event) => { inputRevision.current += 1; setSkillsText(event.target.value) }} rows={5} /></label>
+      <label>Domains, one per line<textarea value={domainsText} onChange={(event) => { inputRevision.current += 1; setDomainsText(event.target.value) }} rows={5} /></label></div>
       <label>Season (optional)<input value={season} placeholder="FALL-2026" onChange={(event) => setSeason(event.target.value)} /></label>
       <button type="button" onClick={() => { setMatchRequested(true); setRetryKey((value) => value + 1) }}>Find candidates</button>
     </section>
     {notice && <p role="status">{notice}</p>}
+    {inputLimitError && <p role="alert">Use no more than 50 skills and 50 domains; each item must be 120 characters or fewer. No candidate request was sent.</p>}
     {candidateLoading && <p role="status">Comparing published evidence…</p>}
     {candidateError && <div role="alert"><p>Candidate data is unavailable.</p><button type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</button></div>}
     {candidateData && <section aria-labelledby="candidate-heading"><h2 id="candidate-heading">Candidates</h2>
       {!candidateData.data.length ? <p>No published candidates match this season.</p> : <ol>{candidateData.data.map((candidate) => {
-        const evidence = candidate.evidenceContext as Record<string, unknown> | undefined
-        const fileEvidence = evidence?.fileTypeEvidence as Record<string, unknown> | undefined
+        const evidence = candidate.evidenceContext
+        const fileEvidence = evidence.fileTypeEvidence
         return <li key={String(candidate.userPk)} className="lead-candidate">
-          <h3>{String(candidate.name)}</h3><p>File evidence fit: {candidate.fit == null ? 'Unavailable' : `${candidate.fit}%`}</p>
-          <p>Matched: {Array.isArray(candidate.matchedSkills) ? candidate.matchedSkills.join(', ') || 'None observed' : 'None observed'}</p>
-          <p>No observed file match: {Array.isArray(candidate.noObservedSkills) ? candidate.noObservedSkills.join(', ') || 'None' : 'None'}</p>
-          <p>Unverified: {[...(Array.isArray(candidate.unverifiedSkills) ? candidate.unverifiedSkills.map(String) : []), ...domains].join(', ') || 'None'} (domains have no numeric effect)</p>
-          <p>Evidence: {String(fileEvidence?.status ?? 'unavailable')} · {String(fileEvidence?.totalEligibleSourceLines ?? 'count unavailable')} eligible source lines{fileEvidence?.missingReason ? ` · ${String(fileEvidence.missingReason)}` : ''}</p>
-          {Boolean(fileEvidence?.extensionCounts) && typeof fileEvidence?.extensionCounts === 'object' && <p>File lines by extension: {Object.entries(fileEvidence.extensionCounts as Record<string, unknown>).map(([extension, count]) => `${extension}: ${String(count)}`).join(' · ') || 'No observed lines'}</p>}
-          {evidence && <p>Evidence context: {String(evidence.season)} · {String(evidence.role)} · {String(evidence.projectName)} · as of {String(evidence.asOf)}</p>}
-          {candidate.scoreContext ? <p>Latest published ranking score (separate from fit): {String((candidate.scoreContext as Record<string, unknown>).score)} · {String((candidate.scoreContext as Record<string, unknown>).season)} · {String((candidate.scoreContext as Record<string, unknown>).role)} · {String((candidate.scoreContext as Record<string, unknown>).projectName)} · as of {String((candidate.scoreContext as Record<string, unknown>).asOf)}</p> : <p>Latest published ranking score is unavailable.</p>}
+          <h3>{candidate.name}</h3><p>File evidence fit: {candidate.fit == null ? 'Unavailable' : `${candidate.fit}%`}</p>
+          <p>Matched: {candidate.matchedSkills.join(', ') || 'None observed'}</p>
+          <p>No observed file match: {candidate.noObservedSkills.join(', ') || 'None'}</p>
+          <p>Unverified: {[...candidate.unverifiedSkills, ...domains].join(', ') || 'None'} (domains have no numeric effect)</p>
+          <p>Qualification contexts: {candidate.eligibilityContexts.map((context) => `${context.eligibility === 'tech_lead' ? 'Eligible as tech lead' : 'Eligible as rank 1 engineer'} · ${context.role} · ${context.projectName} · ${context.season} · run ${context.runId} · group ${context.comparisonGroupLabel} · rank ${context.rankInGroup ?? 'unranked'} of ${context.rankedInGroup ?? 'unknown'} · published ${context.publishedAt}`).join('; ') || 'None'}</p>
+          {candidate.latestMissingScoreContext && <p>Newer published score has no numeric value ({candidate.latestMissingScoreContext.status}): {candidate.latestMissingScoreContext.season} · {candidate.latestMissingScoreContext.role} · {candidate.latestMissingScoreContext.projectName} · run {candidate.latestMissingScoreContext.runId} · group {candidate.latestMissingScoreContext.comparisonGroupLabel} · rank {candidate.latestMissingScoreContext.rankInGroup ?? 'unranked'} of {candidate.latestMissingScoreContext.rankedInGroup ?? 'unknown'} · published {candidate.latestMissingScoreContext.publishedAt}</p>}
+          <p>Evidence: {fileEvidence.status} · {fileEvidence.totalEligibleSourceLines ?? 'count unavailable'} eligible source lines{fileEvidence.missingReason ? ` · ${fileEvidence.missingReason}` : ''}</p>
+          {Object.keys(fileEvidence.extensionCounts).length > 0 && <p>File lines by extension: {Object.entries(fileEvidence.extensionCounts).map(([extension, count]) => `${extension}: ${count}`).join(' · ')}</p>}
+          <p>Evidence context: {evidence.season} · {evidence.role} · {evidence.projectName} · run {evidence.runId} · as of {evidence.asOf} · published {evidence.publishedAt}</p>
+          {candidate.scoreContext ? <p>Latest published ranking score (separate from fit): {candidate.scoreContext.score ?? 'unavailable'} · {candidate.scoreContext.season} · {candidate.scoreContext.role} · {candidate.scoreContext.projectName} · group {candidate.scoreContext.comparisonGroupLabel} · rank {candidate.scoreContext.rankInGroup ?? 'unranked'} of {candidate.scoreContext.rankedInGroup ?? 'unknown'} · as of {candidate.scoreContext.asOf} · published {candidate.scoreContext.publishedAt}</p> : <p>Latest published ranking score is unavailable.</p>}
         </li>
       })}</ol>}</section>}
   </div>

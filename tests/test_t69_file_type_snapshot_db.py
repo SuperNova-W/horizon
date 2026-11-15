@@ -18,7 +18,7 @@ from pipeline.ranking.members import RankedMember
 from pipeline.ranking import store
 
 
-def _run_ranking_snapshot(url, dagster_id, as_of):
+def _run_ranking_snapshot(url, dagster_id, as_of, season_year=2099):
     resources = {"postgres": PostgresResource(database_url=url)}
     definitions = Definitions(assets=[
         feature_store_schema,
@@ -31,7 +31,7 @@ def _run_ranking_snapshot(url, dagster_id, as_of):
     return job.execute_in_process(
         op_selection=["feature_store_schema", "horizon_ranking__ranking_run", "horizon_ranking__ranked_members"],
         run_config={"ops": {"horizon_ranking__ranking_run": {"config": {
-            "season_type": "FALL", "season_year": 2099, "as_of": as_of.isoformat(),
+            "season_type": "FALL", "season_year": season_year, "as_of": as_of.isoformat(),
         }}}},
         instance=DagsterInstance.ephemeral(), run_id=dagster_id, raise_on_error=False,
     )

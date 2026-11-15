@@ -1361,6 +1361,15 @@
             ],
             "title": "Role"
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
+          },
           "comparisonGroup": {
             "type": "string",
             "title": "Comparisongroup"
@@ -1431,6 +1440,7 @@
           "projectPk",
           "projectName",
           "role",
+          "status",
           "comparisonGroup",
           "comparisonGroupLabel",
           "eligibility",
@@ -1646,6 +1656,7 @@
         "properties": {
           "schemaVersion": {
             "type": "string",
+            "const": "language-extensions-v1",
             "title": "Schemaversion"
           },
           "status": {

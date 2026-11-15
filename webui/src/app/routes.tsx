@@ -57,7 +57,7 @@ export const horizonRoutes: readonly HorizonRoute[] = [
     navigation: { icon: ChartNoAxesCombined, description: 'Projects & progress' },
   },
   { path: '/project-health', title: 'Projects', element: <PortfolioProjects /> },
-  { path: '/projects/lead-matching', preload: loadLeadMatching, title: 'Tech lead matching', element: <LeadMatchingPage /> },
+  { path: '/projects/lead-matching', preload: loadLeadMatching, title: 'Tech lead matching', element: <LeadMatchingPage />, navigation: { icon: UsersRound, description: 'Published file evidence matching' } },
   {
     path: '/insights',
     title: 'Insights',
