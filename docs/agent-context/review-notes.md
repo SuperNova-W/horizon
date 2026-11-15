@@ -958,3 +958,13 @@ weekly/final global readability gate is explicitly not inferred from this featur
 Root combinedpublisher found unrelatedFALL2026test ledger'last-good-run' colliding with the newtest's
 historylookup. SameLuna0f91 uses a separate syntheticseason, preserving assertions and all productcode.
 Root combined31/0skip and Sol affected1/0skip pass with prior data retained; failing log is preserved.
+
+## T5.9/T5.8 staged contract inference — 2026-11-15
+
+Rootadopts specificT58formula overgeneralT59wording: validated open evidence_gap categories affect
+fixedRiskmath indirectly; Claudeassignsnonumbers/changesnotaskstatus. NotclaimedLLMindependent.
+Noobservedreportingweek uses explicitcalendarMondayanchor withno_reporting_week missingFlow/Quality,
+not fabricatedvalues or nullablemodeldrift. Freezepriorpublicationonce, stalepublishfails, completezero
+findings distinct fromnoSOW/incomplete. Fourprivateprovenancefields areownedbyT59first andT58reuses.
+Rootregisters sixexact55531–36actorpairs and154no-connectchecks; future riskproducer remains an
+explicitintegrationgate, nofakecomputedasset. BindingRootENDfreeze inT5.9-BINDING-CONTRACT.md.

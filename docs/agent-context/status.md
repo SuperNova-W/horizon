@@ -1,3 +1,18 @@
+## Integrated baseline and next findings contract — 2026-11-15
+
+30/37 activefeature baselines independentlyapproved/locallyintegrated; not fullproject completion.
+T62resolver/T65member/T57ownership bundlesverified. Canonical combined horizon-dag:check495passed,
+zero skips, Ruff/build pass on44b37b9; T65lateracceptance-doconly2e8fa43 leavesproductunchanged.
+ActualT58/fullweekly/generatedTS/remainingfeatures and finaladditiveSupabasegate remainopen.
+T46featurefull486/0skip now sourcefrozen2d58dac, independentreviewnotyet; T66sameTaranpageadapteractive.
+
+RootfrozeT59→T58stagedcontract: fourprivate provenancefields singleownedbyT59first, actualriskboundary
+explicitfixtureuntilT58exists, nofakecomputedrisk/findingstages. ExactScopeT58open evidence_gap
+categories feed deterministicRiskformula; LLMneverassignsnumbers, indirecteffectexplicitlydisclosed.
+Calendarreportinganchor preservesNOTNULL/datecontract ifobservedweeksabsent, missingreasonretained.
+SixexactT59actorpairs55531–36 registeredwith154no-connectguardchecks/zero skips. No featurealgorithm
+or livedata operation is included in this preparatorycommit. All userexclusions unchanged.
+
 ## T6.2 immutable publication resolver closure — 2026-11-15
 
 Master and required Sol approve `259e8ca27704c73912dae0347e20fe5692f3a6c6`, based on9af256e.
