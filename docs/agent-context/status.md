@@ -568,7 +568,7 @@ the loaded immutable project-run scope and now distinguishes its business run ID
 child execution ID. Regression coverage
 deliberately deleted a metric (integrity check failed), retried (row restored and peer sentinel
 preserved), verified whole-asset rollback, rejected a missing project run and accepted a valid
-empty season. No CUA review, live database, external source or publish/hosting action is claimed.
+empty season. Feature-agent CUA was deferred to independent review; no live database, external source or publish/hosting action is claimed.
 
 ## 2026-11-14 — T6.4 latest peer UI reconciliation
 
@@ -579,3 +579,7 @@ Source suite156tests/21files/0skip, lint, build and strict production verifier p
 Review found integration regressions evicting the newly fetched current query itself and evicting immutable UUID data first loaded through current selection. Permanent tests now prove own-query retention, no redundant active-observer refetch, immutable UUID retention and scoped invalidation. The source mock boundary stays strict DEV+compiletime-allowed+explicitmock; Vitest-only config supplies test constants, with no production test-mode bypass.
 
 This is UI/T6.4 approval only. The isolated peer import still contains existing T6.3/T6.5/T6.6 code awaiting exact backend/document adaptation. T6.2 shared async payload-cache integration is next. Full API suite and mainline peer-stack integration remain open; no approval is claimed for those pending features. T6.8/T6.9 are absent and must be implemented; T6.7 remains held. All production/live/hosting/remote operations remain excluded.
+
+## 2026-11-14 — T5.5 final Master/Sol approval
+
+Approved code64122223985095a8c1fdadfbc01903ebcd20333a. Master/Sol separately361tests/zero skips plus Ruff/build on owned55503/55506 and55502/55505. The actual registered parent→subset counter failed original9ded because check queried child execution ID instead of persisted business ID. Same Luna fixed the check to consume/verify exact ProjectRun scope, and original independent retry now succeeds: Solparentbb5dc2e9-63ae-4da3-bdc9-38050a4f1929→subset4450acea-14c5-4424-a0d8-b260583a17f8, both automatic checksTRUE,14rows underparent/no childbusinessrows. Seven real SQL metric values and seven source_unavailableNULL rows reconcile. Six independent native CUA views verified horizontal lineage/group/job/detail/subsetSUCCESS; all reviewer services stopped/browser released. Table/key-preservation/rollback/empty/source-boundary rules passed; latest-state source and current-roster limitation remains explicit. Real full project publisher/weekly gate still open. No live/hosting/remote writes.

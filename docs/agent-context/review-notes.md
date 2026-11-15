@@ -782,3 +782,7 @@ Registered exact local test actor pairs for T4.4 (55492–55497), T5.6 (55507–
 ## 2026-11-14 — T4.3 final independent acceptance
 
 All six original counterexamples and ambiguous DST fold/earliest response are closed in c26d394 by the same Luna. Master/Sol308/zero skips/Ruff/build and actual current-proof HTTP ingestion→real ranking/code/review chain pass. Missing survey proof fails before writes; valid empty proof yields correct role-specific NULL reasons. Frozen ranking season is used, and project-season drift fails asset/check before replacement while preserving existing rows. Five native independent Sol browser views show real horizontal dependencies/metadata/success. Gitleaks/authorship/additive/one-asset checks pass. Earlier300 seeded-only proof is superseded by actual Source/T3.4 acceptance, not represented as full project publication. Canonical integration keeps all SOW/flow/API and original Taran code; final all-real-metric/publisher gate remains open.
+
+## 2026-11-14 — T5.5 independent acceptance
+
+Original actual registered child retry recomputed correct data under parent ProjectRun but check failed on child execution ID. Same-agent6412222 binds the check to business snapshot and validates scope, reports both IDs and preserves all completeness/corruption guards. Master/Sol361/0skip/Ruff/build and Sol original retry/SQL/native six-view review pass. Source limits and all failed evidence retained; no final whole-pipeline claim.
