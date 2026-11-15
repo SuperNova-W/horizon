@@ -331,6 +331,9 @@ export function PublishedRankings() {
 
   return (
     <Card title="Rankings explorer" icon={ListOrdered}>
+      <p className="rankings-shortlist-entry">
+        <Link className="button button-secondary" to="/rankings/shortlist">Build an event shortlist</Link>
+      </p>
       <div className="filter-bar ranking-filters">
         <label className="select-label">
           Semester

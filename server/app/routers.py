@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 from uuid import UUID
 from datetime import datetime, timezone
@@ -258,6 +259,104 @@ async def rankings(
             RankingRow.model_validate(row)
         if not isinstance(payload.get("total"), int) or payload["total"] < 0:
             raise ValueError("invalid ranking total")
+
+    try:
+        page = await publication_cache.get(cache_key, load_page, validate_page)
+    except (CacheUnavailable, ValidationError, ValueError, TypeError):
+        raise ReadUnavailable() from None
+    if cache(response, etag, if_none_match):
+        return not_modified(etag)
+    return {
+        "data": page["data"],
+        "meta": meta,
+        "page": {"limit": limit, "offset": offset, "total": page["total"]},
+    }
+
+
+@router.get("/rankings/shortlist-candidates", response_model=RankingResponse)
+async def shortlist_candidates(
+    response: Response,
+    db: Annotated[ReadDatabase, Depends(get_db)],
+    publication_cache: Annotated[PublicationCache, Depends(get_cache)],
+    season: str | None = None,
+    run: str = "current",
+    role: str | None = Query(None, pattern="^(engineer|tech_lead)$"),
+    min_score: float = Query(0, alias="minScore", ge=0, le=100),
+    min_coverage: float = Query(0, alias="minCoverage", ge=0, le=1),
+    project_pk: Annotated[
+        str | None, Query(alias="projectPk", min_length=1, max_length=200)
+    ] = None,
+    min_tenure: int = Query(0, alias="minTenure", ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+):
+    if not math.isfinite(min_score) or not math.isfinite(min_coverage):
+        from fastapi import HTTPException
+
+        raise HTTPException(400, "Minimum filters must be finite numbers.")
+
+    async with db.snapshot() as conn:
+        publication = await resolve(db, conn, season, run)
+    normalized_season = f"{publication['season_type']}-{publication['season_year']}"
+    meta = metadata(publication)
+    filters = {
+        "season": normalized_season,
+        "run": str(publication["run_id"]),
+        "role": role,
+        "minScore": min_score,
+        "minCoverage": min_coverage,
+        "projectPk": project_pk,
+        "minTenure": min_tenure,
+        "limit": limit,
+        "offset": offset,
+        "stale": meta["stale"],
+        "isFinal": publication["is_final"],
+    }
+    etag = etag_for(publication["run_id"], filters)
+    cache_key = (
+        "shortlist-candidates",
+        normalized_season,
+        str(publication["run_id"]),
+        role,
+        min_score,
+        min_coverage,
+        project_pk,
+        min_tenure,
+        limit,
+        offset,
+    )
+
+    async def load_page():
+        args = (
+            publication["run_id"],
+            min_score,
+            min_coverage,
+            min_tenure,
+            role,
+            role,
+            project_pk,
+            project_pk,
+            limit,
+            offset,
+        )
+        async with db.snapshot() as conn:
+            records = await db.fetch(conn, "shortlist_candidates", args)
+        rows = [record["row"] for record in records if record["row"] is not None]
+        total = records[0]["total"] if records else 0
+        validated = [RankingRow.model_validate(row) for row in rows]
+        return {
+            "data": [row.model_dump(mode="json", by_alias=True) for row in validated],
+            "total": total,
+        }
+
+    def validate_page(payload):
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ValueError("invalid shortlist page")
+        for row in payload["data"]:
+            RankingRow.model_validate(row)
+        if not isinstance(payload.get("total"), int) or payload["total"] < 0:
+            raise ValueError("invalid shortlist total")
 
     try:
         page = await publication_cache.get(cache_key, load_page, validate_page)

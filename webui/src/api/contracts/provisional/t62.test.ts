@@ -8,6 +8,7 @@ import {
   parseSemesters,
   rankingPublication,
   rankingsOperation,
+  shortlistCandidatesOperation,
   publishedMemberOperation,
 } from './t62'
 import { canUseReadContracts, horizonReadContracts } from '../registry'
@@ -20,6 +21,7 @@ describe('T6.2 HTTP alignment without enabling live reads', () => {
     expect(schema.components.securitySchemes).toBeUndefined()
     expect(schema.paths['/api/v1/semesters']).toBeDefined()
     expect(schema.paths['/api/v1/rankings/runs']).toBeDefined()
+    expect(schema.paths['/api/v1/rankings/shortlist-candidates']).toBeDefined()
     expect(schema.paths['/api/v1/rankings/members/{userPk}']).toBeDefined()
     expect(Object.keys(schema.components.schemas.RankingResponse.properties)).toEqual(
       expect.arrayContaining(['data', 'meta', 'page']),
@@ -197,6 +199,31 @@ describe('approved published rankings capability', () => {
         offset: 0,
       }).path,
     ).toContain('projectPk=project')
+  })
+
+  it('builds a shortlist request through the same ranking-row parser and published registry', () => {
+    const operation = horizonReadContracts.publishedRankings!.shortlistCandidates({
+      season: 'FALL-2026',
+      run: 'run-1',
+      role: '',
+      minScore: 72.5,
+      minCoverage: 0.65,
+      projectPk: 'project / one',
+      minTenure: 2,
+      limit: 50,
+      offset: 50,
+    })
+    const url = new URL(operation.path, 'https://horizon.test')
+    expect(url.pathname).toBe('/api/v1/rankings/shortlist-candidates')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      season: 'FALL-2026', run: 'run-1', minScore: '72.5', minCoverage: '0.65',
+      minTenure: '2', limit: '50', offset: '50', projectPk: 'project / one',
+    })
+    expect(horizonReadContracts.publishedRankings?.shortlistCandidates).toBeDefined()
+    expect(shortlistCandidatesOperation({
+      season: 'FALL-2026', run: 'run-1', role: 'engineer', minScore: 0,
+      minCoverage: 0, projectPk: '', minTenure: 0, limit: 50, offset: 0,
+    }).path).toContain('role=engineer')
   })
 })
 

@@ -1,4 +1,5 @@
 export const loadRankings = () => import('../features/rankings/RankingsPage')
+export const loadShortlist = () => import('../features/rankings/ShortlistPage')
 let memberPage: typeof import('../features/rankings/MemberPage') | undefined
 let memberLoad: Promise<NonNullable<typeof memberPage>> | undefined
 

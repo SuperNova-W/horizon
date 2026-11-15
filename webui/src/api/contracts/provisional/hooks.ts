@@ -175,6 +175,44 @@ export function usePublishedRankings(
   })
 }
 
+export function usePublishedShortlistCandidates(
+  filters: {
+    season: string
+    runId: string
+    role: string
+    minScore: number
+    minCoverage: number
+    projectPk: string
+    minTenure: number
+    limit: number
+    offset: number
+  },
+  registry: HorizonReadContractRegistry = horizonReadContracts,
+) {
+  const capability = canUseReadContracts(registry) ? registry.publishedRankings : undefined
+  return useHorizonReadQuery<DraftT62RankingPage>({
+    feature: 'published-shortlist-candidates',
+    parameters: {
+      ...Object.fromEntries(
+        Object.entries(filters).map(([key, value]) => [key, String(value)]),
+      ),
+    },
+    available: Boolean(filters.season && filters.runId),
+    staleTime: 0,
+    operation: capability?.shortlistCandidates({
+      season: filters.season,
+      run: filters.runId,
+      role: filters.role,
+      minScore: filters.minScore,
+      minCoverage: filters.minCoverage,
+      projectPk: filters.projectPk,
+      minTenure: filters.minTenure,
+      limit: filters.limit,
+      offset: filters.offset,
+    }),
+  })
+}
+
 export function usePublishedMember(
   userPk: string,
   selection: { season: string; run: string },
@@ -276,6 +314,61 @@ export function usePublishedProjectChoices(
         .sort(
           (a, b) =>
             a.projectName.localeCompare(b.projectName) || a.projectPk.localeCompare(b.projectPk),
+        )
+    },
+  })
+}
+
+export function usePublishedShortlistProjectChoices(
+  season: string,
+  runId: string,
+  registry: HorizonReadContractRegistry = horizonReadContracts,
+) {
+  const client = useHorizonReadClient()
+  const capability = canUseReadContracts(registry) ? registry.publishedRankings : undefined
+  return useQuery({
+    queryKey: horizonQueryKeys.read(client.scope, 'shortlist-project-choices', { season, runId }),
+    enabled: Boolean(season && runId && capability && client.isAvailable()),
+    staleTime: 0,
+    retry: false,
+    queryFn: async ({ signal }): Promise<PublishedProjectChoice[]> => {
+      if (!capability) throw new Error('No approved published rankings contract is available.')
+      const rows: DraftT62RankingPage['data'] = []
+      for (const role of ['engineer', 'tech_lead']) {
+        const first = await client.get(
+          capability.rankings({ season, run: runId, role, projectPk: '', limit: 200, offset: 0 }),
+          signal,
+        )
+        if (first.meta.runId !== runId)
+          throw new Error('The selected published run changed while loading project choices. Please retry.')
+        rows.push(...first.data)
+        for (let offset = first.page.limit; offset < first.page.total; offset += first.page.limit) {
+          const page = await client.get(
+            capability.rankings({ season, run: first.meta.runId, role, projectPk: '', limit: first.page.limit, offset }),
+            signal,
+          )
+          if (page.meta.runId !== runId)
+            throw new Error('The selected published run changed while loading project choices. Please retry.')
+          rows.push(...page.data)
+        }
+      }
+      const projects = new Map<string, { projectPk: string; projectName: string }>()
+      for (const row of rows)
+        projects.set(row.projectPk, { projectPk: row.projectPk, projectName: row.projectName })
+      const choices = [...projects.values()]
+      const nameCounts = new Map<string, number>()
+      for (const project of choices)
+        nameCounts.set(project.projectName, (nameCounts.get(project.projectName) ?? 0) + 1)
+      return choices
+        .map((project) => ({
+          ...project,
+          optionLabel:
+            nameCounts.get(project.projectName) === 1
+              ? project.projectName
+              : `${project.projectName} · ${project.projectPk}`,
+        }))
+        .sort((a, b) =>
+          a.projectName < b.projectName ? -1 : a.projectName > b.projectName ? 1 : a.projectPk < b.projectPk ? -1 : 1,
         )
     },
   })

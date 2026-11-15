@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import psycopg
 from fastapi.testclient import TestClient
 
@@ -38,8 +40,20 @@ def test_public_endpoints_default_season_and_envelopes(api):
     assert "authorization" not in response.request.headers
 
 
-def test_run_current_final_and_historical_published_run(api, database_url):
+def test_run_current_final_and_historical_published_run(api, database_url, monkeypatch):
     client, _ = api
+    reference_now = datetime.now(timezone.utc)
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (
+                reference_now.astimezone(tz)
+                if tz
+                else reference_now.replace(tzinfo=None)
+            )
+
+    monkeypatch.setattr("app.routers.datetime", FrozenDatetime)
     assert (
         client.get("/api/v1/rankings?season=FALL-2026&run=current").json()["meta"][
             "runId"
@@ -64,9 +78,11 @@ def test_run_current_final_and_historical_published_run(api, database_url):
     assert historical["meta"]["runId"] == "00000000-0000-0000-0000-000000000001"
     assert historical["meta"]["asOf"] != historical["meta"]["publishedAt"]
     assert historical["meta"]["stale"] is True
+    boundary_time = reference_now - timedelta(days=8) + timedelta(seconds=1)
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute(
-            "UPDATE horizon_api.publication_runs SET published_at=now()-interval '8 days'+interval '1 second' WHERE run_id='00000000-0000-0000-0000-000000000001'"
+            "UPDATE horizon_api.publication_runs SET published_at=%s WHERE run_id='00000000-0000-0000-0000-000000000001'",
+            (boundary_time,),
         )
     boundary_response = client.get(
         "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001",
@@ -76,9 +92,11 @@ def test_run_current_final_and_historical_published_run(api, database_url):
     assert boundary_response.headers["etag"] != historical_response.headers["etag"]
     boundary = boundary_response.json()
     assert boundary["meta"]["stale"] is False
+    beyond_time = reference_now - timedelta(days=8) - timedelta(seconds=1)
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute(
-            "UPDATE horizon_api.publication_runs SET published_at=now()-interval '8 days'-interval '1 second' WHERE run_id='00000000-0000-0000-0000-000000000001'"
+            "UPDATE horizon_api.publication_runs SET published_at=%s WHERE run_id='00000000-0000-0000-0000-000000000001'",
+            (beyond_time,),
         )
     beyond_response = client.get(
         "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001",
@@ -239,6 +257,219 @@ def test_filtering_pagination_stable_ordering_and_null_ranks(api):
     ]
     assert [r["name"] for r in unranked] == ["Uma", "Zara"]
     assert all(r["rankInGroup"] is None and r["overallScore"] is None for r in unranked)
+
+
+def test_shortlist_filters_only_published_ranked_rows_and_preserves_rank(api):
+    client, _ = api
+    base = client.get("/api/v1/rankings/shortlist-candidates?season=FALL-2026")
+    assert base.status_code == 200
+    assert [row["userPk"] for row in base.json()["data"]] == [
+        "person-001",
+        "person-002",
+    ]
+    assert base.json()["page"] == {"limit": 50, "offset": 0, "total": 2}
+    assert base.json()["data"][0]["rankInGroup"] == 1
+    assert all("email" not in row for row in base.json()["data"])
+    assert set(base.json()["data"][0]) == {
+        "userPk",
+        "name",
+        "projectPk",
+        "projectName",
+        "role",
+        "comparisonGroup",
+        "comparisonGroupLabel",
+        "status",
+        "overallScore",
+        "coverage",
+        "rankInGroup",
+        "rankedInGroup",
+        "tenureSemesters",
+        "bucketScores",
+    }
+    assert all(row["status"] == "ranked" for row in base.json()["data"])
+
+    filters = (
+        ("minScore=91", ["person-001"]),
+        ("minCoverage=0.9", ["person-001"]),
+        ("minTenure=2", ["person-001"]),
+        ("role=engineer&projectPk=project-a", ["person-001", "person-002"]),
+        ("role=tech_lead", []),
+        ("projectPk=unknown-project", []),
+    )
+    for query, expected in filters:
+        response = client.get(
+            f"/api/v1/rankings/shortlist-candidates?season=FALL-2026&{query}"
+        )
+        assert response.status_code == 200
+        assert [row["userPk"] for row in response.json()["data"]] == expected
+        assert response.json()["page"]["total"] == len(expected)
+
+    filtered = client.get(
+        "/api/v1/rankings/shortlist-candidates?season=FALL-2026&minScore=100&offset=500"
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["data"] == []
+    assert filtered.json()["page"] == {"limit": 50, "offset": 500, "total": 0}
+
+
+def test_shortlist_validation_etag_and_query_budget(api):
+    client, app = api
+    path = "/api/v1/rankings/shortlist-candidates?season=FALL-2026&minScore=80&minCoverage=0.8&minTenure=1"
+    db = app.state.database
+    original_fetch = db.fetch
+    calls = []
+
+    async def counting_fetch(connection, query, params=()):
+        calls.append(query)
+        return await original_fetch(connection, query, params)
+
+    db.fetch = counting_fetch
+    first = client.get(path)
+    assert first.status_code == 200
+    assert len(calls) == 2
+    assert calls[0] == "publications"
+    assert calls[1] == "shortlist_candidates"
+    calls.clear()
+    cached = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert cached.status_code == 304
+    assert calls == ["publications"]
+    calls.clear()
+    changed = client.get(path.replace("minScore=80", "minScore=81"))
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != first.headers["etag"]
+
+    for query in (
+        "minScore=-1",
+        "minScore=101",
+        "minScore=NaN",
+        "minCoverage=1.1",
+        "minCoverage=Infinity",
+        "minTenure=1.5",
+        "limit=0",
+        "offset=-1",
+        "role=designer",
+    ):
+        assert (
+            client.get(
+                f"/api/v1/rankings/shortlist-candidates?season=FALL-2026&{query}"
+            ).status_code
+            == 400
+        )
+
+
+def test_shortlist_static_route_does_not_dispatch_as_member(api):
+    client, _ = api
+    response = client.get("/api/v1/rankings/shortlist-candidates?season=FALL-2026")
+    assert response.status_code == 200
+    assert response.json()["page"]["total"] == 2
+
+
+def test_shortlist_combined_page_query_returns_truthful_large_total_and_offset(
+    api, database_url
+):
+    client, _ = api
+    run_id = "00000000-0000-0000-0000-000000000002"
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.cursor().executemany(
+            """INSERT INTO horizon_api.ranking_leaderboard
+               (ranking_run_id, season_type, season_year, as_of, authentik_user_pk,
+                project_pk, display_name, project_name, role, comparison_group,
+                comparison_group_label, status, overall_score, coverage, rank_in_group,
+                ranked_in_group, tenure_semesters, bucket_scores)
+               VALUES (%s, 'FALL', 2026, now(), %s, 'project-a', %s, 'Alpha',
+                       'engineer', 'project:project-a:engineer', 'Alpha engineers',
+                       'ranked', 70, 0.7, %s, 53, 1, '{}')""",
+            [
+                (run_id, f"shortlist-{index:02d}", f"Candidate {index:02d}", index + 3)
+                for index in range(51)
+            ],
+        )
+    try:
+        first = client.get(
+            "/api/v1/rankings/shortlist-candidates?season=FALL-2026&limit=50"
+        )
+        assert first.status_code == 200
+        assert first.json()["page"] == {"limit": 50, "offset": 0, "total": 53}
+        assert len(first.json()["data"]) == 50
+        second = client.get(
+            "/api/v1/rankings/shortlist-candidates?season=FALL-2026&limit=50&offset=50"
+        )
+        assert second.status_code == 200
+        assert second.json()["page"] == {"limit": 50, "offset": 50, "total": 53}
+        assert len(second.json()["data"]) == 3
+        assert [row["rankInGroup"] for row in second.json()["data"]] == [51, 52, 53]
+    finally:
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            connection.execute(
+                "DELETE FROM horizon_api.ranking_leaderboard WHERE authentik_user_pk LIKE 'shortlist-%'"
+            )
+
+
+def test_shortlist_current_and_explicit_run_keep_resolver_semantics(api, database_url):
+    client, _ = api
+    exact_run = "00000000-0000-0000-0000-000000000002"
+    with psycopg.connect(database_url) as connection:
+        saved = connection.execute(
+            "SELECT domain,season_type,season_year,run_id,as_of,published_at,previous_run_id FROM horizon_api.publications WHERE domain='ranking' AND season_type='FALL' AND season_year=2026"
+        ).fetchone()
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "DELETE FROM horizon_api.publications WHERE domain='ranking' AND season_type='FALL' AND season_year=2026"
+        )
+    try:
+        historical = client.get(
+            f"/api/v1/rankings/shortlist-candidates?season=FALL-2026&run={exact_run}"
+        )
+        assert historical.status_code == 200
+        assert historical.json()["meta"]["runId"] == exact_run
+        assert (
+            client.get(
+                "/api/v1/rankings/shortlist-candidates?season=FALL-2026&run=current"
+            ).status_code
+            == 404
+        )
+    finally:
+        if saved:
+            with psycopg.connect(database_url, autocommit=True) as connection:
+                connection.execute(
+                    "INSERT INTO horizon_api.publications (domain,season_type,season_year,run_id,as_of,published_at,previous_run_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    saved,
+                )
+
+
+def test_shortlist_final_metadata_and_removed_ledger_beat_warm_cache(api, database_url):
+    client, _ = api
+    current_url = "/api/v1/rankings/shortlist-candidates?season=FALL-2026&run=current"
+    final = client.get(
+        "/api/v1/rankings/shortlist-candidates?season=FALL-2026&run=final"
+    )
+    current = client.get(current_url)
+    assert final.status_code == current.status_code == 200
+    assert final.json()["meta"]["isFinal"] is True
+    assert current.json()["meta"]["isFinal"] is False
+    assert final.headers["etag"] != current.headers["etag"]
+    with psycopg.connect(database_url) as connection:
+        ledger = connection.execute(
+            "SELECT domain,run_id,season_type,season_year,as_of,published_at FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s",
+            (current.json()["meta"]["runId"],),
+        ).fetchone()
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "DELETE FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s",
+            (current.json()["meta"]["runId"],),
+        )
+    try:
+        vanished = client.get(
+            current_url, headers={"If-None-Match": current.headers["etag"]}
+        )
+        assert vanished.status_code == 404
+    finally:
+        if ledger:
+            with psycopg.connect(database_url, autocommit=True) as connection:
+                connection.execute(
+                    "INSERT INTO horizon_api.publication_runs (domain,run_id,season_type,season_year,as_of,published_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (domain,run_id) DO NOTHING",
+                    ledger,
+                )
 
 
 def test_member_documents_return_as_list_for_multiple_projects(api):

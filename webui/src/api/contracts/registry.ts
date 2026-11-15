@@ -5,7 +5,7 @@ import type {
   PublishedMemberResponse,
   PublishedRankingRunSelector,
 } from './provisional/t62'
-import { rankingsOperation, runsOperation, semestersOperation, publishedMemberOperation } from './provisional/t62'
+import { rankingsOperation, runsOperation, semestersOperation, publishedMemberOperation, shortlistCandidatesOperation } from './provisional/t62'
 import type {
   ProvisionalRankingHistory,
   ProvisionalRankingList,
@@ -29,6 +29,17 @@ export interface PublishedRankingsCapability {
     run: string
     role: string
     projectPk: string
+    limit: number
+    offset: number
+  }) => ReadOperation<DraftT62RankingPage>
+  shortlistCandidates: (filters: {
+    season: string
+    run: string
+    role: string
+    minScore: number
+    minCoverage: number
+    projectPk: string
+    minTenure: number
     limit: number
     offset: number
   }) => ReadOperation<DraftT62RankingPage>
@@ -68,6 +79,7 @@ export const horizonReadContracts: HorizonReadContractRegistry = Object.freeze({
     semesters: semestersOperation,
     runs: runsOperation,
     rankings: rankingsOperation,
+    shortlistCandidates: shortlistCandidatesOperation,
     member: publishedMemberOperation,
   }),
 })

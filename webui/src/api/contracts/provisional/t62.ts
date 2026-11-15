@@ -333,6 +333,31 @@ export function rankingsOperation(filters: {
   return { path: `/api/v1/rankings?${params}`, parse: parseRankings }
 }
 
+export function shortlistCandidatesOperation(filters: {
+  season: string
+  run: string
+  role: string
+  minScore: number
+  minCoverage: number
+  projectPk: string
+  minTenure: number
+  limit: number
+  offset: number
+}): ReadOperation<DraftT62RankingPage> {
+  const params = new URLSearchParams({
+    season: filters.season,
+    run: filters.run,
+    minScore: String(filters.minScore),
+    minCoverage: String(filters.minCoverage),
+    minTenure: String(filters.minTenure),
+    limit: String(filters.limit),
+    offset: String(filters.offset),
+  })
+  if (filters.role) params.set('role', filters.role)
+  if (filters.projectPk) params.set('projectPk', filters.projectPk)
+  return { path: `/api/v1/rankings/shortlist-candidates?${params}`, parse: parseRankings }
+}
+
 // T6.4 consumes the exact public T6.2 DTOs; aliases preserve existing draft imports.
 export type Semester = DraftT62Semester
 export type RankingRun = PublishedRankingRunSelector

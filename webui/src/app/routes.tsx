@@ -8,9 +8,10 @@ import {
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { loadMember, loadProject, loadProjects, loadRankings } from './route-loaders'
+import { loadMember, loadProject, loadProjects, loadRankings, loadShortlist } from './route-loaders'
 
 const RankingsPage = lazy(() => loadRankings().then((module) => ({ default: module.RankingsPage })))
+const ShortlistPage = lazy(() => loadShortlist().then((module) => ({ default: module.ShortlistPage })))
 const ProjectPage = lazy(() => loadProject().then((module) => ({ default: module.ProjectPage })))
 const ProjectsPage = lazy(() => loadProjects().then((module) => ({ default: module.ProjectsPage })))
 
@@ -40,6 +41,12 @@ export const horizonRoutes: readonly HorizonRoute[] = [
     title: 'Member Rankings',
     element: <RankingsPage />,
     navigation: { icon: UsersRound, description: 'People & contributions' },
+  },
+  {
+    path: '/rankings/shortlist',
+    preload: loadShortlist,
+    title: 'Event shortlist',
+    element: <ShortlistPage />,
   },
   {
     path: '/projects',
