@@ -12,8 +12,8 @@ afterEach(() => vi.unstubAllEnvs())
 
 describe('Horizon data sources', () => {
   it.each([
-    [undefined, 'mock'],
-    ['', 'mock'],
+    [undefined, 'api'],
+    ['', 'api'],
     ['mock', 'mock'],
     ['api', 'api'],
   ] as const)('resolves %s to %s', (input, source) => expect(parseDataSource(input)).toBe(source))
@@ -26,6 +26,17 @@ describe('Horizon data sources', () => {
         <App />
       </MemoryRouter>,
     )
+    expect(screen.queryByText('Demo data')).not.toBeInTheDocument()
+  })
+
+  it('does not fall back to live reads when explicit local fixture loading fails', () => {
+    vi.stubEnv('VITE_HORIZON_DATA_SOURCE', 'mock')
+    render(
+      <MemoryRouter>
+        <App mockSource={null} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'Local fixture unavailable' })).toBeInTheDocument()
     expect(screen.queryByText('Demo data')).not.toBeInTheDocument()
   })
 
@@ -48,8 +59,8 @@ describe('Horizon data sources', () => {
     await user.selectOptions(snapshots, snapshots.options[1]!.value)
     expect(await within(activity).findByText('32')).toBeInTheDocument()
     const sidebar = screen.getByRole('complementary', { name: 'Workspace sidebar' })
-    await user.click(within(sidebar).getByLabelText('Demo Viewer account menu'))
-    expect(within(sidebar).getByRole('button', { name: 'Sign out' })).toBeVisible()
+    expect(within(sidebar).queryByLabelText(/account menu/i)).not.toBeInTheDocument()
+    expect(within(sidebar).queryByRole('button', { name: /sign out/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Dismiss preview notice' }))
     expect(screen.queryByText('Demo data')).not.toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: 'Insights' }))

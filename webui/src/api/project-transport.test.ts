@@ -10,7 +10,6 @@ describe('project HTTP revalidation', () => {
     const client = createReadTransport({
       origin: window.location.origin,
       credentials: 'omit',
-      onAccessDenied: vi.fn(),
       fetcher,
       revalidate: true,
     })

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '../../auth/context'
 import { memberPreviewKey, type MemberPreview } from '../../api/member-preview'
+import { useHorizonReadClient } from '../../api/context'
 import { Award, ArrowLeft, BookOpen, ChartNoAxesCombined, CircleGauge } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -101,7 +101,7 @@ function MemberProfile({
       {projectSwitcher}
       {loading && (
         <div className="member-pending" role="status">
-          Loading member evidence…
+          Leaderboard preview — loading published member evidence…
         </div>
       )}
       {explanation && (
@@ -223,7 +223,7 @@ function previewDocument(row: MemberPreview): MemberDocument {
 
 export function MemberPage() {
   const queries = useQueryClient()
-  const { state } = useAuth()
+  const client = useHorizonReadClient()
   const { userPk = '' } = useParams()
   const [search, setSearch] = useSearchParams()
   const season = search.get('season') ?? ''
@@ -236,14 +236,9 @@ export function MemberPage() {
     available: Boolean(season && userPk),
   })
   const preview =
-    details.available &&
-    details.isPending &&
-    !details.error &&
-    state.status === 'authenticated' &&
-    state.session.isExec &&
-    projectPk
+    details.available && details.isPending && !details.error && projectPk
       ? queries.getQueryData<MemberPreview>(
-          memberPreviewKey(state.session.subject, userPk, season, run),
+          memberPreviewKey(client.scope, userPk, projectPk, season, run),
         )
       : undefined
   const seeded = preview && preview.projectPk === projectPk ? previewDocument(preview) : undefined

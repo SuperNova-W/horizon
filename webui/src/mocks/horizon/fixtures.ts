@@ -461,8 +461,8 @@ function fixtureFor(season: string) {
 const seasons = new Map([currentSeason, otherSeason].map((season) => [season, fixtureFor(season)]))
 
 export const mockSource: HorizonReadClient = {
-  accessMode: 'session',
-  scope: 'horizon-fixture',
+  accessMode: 'demo',
+  scope: 'fictional-fixture:horizon-v1',
   isAvailable: () => true,
   async get(operation, signal) {
     await new Promise<void>((resolve, reject) => {

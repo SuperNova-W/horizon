@@ -3,14 +3,12 @@ import { ListOrdered } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '../../auth/context'
 import { useHorizonReadClient } from '../../api/context'
 import { usePrefetchThrottle } from '../../api/prefetch'
 import { memberPreviewKey } from '../../api/member-preview'
-import { memberOperation } from '../../api/contracts/member'
 import { loadMember, loadedMember } from '../../app/route-loaders'
 import { rankingOperations, type RankingRow } from '../../api/contracts/rankings'
-import { horizonQueryKeys, useHorizonReadQuery } from '../../api/use-horizon-query'
+import { useHorizonReadQuery } from '../../api/use-horizon-query'
 import { Card } from '../../components/ui/Card'
 import { QueryState } from '../../components/ui/QueryState'
 import { DataTable, type TableColumn } from '../../components/ui/DataTable'
@@ -156,7 +154,6 @@ export function PublishedRankings() {
   const throttle = usePrefetchThrottle()
   const queries = useQueryClient()
   const client = useHorizonReadClient()
-  const { state } = useAuth()
   const tables = useRef<HTMLDivElement>(null)
   const previous = useRef(new Map<string, DOMRect>())
   const [search, setSearch] = useSearchParams()
@@ -188,31 +185,20 @@ export function PublishedRankings() {
   }, [rankings.data])
 
   function prefetch(row: RankingRow, run: string, event?: PointerEvent) {
-    if (state.status !== 'authenticated' || !client.isAvailable()) return
-    const parameters = { userPk: row.userPk, season, run }
-    const operation = memberOperation(row.userPk, { season, run })
+    if (!client.isAvailable()) return
     throttle(
-      operation.path,
-      () => {
-        void loadMember().catch(() => {})
-        void queries.prefetchQuery({
-          queryKey: horizonQueryKeys.read(
-            state.session.subject,
-            'ranking-member',
-            parameters,
-            operation.path,
-          ),
-          meta: { publicationPath: operation.path },
-          queryFn: ({ signal }) => client.get(operation, signal),
-        })
-      },
+      `member-route:${row.userPk}:${row.projectPk}:${season}:${run}`,
+      () => void loadMember().catch(() => {}),
       event,
     )
   }
 
   function openMember(row: RankingRow, run: string, element: HTMLElement | null) {
-    if (state.status === 'authenticated' && state.session.isExec && client.isAvailable()) {
-      queries.setQueryData(memberPreviewKey(state.session.subject, row.userPk, season, run), row)
+    if (client.isAvailable()) {
+      queries.setQueryData(
+        memberPreviewKey(client.scope, row.userPk, row.projectPk, season, run),
+        row,
+      )
     }
     const open = () => {
       void navigate(memberUrl(row, season, run))

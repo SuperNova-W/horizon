@@ -6,6 +6,7 @@ export interface ReadClientOptions {
   origin: string
   enabled: () => boolean
   fetcher?: typeof fetch
+  revalidate?: boolean
 }
 export interface HorizonReadClient {
   readonly accessMode: 'live' | 'demo'
@@ -16,7 +17,11 @@ export interface HorizonReadClient {
 
 /** Live client. Horizon is open to everyone, so reads carry no token or cookies. */
 export function createHorizonReadClient(options: ReadClientOptions): HorizonReadClient {
-  const transport = createReadTransport({ ...options, credentials: 'omit' })
+  const transport = createReadTransport({
+    ...options,
+    credentials: 'omit',
+    revalidate: options.revalidate ?? true,
+  })
   return {
     accessMode: 'live',
     scope: 'live',

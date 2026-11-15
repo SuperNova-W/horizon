@@ -5,13 +5,6 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 import { ReadClientContext } from '../api/context'
 import { createHorizonReadClient } from '../api/client'
-import { AuthContext } from '../auth/context'
-import type { AuthState } from '../auth/types'
-
-const state: AuthState = {
-  status: 'authenticated',
-  session: { subject: 'test', displayName: 'Fixture exec', isExec: true, permissions: [] },
-}
 
 // eslint-disable-next-line react-refresh/only-export-components
 function Location() {
@@ -38,8 +31,6 @@ export function renderReadPage(
   const client = createHorizonReadClient({
     origin: window.location.origin,
     enabled: () => true,
-    getAuthState: async () => state,
-    onAccessDenied: vi.fn(),
     fetcher,
   })
   if (publicRead) vi.stubGlobal('fetch', fetcher)
@@ -48,19 +39,10 @@ export function renderReadPage(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <AuthContext.Provider
-          value={{
-            state,
-            invalidateSession: vi.fn(),
-            signIn: vi.fn(),
-            signOut: vi.fn(),
-          }}
-        >
-          <ReadClientContext.Provider value={client}>
-            {element}
-            <Location />
-          </ReadClientContext.Provider>
-        </AuthContext.Provider>
+        <ReadClientContext.Provider value={client}>
+          {element}
+          <Location />
+        </ReadClientContext.Provider>
       </QueryClientProvider>
     </MemoryRouter>,
   )
