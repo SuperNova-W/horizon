@@ -1,3 +1,21 @@
+## T4.4 independent acceptance — 2026-11-14
+
+Master and required Sol reviewer approve final `fe3e421bc8a8d845d6974bc13132853b5bd83c14`.
+Each independently passed the full numeric baseline `f79e748`: **440 tests, zero skips**, Ruff/build.
+A late Master observability finding was repaired by the same feature owner: terminal replay now
+reports the persisted business ranking ID, row/member/NULL counts, grouped reasons and read-only retry.
+Each reviewer passed the affected registered SQL test on the final code; stored rows remain unchanged.
+The feature's focused target passed44/0skip, and final source/diff/authorship/secret scan are clean.
+
+Master retained actual T5.3/T5.4 producer-to-delivery proof: Dagster
+`d8097009-1f6a-4534-808b-dac117b92b49`, ranking `6e7612b6-e3d5-4649-bff2-bd3e3cc74a53`,
+project run `a33da86c-965b-4ff0-9bef-4bbcacce8ef2`. Source tasks API-1 done1/DOC-2 not_done0
+both belong to user-100; engineer/TL completion0.5 and on-time1.0 match SQL. Sol independently
+repeated this path, tested running overrides/terminal-final replay and verified five native Dagster views.
+ONLY future T5.8 publication ledger/summary/timeline is a named fixture; full actual publisher, all-real
+ranking input and whole-pipeline gates remain open. Existing sources/components/identities reused;
+no live schema, external API, hosting or remote operations. Root bundle/integration handoff follows.
+
 ## T5.6 independent acceptance — 2026-11-14
 
 Master and required Sol reviewer independently approve code `f13d76dd727e2f6d5bad1314e3fd02e2811603b6`.

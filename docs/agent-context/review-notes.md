@@ -850,3 +850,14 @@ published project run pinned by the ranking snapshot, validates same-season and 
 timeline and SOW identities, exact task/status IDs, and every private status as-of against the
 pinned project-run as-of. Missing/all-deleted/extra/mismatched status and cross-SOW proofs fail
 before writes. Actual T5.8 publisher integration remains an explicit final retest requirement.
+
+## T4.4 independent acceptance closure — 2026-11-14
+
+Master found tuple-row selection, repeated-hour override ordering and weak numeric/reason integrity
+before source freeze; same Luna repaired them and added explicit non-NULL manifest corruption cases.
+Actual T5.3/T5.4 parsing/matching/status assets now feed delivery, rather than only SQL-seeded private
+rows. Only the unavailable T5.8 publisher remains a documented contract fixture. Each reviewer passed
+440/0skip plus actual SQL/source proof and Sol native CUA. Late terminal replay metadata was absent;
+fe3e421 adds only persisted-own-row metadata and a registered unchanged-rows regression. Master/Sol
+both passed the affected1test/0skip; Sol lint and feature44focused tests pass. Numeric baseline and
+lineage unchanged, so no redundant full-suite/CUA repetition. Final shared all-real publisher gate stays open.
