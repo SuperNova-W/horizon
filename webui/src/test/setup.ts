@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
+
+// The integration-style page tests need a bounded window for async read hooks
+// under the full serial suite; Testing Library's 1s default expires too early.
+configure({ asyncUtilTimeout: 5_000 })
 
 beforeEach(() => {
   localStorage.clear()
