@@ -52,6 +52,10 @@ bus2; only-unresolved and zero-line reasons; missing-pin NULLs; roster-only team
 PM inclusion in contributors but exclusion from engineers. Corruption rejection and injected
 insert-failure rollback passed. This is feature-side evidence only: Root/Sol independent approval
 and native visual review are still pending. Full project delivery and hosting remain excluded.
+Boss's independent review also found the `eligible_summary_rows` evidence counter included
+ineligible pinned summaries. The counter now advances only after the eligibility filter; mixed
+and ineligible-only evidence regressions pass. The focused ownership unit/database target passed
+13 tests and Ruff passed. The numeric metric formulas and prior full-suite evidence are unchanged.
 
 ## T5.6 independent acceptance — 2026-11-14
 

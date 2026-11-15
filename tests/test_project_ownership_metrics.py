@@ -135,6 +135,14 @@ def test_invalid_supplied_source_pins_fail(proof):
 def test_ineligible_summary_lines_are_not_added():
     rows = by_key(compute(summaries=[summary("a", 100, eligible=False)]))
     assert rows["top_owner_share"].missing_reason == "no_eligible_lines"
+    assert rows["top_owner_share"].evidence["eligible_summary_rows"] == 0
+    assert rows["top_owner_share"].evidence["eligible_total_lines"] == 0
+
+
+def test_eligible_summary_evidence_excludes_ineligible_pinned_rows():
+    rows = by_key(compute(summaries=[summary("a", 10), summary("a", 100, commit="ignored", eligible=False)]))
+    assert rows["top_owner_share"].evidence["eligible_summary_rows"] == 1
+    assert rows["top_owner_share"].evidence["eligible_total_lines"] == 10
 
 
 def test_current_week_is_new_york_monday_across_dst():

@@ -26,6 +26,11 @@
   no-repository known zeros, missing pins and invalid pins. The full Nx check passed 431 tests,
   zero skips, plus build/Ruff. Root/Sol independent code approval and Sol/Boss5 native visual
   review remain open; no feature acceptance or whole-project completion is claimed here.
+- Boss found `eligible_summary_rows` counted every pinned row before filtering ineligible rows.
+  The counter now increments after `eligible=true` validation. Permanent ineligible-only and
+  mixed-row assertions confirm evidence counts (0 and 1) while ineligible line counts remain
+  excluded from all formulas. Focused Nx unit/database tests passed 13/13 and Ruff passed; no
+  full-suite rerun was needed for this evidence-only correction.
 
 ## T5.6 — review-process metrics (2026-11-14)
 

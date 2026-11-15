@@ -121,14 +121,14 @@ def _project_rows(
                     for slug, run_id in pinned.items()}
     lines: dict[str, int] = {}
     unresolved = 0
-    summary_rows = 0
+    eligible_summary_rows = 0
     for row in summaries:
         identity = (str(row["organization"]), str(row["repository"]), str(row["run_id"]))
         if identity not in pinned_pairs:
             continue
-        summary_rows += 1
         if row.get("eligible") is not True:
             continue
+        eligible_summary_rows += 1
         count = row.get("line_count")
         if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
             raise ValueError("eligible blame summary line_count must be a positive integer")
@@ -163,7 +163,7 @@ def _project_rows(
     active_engineers = len(active & engineers)
 
     detail = {
-        "eligible_summary_rows": summary_rows,
+        "eligible_summary_rows": eligible_summary_rows,
         "resolved_people": len(lines),
         "eligible_resolved_lines": total_resolved,
         "eligible_unresolved_lines": unresolved,
