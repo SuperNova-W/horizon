@@ -277,6 +277,10 @@ class GiteaClient(ConfigurableResource):
     base_url: str | None = None
     api_token: str | None = None
     timeout_seconds: float = 30.0
+    # Past-season backfill only (HORIZON_INCLUDE_ARCHIVED): a finished team's
+    # repositories are archived in Gitea afterwards, but were live during the
+    # season being backfilled. The weekly run leaves this off.
+    include_archived: bool = False
 
     def get_repository(self, org: str, name: str) -> Repository:
         """Describe one repository. Exactly one API call."""
@@ -557,7 +561,7 @@ class GiteaClient(ConfigurableResource):
                     org=str(owner.get("login") or org),
                     name=name,
                     default_branch=str(payload.get("default_branch") or ""),
-                    archived=bool(payload.get("archived", False)),
+                    archived=bool(payload.get("archived", False)) and not self.include_archived,
                     empty=bool(payload.get("empty", False)),
                 )
             )
@@ -1387,7 +1391,8 @@ def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
         from .authentik_roster import AuthentikRosterClient  # local import: it subclasses PeoplePortalClient
 
         return AuthentikRosterClient(authentik_url=resolved.authentik_url,
-                                     authentik_token=resolved.authentik_api_token)
+                                     authentik_token=resolved.authentik_api_token,
+                                     include_archived=resolved.include_archived)
     if source != "peopleportal":
         raise PipelineConfigError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
     return PeoplePortalClient(
@@ -1412,6 +1417,7 @@ def build_resources(
         "gitea": GiteaClient(
             base_url=resolved.gitea_url,
             api_token=resolved.gitea_api_token,
+            include_archived=resolved.include_archived,
         ),
         "authentik": AuthentikClient(
             base_url=resolved.authentik_url,

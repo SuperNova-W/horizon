@@ -95,6 +95,12 @@ class PipelineSettings(BaseSettings):
         description="Number of newest complete blame line runs retained per repository.",
     )
 
+    include_archived: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("HORIZON_INCLUDE_ARCHIVED"),
+        description=("Past-season backfill only: treat the season's archived projects and archived "
+                     "Gitea repositories as active. Leave unset for the weekly run."),
+    )
     roster_source: str = Field(
         default="peopleportal",
         validation_alias=AliasChoices("HORIZON_ROSTER_SOURCE"),

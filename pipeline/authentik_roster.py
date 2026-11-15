@@ -147,6 +147,9 @@ class AuthentikRosterClient(PeoplePortalClient):
     authentik_url: str | None = None
     authentik_token: str | None = None
     user_agent: str = "Horizon-Pipeline/1.0"
+    # Past-season backfill (HORIZON_INCLUDE_ARCHIVED): a finished season's teams
+    # are archived afterwards but were active during that season.
+    include_archived: bool = False
 
     def _client(self) -> httpx.Client:
         base = (self.authentik_url or "").strip().rstrip("/")
@@ -210,7 +213,8 @@ class AuthentikRosterClient(PeoplePortalClient):
         payload = {"seasonType": season_type, "seasonYear": season_year,
                    "generatedAt": datetime.now(timezone.utc).isoformat(),
                    "roleMappingVersion": ROLE_MAPPING_VERSION,
-                   "projects": [p for p in build_roster(details) if p["projectPk"] in selected]}
+                   "projects": [{**p, "archived": p["archived"] and not self.include_archived}
+                                for p in build_roster(details) if p["projectPk"] in selected]}
         try:
             return parse_project_sources(payload, season_type, season_year, datetime.now(timezone.utc))
         except PeoplePortalPayloadError as exc:

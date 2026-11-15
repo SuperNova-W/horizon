@@ -111,3 +111,20 @@ def test_build_resources_selects_the_roster_source():
     chosen = build_resources(PipelineSettings(_env_file=None, HORIZON_ROSTER_SOURCE="authentik",
                                               HORIZON_AUTHENTIK_URL="https://auth.test", HORIZON_AUTHENTIK_API_TOKEN="t"))["peopleportal"]
     assert isinstance(chosen, AuthentikRosterClient) and chosen.authentik_url == "https://auth.test"
+
+
+def test_include_archived_reports_a_past_seasons_repositories_as_active(monkeypatch):
+    payload = [{"name": "old", "owner": {"login": "OrgSPRING2026"}, "default_branch": "main",
+                "archived": True, "empty": False}]
+    from pipeline.resources import GiteaClient
+    weekly = GiteaClient(base_url="https://git.test", api_token="t")
+    backfill = GiteaClient(base_url="https://git.test", api_token="t", include_archived=True)
+    def listed(client):
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload, headers={"X-Total-Count": "1"}))
+        real = httpx.Client
+        monkeypatch.setattr(httpx, "Client", lambda **kw: real(transport=transport, **kw))
+        try:
+            return client.list_org_repositories("OrgSPRING2026")[0].archived
+        finally:
+            monkeypatch.setattr(httpx, "Client", real)
+    assert listed(weekly) is True and listed(backfill) is False
