@@ -61,3 +61,13 @@ something surprising.
 - This context (the `docs/agent-context/` folder, `horizon/AGENTS.md`, and the current specs in
   `features/README.md`) was written into the repo so any agent, not only the one that did the
   work, can pick it up.
+
+## 2026-11-14: T6.3 project API reconciliation
+
+- Reconciled Taran's existing project handlers to the shared async API database/cache and used
+  the actual T5.4 `feature_store_schema` asset in the guarded local API fixture. The API reads the
+  real pending projection, keeps the correction live outside the immutable payload cache, and
+  includes it in conditional ETags.
+- Root-approved project semantics and the T6.3 test evidence are recorded in
+  `docs/agent-context/T6.3-handoff.md`. The API suite passes with 58 tests and no skips; only the
+  future actual T5.8 publisher-row integration gate remains.

@@ -251,10 +251,31 @@ Cold/warm query budgets are ranking 3/1 and member detail 2/1. Cache lifecycle i
 closes before the async database pool. Boss round-one fixes now ensure unknown/invalid ranking
 and member representations cannot receive conditional 304 responses, and waiter cleanup is
 scoped to its own single-flight generation. The exact T6.2 scoped Nx gate passed 49 tests, zero
-skips; server lint passed. The full imported server suite previously reported 46 passed and 8 skipped because the
-existing T6.3 project SQL tests require a non-root process with `initdb`/`pg_ctl`. Those project
-adapters and their publisher-backed acceptance remain open; this cache check does not claim T6.3
-acceptance or real T4.5/T5.8 publisher rows. No external or live service was used.
+skips; server lint passed. At that point the imported T6.3 project SQL tests still skipped; the
+registered PostgreSQL adapter acceptance is completed in the T6.3 entry below. This cache check
+did not claim actual T4.5/T5.8 publisher rows. No external or live service was used.
+
+## T6.3 project API reconciliation — feature branch `t6-3-project-api-reconciliation`
+
+2026-11-14: Adapted Taran's existing `app/projects.py` handlers to the shared asynchronous
+read-only database, SQL loader, publication cache, and public metadata/error conventions. Project
+selection uses the projects publication ledger and TEXT run IDs; list/history use the shared
+paginated envelope. Project documents use the pure `pipeline/projects/read_models.py` contract.
+Pending overrides read the actual nine-column T5.4 serving view and enter the ETag only as live
+pending state. History is queried dynamically from the published ledger on every request to reveal
+backfilled runs without a pointer change.
+
+`horizonserver:test` passed 58 tests, zero failures and zero skips on the reserved Luna PostgreSQL
+fixture; its reset reapplies the real `feature_store_schema` Dagster asset before view tests.
+`horizonserver:lint`, `horizon-dag:lint`, and OpenAPI export passed. The eight project SQL cases
+cover the former skipped peer scenarios plus current-pointer, stale-age, and older-history
+backfill regressions. OpenAPI adds the four project routes and makes no semantic changes to existing
+paths/components. Detailed source/query/privacy evidence is in
+[`T6.3-handoff.md`](T6.3-handoff.md).
+
+This does not claim actual T5.8 publisher output. Summary/detail/timeline rows are local contract
+fixtures; final API integration against the real T5.8 publisher documents remains open. No UI,
+hosting, live schema application, external service, push, PR, merge, or tracker write was performed.
 
 ## T6.4 rankings page — feature branch `t6-4-rankings-page`
 
