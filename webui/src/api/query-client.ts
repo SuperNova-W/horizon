@@ -62,7 +62,8 @@ export function createHorizonQueryClient() {
         const affected = (entry: {
           queryKey: readonly unknown[]
           meta?: Record<string, unknown>
-        }) => {
+        } & { queryHash?: string }) => {
+          if (entry.queryHash === query.queryHash) return false
           if (entry.queryKey[0] !== 'horizon' || entry.queryKey[1] !== identity.scope) return false
           const candidatePath = entry.meta?.publicationPath
           if (typeof candidatePath !== 'string') return false
@@ -74,9 +75,8 @@ export function createHorizonQueryClient() {
           )
             return false
           if (candidate.isRunList) return true
-          const candidateAlias = entry.meta?.publicationAlias
           const candidateRun = candidate.url.searchParams.get('run')
-          return candidateAlias === 'current' || ['current', 'latest'].includes(candidateRun ?? '')
+          return ['current', 'latest'].includes(candidateRun ?? '')
         }
         client.removeQueries({ type: 'inactive', predicate: affected })
         void client.invalidateQueries({ predicate: affected }, { cancelRefetch: false })

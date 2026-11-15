@@ -137,4 +137,86 @@ describe('Horizon publication query cache', () => {
       client.clear()
     }
   })
+
+  it('retains the newly fetched current publication in its own inactive query', async () => {
+    const client = createHorizonQueryClient()
+    const key = ['horizon', 'public', 'rankings', { season: 'FALL-2026' }]
+    let runId = 'A'
+    const options = {
+      queryKey: key,
+      meta: { publicationPath: '/api/v1/rankings?season=FALL-2026&run=current' },
+      staleTime: 0,
+      queryFn: async () => ({
+        data: [],
+        meta: { runId, asOf: runId === 'A' ? '2026-11-01T00:00:00Z' : '2026-11-08T00:00:00Z' },
+      }),
+    }
+    try {
+      await client.fetchQuery(options)
+      expect(client.getQueryData(key)).toMatchObject({ meta: { runId: 'A' } })
+      runId = 'B'
+      const result = await client.fetchQuery(options)
+      expect(result.meta.runId).toBe('B')
+      expect(client.getQueryData(key)).toMatchObject({ meta: { runId: 'B' } })
+    } finally {
+      client.clear()
+    }
+  })
+
+  it('does not refetch the active query that advanced the current publication pointer', async () => {
+    const client = createHorizonQueryClient()
+    const key = ['horizon', 'live', 'published-rankings', { season: 'FALL-2026' }]
+    let runId = 'A'
+    const queryFn = vi.fn(async () => ({
+      data: [],
+      meta: { runId, asOf: runId === 'A' ? '2026-11-01T00:00:00Z' : '2026-11-08T00:00:00Z' },
+    }))
+    const options = {
+      queryKey: key,
+      meta: {
+        publicationPath: '/api/v1/rankings?season=FALL-2026&run=current',
+        publicationAlias: 'current',
+      },
+      staleTime: 0,
+      queryFn,
+    }
+    try {
+      const observer = new QueryObserver(client, options)
+      const unsubscribe = observer.subscribe(() => {})
+      await vi.waitFor(() => expect(observer.getCurrentResult().data?.meta.runId).toBe('A'))
+      runId = 'B'
+      await observer.refetch()
+      await Promise.resolve()
+      expect(observer.getCurrentResult().data?.meta.runId).toBe('B')
+      expect(queryFn).toHaveBeenCalledTimes(2)
+      unsubscribe()
+    } finally {
+      client.clear()
+    }
+  })
+
+  it('retains an immutable UUID resource first loaded through the current selector', async () => {
+    const client = createHorizonQueryClient()
+    const oldRun = '00000000-0000-4000-8000-000000000001'
+    const newRun = '00000000-0000-4000-8000-000000000002'
+    const key = ['horizon', 'public', 'rankings', { runId: oldRun }]
+    try {
+      await client.fetchQuery({
+        queryKey: key,
+        meta: {
+          publicationPath: `/api/v1/rankings?season=FALL-2026&run=${oldRun}`,
+          publicationAlias: 'current',
+        },
+        queryFn: async () => ({ data: [], meta: { runId: oldRun, asOf: '2026-11-01T00:00:00Z' } }),
+      })
+      await client.fetchQuery({
+        queryKey: ['horizon', 'public', 'runs', { season: 'FALL-2026' }],
+        meta: { publicationPath: '/api/v1/rankings/runs?season=FALL-2026' },
+        queryFn: async () => [{ runId: newRun, asOf: '2026-11-08T00:00:00Z', isCurrent: true }],
+      })
+      expect(client.getQueryData(key)).toMatchObject({ meta: { runId: oldRun } })
+    } finally {
+      client.clear()
+    }
+  })
 })
