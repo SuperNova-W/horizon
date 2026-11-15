@@ -887,3 +887,19 @@ The same owner now supplies an explicit season row independently; only omitted s
 latest pointer. Mandatory SQL validation/cache/304 policy is preserved. Master61 and Sol59+2 tests
 pass with zero skips, lint/export unchanged, actual publisher/API data verified separately. All pointer/
 ledger fixture mutations are restored; no live data operation or public contract expansion occurred.
+
+## T6.5 independent closure — 2026-11-15
+
+The same feature owner adapted Taran's existing member page and centralized the exact published
+member contract in the existing T6.2 parser/registry; member.ts only reexports it. Root findings for
+full PR identity, strict required-nullable fields and pinned navigation were closed with regressions.
+Feature/Root/Sol final164 UI tests pass, as do prior product typecheck/lint/build/strict verifier.
+Root/Sol real publisher and anonymous API proofs match exact SQL with NULLs and privacy intact;
+original native browser captures are retained. Current-project task links are intentionally labelled;
+historical cross-domain run mapping remains a documented limitation, not a fabricated mapping.
+
+Root/Sol failed test traces remain in evidence. Host saturation exposed the implicit1-second query
+wait and then its5-second whole-test collision. Test-only6ffd833/9e220f9 introduce bounded5-second
+query waits within15-second overall tests, retaining all assertions/count/mocks/serial workers and
+production behavior. After task-owned resource cleanup, independent final164/0skip checks passed.
+The public API backend also receives a separately reviewed T6.2 resolver repair; no API rewrite inT6.5.

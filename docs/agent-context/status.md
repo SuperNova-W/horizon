@@ -46,6 +46,30 @@ T1 source-content/current-roster limitations remain explicit. T5.8 publication a
 acceptance remain open. Evidence: expanded-scope-2026-11-14/evidence/t56-master-* and
 track5/T5.6-BOSS-FINAL.md. Root integration/bundle handoff follows; no remote/live operations.
 
+## T6.5 independent acceptance — 2026-11-15
+
+Master and required Sol reviewer approve final code `9e220f9eb6c8e94407bdf2c54eae9cce908e9d3f`
+(product code `f71ef75162f7977cffda27ae44b2733cefe32ed7`, bounded test-harness follow-ups only).
+Each independently passed164 UI tests across21 files with zero skips. Typecheck/lint/build and the
+uncached strict production verifier pass; no demo fixtures/runtime enter production. Existing Taran
+MemberPage, chart/layout/query/cache infrastructure and original author history are retained.
+
+Master actual schema→scoring→ranking publication run `c38c2312-84d5-478d-9b93-92a9e8622b64`,
+ranking `906163bc-3f22-4a3c-a2c1-1754f94d6353`, passed both automatic integrity checks.
+Raw metric inputs were synthetic; serving documents were produced by real assets. The current public
+API returned exact matching two-project documents (ranked91.25 and group-too-small NULL score/rank),
+no Authorization header/private sentinel, and conditional304. Source-response SHA256 is
+`76472c1aeed588016a83215bb27b586c29e8a8232676ef0b03d9b8c02eda3b58`.
+Sol independently repeated real publication/API/SQL and four native browser views; Root inspected
+original ranked/null/missing-reason screenshots. Final all-real metric and project-publication gate stays open.
+
+Root found missing nullable-field validation, same-number cross-repository evidence collapse and
+alias-based back/project navigation; same owner repaired them before approval. Full-test host-load
+failures were preserved and resolved by separate bounded5-second async queries/15-second whole-test
+budgets, preserving all assertions/mocks/164tests/serial settings/product behavior. Task evidence links
+remain explicitly qualified CURRENT project timeline links with season/anchor; no ranking UUID is
+passed as a project run. No new backend, client, DTO hierarchy, authentication, hosting or remote work.
+
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
 ## T5.6 review-process metrics — feature implementation locally verified (2026-11-14)
