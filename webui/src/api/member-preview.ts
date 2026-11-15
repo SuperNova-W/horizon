@@ -1,4 +1,4 @@
-import type { RankingRow } from './contracts/rankings'
+import type { DraftT62Ranking } from './contracts/provisional/t62'
 
 export const memberPreviewKey = (
   scope: string,
@@ -8,18 +8,4 @@ export const memberPreviewKey = (
   run: string,
 ) => ['horizon', scope, 'member-preview', { userPk, projectPk, season, run }] as const
 
-export type MemberPreview = Pick<
-  RankingRow,
-  | 'userPk'
-  | 'name'
-  | 'projectPk'
-  | 'projectName'
-  | 'role'
-  | 'overallScore'
-  | 'rankInGroup'
-  | 'rankedInGroup'
-  | 'comparisonGroupLabel'
-  | 'status'
-  | 'coverage'
-  | 'buckets'
->
+export type MemberPreview = DraftT62Ranking

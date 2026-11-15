@@ -30,10 +30,10 @@ describe('Reusable query states', () => {
     show({ data: [] })
     expect(screen.getByText('No results match this view.')).toBeInTheDocument()
   })
-  it('provides retry after an initial failure without exposing the raw error', async () => {
+  it('provides retry with the public read error description', async () => {
     const retry = show({ error: new Error('private detail') })
     expect(screen.getByRole('alert')).toHaveTextContent('Unable to load information')
-    expect(screen.queryByText('private detail')).not.toBeInTheDocument()
+    expect(screen.getByText('private detail')).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
     expect(retry).toHaveBeenCalledOnce()
   })

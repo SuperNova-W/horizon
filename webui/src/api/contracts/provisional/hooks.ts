@@ -145,6 +145,7 @@ export function usePublishedRankings(
   filters: {
     season: string
     runId: string
+    runAlias?: string
     role: string
     projectPk: string
     limit: number
@@ -153,7 +154,7 @@ export function usePublishedRankings(
   registry: HorizonReadContractRegistry = horizonReadContracts,
 ) {
   const capability = canUseReadContracts(registry) ? registry.publishedRankings : undefined
-  const { runId, ...parameters } = filters
+  const { runId, runAlias, ...parameters } = filters
   return useHorizonReadQuery<DraftT62RankingPage>({
     feature: 'published-rankings',
     parameters: {
@@ -162,7 +163,15 @@ export function usePublishedRankings(
     },
     available: Boolean(filters.season && runId),
     staleTime: 0,
-    operation: capability?.rankings({ ...filters, run: runId }),
+    publicationAlias: runAlias === 'current' ? 'current' : undefined,
+    operation: capability?.rankings({
+      season: filters.season,
+      run: runId,
+      role: filters.role,
+      projectPk: filters.projectPk,
+      limit: filters.limit,
+      offset: filters.offset,
+    }),
   })
 }
 
@@ -192,6 +201,8 @@ export function usePublishedProjectChoices(
         }),
         signal,
       )
+      if (first.meta.runId !== runId)
+        throw new Error('The selected published run changed while loading project choices. Please retry.')
       const rows = [...first.data]
       for (let offset = first.page.limit; offset < first.page.total; offset += first.page.limit) {
         const page = await client.get(

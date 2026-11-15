@@ -17,7 +17,6 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { explainMissing } from '../../copy/missingReasons'
 import { percent } from '../../format'
 import { rankingStatus } from './display'
-import { rubricV1 } from '../../rubric'
 import { formatMetric } from './formatMetric'
 import './rankings.css'
 
@@ -197,30 +196,6 @@ function MemberProfile({
   )
 }
 
-function previewDocument(row: MemberPreview): MemberDocument {
-  return {
-    member: row,
-    overall: {
-      score: row.overallScore,
-      rank: row.rankInGroup,
-      rankedInGroup: row.rankedInGroup,
-      comparisonGroupLabel: row.comparisonGroupLabel ?? row.projectName,
-      coverage: row.coverage,
-      status: row.status,
-    },
-    explanation: null,
-    history: [],
-    buckets: row.buckets.map((bucket) => ({
-      label:
-        bucket.label ?? rubricV1[row.role][bucket.key]?.label ?? bucket.key.replaceAll('_', ' '),
-      score: bucket.score,
-      weight: bucket.weight,
-      note: null,
-      metrics: [],
-    })),
-  }
-}
-
 export function MemberPage() {
   const queries = useQueryClient()
   const client = useHorizonReadClient()
@@ -241,7 +216,7 @@ export function MemberPage() {
           memberPreviewKey(client.scope, userPk, projectPk, season, run),
         )
       : undefined
-  const seeded = preview && preview.projectPk === projectPk ? previewDocument(preview) : undefined
+  const seeded = preview && preview.projectPk === projectPk ? preview : undefined
   const list = new URLSearchParams({ ...(season ? { season } : {}), run })
   return (
     <>
@@ -249,9 +224,17 @@ export function MemberPage() {
         <ArrowLeft size={15} aria-hidden="true" /> Back to rankings
       </Link>
       {season ? (
+        <>
+        {seeded && details.isPending && (
+          <Card title="Leaderboard preview">
+            <p>This is a partial leaderboard row, not published member evidence or history.</p>
+            <p>{seeded.name} · {seeded.projectName} · {rankingStatus[seeded.status].label}</p>
+            <p>Overall score {seeded.overallScore ?? 'Unavailable'} · Coverage {percent.format(seeded.coverage)}</p>
+          </Card>
+        )}
         <QueryState
           available={details.available}
-          data={details.data ?? (seeded ? [seeded] : undefined)}
+          data={details.data}
           error={details.error}
           pending={details.isPending}
           onRefresh={() => void details.refetch()}
@@ -263,7 +246,7 @@ export function MemberPage() {
             return (
               <MemberProfile
                 document={selected}
-                loading={Boolean(seeded)}
+                loading={false}
                 season={season}
                 projectSwitcher={
                   documents.length > 1 && (
@@ -292,6 +275,7 @@ export function MemberPage() {
             )
           }}
         </QueryState>
+        </>
       ) : (
         <p>Select a semester on the rankings page to open a member’s results.</p>
       )}

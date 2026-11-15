@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../app/App'
 import { loadMockSource, parseDataSource } from './data-source'
-import { rankingOperations } from './contracts/rankings'
+import { rankingsOperation, runsOperation, semestersOperation } from './contracts/provisional/t62'
 import { projectOperations } from './contracts/projects'
 import { memberOperation } from './contracts/member'
 
@@ -78,19 +78,20 @@ describe('Horizon data sources', () => {
         <App mockSource={client} />
       </MemoryRouter>,
     )
-    expect(screen.getByText('Demo data')).toBeInTheDocument()
-    const [season] = await client.get(rankingOperations.semesters)
-    const selection = { season: season!, run: 'current' }
+    expect(screen.getByText(/Demo data/)).toBeInTheDocument()
+    const [semester] = await client.get(semestersOperation())
+    const season = semester!.season
+    const selection = { season, run: 'current' }
     const [runs, rankings, member, timeline, history, detail] = await Promise.all([
-      client.get(rankingOperations.runs(season!)),
-      client.get(rankingOperations.list({ ...selection, role: 'engineer' })),
+      client.get(runsOperation(season)),
+      client.get(rankingsOperation({ ...selection, role: 'engineer', projectPk: '', limit: 50, offset: 0 })),
       client.get(memberOperation('member-a', selection)),
       client.get(projectOperations.timeline('beacon', selection)),
       client.get(projectOperations.history('beacon', season!)),
       client.get(projectOperations.detail('beacon', selection)),
     ])
     expect(runs).toHaveLength(6)
-    expect(new Set(rankings.items.map((row) => row.status))).toEqual(
+    expect(new Set(rankings.data.map((row) => row.status))).toEqual(
       new Set(['ranked', 'group_too_small', 'insufficient_data']),
     )
     expect(member).toHaveLength(2)

@@ -33,6 +33,14 @@ export function App({
   const routes = experience?.routes ?? horizonRoutes
   const PortfolioBoundary = experience?.PortfolioProvider ?? PortfolioProvider
   const permittedMock = mockSourceAllowed() ? (mockSource ?? null) : null
+  if (mockSourceAllowed() && mockSource === null) {
+    return (
+      <main className="startup-error">
+        <h1>Local fixture unavailable</h1>
+        <p>No data requests were enabled. Fix the fixture source and reload.</p>
+      </main>
+    )
+  }
   const banner =
     experience?.banner ?? (permittedMock ? <strong>Demo data · fictional</strong> : undefined)
   return (

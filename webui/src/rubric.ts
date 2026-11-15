@@ -1,4 +1,6 @@
-import type { RankingRole } from './api/contracts/rankings'
+import type { DraftT62Ranking } from './api/contracts/provisional/t62'
+
+type RankingRole = DraftT62Ranking['role']
 
 // Bucket labels and shares from the pilot Track 4 rubric v1 proposal.
 export const rubricV1: Record<RankingRole, Record<string, { label: string; weight: number }>> = {

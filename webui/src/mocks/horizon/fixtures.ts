@@ -1,6 +1,19 @@
 import { ReadApiError, type HorizonReadClient } from '../../api/client'
 import type { ProjectMeta, ProjectSummary, SowTask } from '../../api/contracts/projects'
-import type { RankingRow, RankingRun } from '../../api/contracts/rankings'
+type RankingRun = {
+  runId: string
+  asOf: string
+  isFinal: boolean
+  rubricVersion: string
+  stale: boolean
+}
+type RankingRow = {
+  userPk: string; name: string; projectPk: string; projectName: string
+  role: 'engineer' | 'tech_lead'; comparisonGroup: string; comparisonGroupLabel: string | null
+  status: 'ranked' | 'insufficient_data' | 'group_too_small'; overallScore: number | null
+  coverage: number; rankInGroup: number | null; rankedInGroup: number
+  buckets: { key: string; label: string | null; score: number | null; weight: number }[]
+}
 import type { MemberDocument } from '../../api/contracts/member'
 
 import type { PortfolioProject, PortfolioSnapshot } from '../../api/contracts/provisional/portfolio'
@@ -370,23 +383,28 @@ function fixtureFor(season: string) {
     if (!run) return undefined
     if (url.pathname === '/mock/portfolio') return portfolioSnapshot(run)
     const meta: ProjectMeta = { runId: run.runId, asOf: run.asOf, stale: run.stale }
-    if (url.pathname === '/api/v1/rankings/runs') return runs.map(wireRun)
+    if (url.pathname === '/api/v1/rankings/runs')
+      return { data: runs.map((entry, index) => ({
+        runId: entry.runId, asOf: entry.asOf, isFinal: entry.isFinal, isCurrent: index === 0,
+      })) }
     if (url.pathname === '/api/v1/rankings') {
       const role = url.searchParams.get('role') ?? 'engineer'
       const project = role === 'engineer' ? url.searchParams.get('projectPk') : null
       const matches = rows(run).filter(
         (item) => item.role === role && (!project || project === item.projectPk),
       )
-      const page = Number(url.searchParams.get('page') ?? 1)
+      const limit = Number(url.searchParams.get('limit') ?? 50)
+      const offset = Number(url.searchParams.get('offset') ?? 0)
       return {
-        ...wireRun(run),
-        page,
-        pageSize: 25,
-        total: matches.length,
-        projects,
-        items: matches.slice((page - 1) * 25, page * 25).map((row) => ({
-          ...row,
-          buckets: row.buckets.map((bucket) => ({ ...bucket, bucketKey: bucket.key })),
+        meta: { runId: run.runId, asOf: run.asOf, publishedAt: run.asOf, isFinal: run.isFinal, stale: run.stale },
+        page: { limit, offset, total: matches.length },
+        data: matches.slice(offset, offset + limit).map((row) => ({
+          userPk: row.userPk, name: row.name, projectPk: row.projectPk, projectName: row.projectName,
+          role: row.role, comparisonGroup: row.comparisonGroup,
+          comparisonGroupLabel: row.comparisonGroupLabel, status: row.status,
+          overallScore: row.overallScore, coverage: row.coverage, rankInGroup: row.rankInGroup,
+          rankedInGroup: row.rankedInGroup, tenureSemesters: 1,
+          bucketScores: Object.fromEntries(row.buckets.map((bucket) => [bucket.key, bucket.score])),
         })),
       }
     }
@@ -479,11 +497,11 @@ export const mockSource: HorizonReadClient = {
     })
     const url = new URL(operation.path, 'https://horizon.invalid')
     const value =
-      url.pathname === '/api/semesters'
-        ? [...seasons.keys()].map((season) => ({
-            seasonType: season.split('-')[0],
-            seasonYear: year,
-          }))
+      url.pathname === '/api/v1/semesters'
+        ? { data: [...seasons.keys()].map((season) => ({
+            season, seasonType: season.split('-')[0], seasonYear: Number(season.split('-')[1]),
+            domains: ['rankings'],
+          })) }
         : seasons.get(
             url.searchParams.get('season') ??
               (url.pathname === '/mock/portfolio' ? currentSeason : ''),
