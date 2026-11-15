@@ -1,23 +1,66 @@
 import { array, boolean, date, nullable, number, object, oneOf, string } from './parse'
 
 const path = '/api/v1/projects'
-type Selection = { season: string; run: string }
+export type ProjectSelection = { season?: string; run: string }
 
-function parseCounts(value: unknown) {
-  return Object.fromEntries(
-    Object.entries(object(value)).map(([key, value]) => [key, number(value)]),
+function ratio(value: unknown) {
+  const parsed = number(value)
+  if (parsed < 0 || parsed > 1) throw new Error('Invalid API response')
+  return parsed
+}
+
+function count(value: unknown) {
+  const parsed = number(value)
+  if (!Number.isInteger(parsed) || parsed < 0) throw new Error('Invalid API response')
+  return parsed
+}
+
+function positiveCount(value: unknown) {
+  const parsed = count(value)
+  if (parsed < 1) throw new Error('Invalid API response')
+  return parsed
+}
+
+function query(parameters: Record<string, string | number | undefined>) {
+  const values = Object.fromEntries(
+    Object.entries(parameters).filter((entry): entry is [string, string | number] => entry[1] !== undefined),
   )
+  return new URLSearchParams(Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]))).toString()
 }
 
 function parseMeta(value: unknown) {
   const meta = object(value)
-  return { runId: string(meta.runId), asOf: date(meta.asOf), stale: boolean(meta.stale) }
+  return {
+    runId: string(meta.runId),
+    asOf: date(meta.asOf),
+    publishedAt: date(meta.publishedAt),
+    isFinal: boolean(meta.isFinal),
+    stale: boolean(meta.stale),
+  }
 }
 
 function publication<T>(parse: (value: unknown) => T) {
   return (value: unknown) => {
-    const publication = object(value)
-    return { meta: parseMeta(publication.meta), data: parse(publication.data) }
+    const envelope = object(value)
+    const meta = parseMeta(envelope.meta)
+    const data = parse(envelope.data)
+    const publicationData = object(data)
+    const detail = 'detail' in publicationData ? object(publicationData.detail) : publicationData
+    if (
+      'runId' in detail && detail.runId !== meta.runId ||
+      'asOf' in detail && Date.parse(string(detail.asOf)) !== Date.parse(meta.asOf)
+    )
+      throw new Error('Invalid API response')
+    return { meta, data }
+  }
+}
+
+function parseRiskCounts(value: unknown) {
+  const counts = object(value)
+  return {
+    info: count(counts.info),
+    warning: count(counts.warning),
+    critical: count(counts.critical),
   }
 }
 
@@ -29,41 +72,114 @@ function parseSummary(value: unknown) {
     windowStart: date(summary.windowStart),
     windowEnd: date(summary.windowEnd),
     hasSow: boolean(summary.hasSow),
-    tasksTotal: number(summary.tasksTotal),
-    tasksDue: number(summary.tasksDue),
-    tasksDone: number(summary.tasksDone),
-    tasksPartial: number(summary.tasksPartial),
-    tasksOverdue: number(summary.tasksOverdue),
-    percentComplete: number(summary.percentComplete),
-    riskCounts: parseCounts(summary.riskCounts),
+    tasksTotal: count(summary.tasksTotal),
+    tasksDue: count(summary.tasksDue),
+    tasksDone: count(summary.tasksDone),
+    tasksPartial: count(summary.tasksPartial),
+    tasksOverdue: count(summary.tasksOverdue),
+    percentComplete: ratio(summary.percentComplete),
+    riskCounts: parseRiskCounts(summary.riskCounts),
   }
 }
 
 export type ProjectSummary = ReturnType<typeof parseSummary>
 export type ProjectMeta = ReturnType<typeof parseMeta>
 
-function parseMetric(value: unknown) {
-  const metric = object(value)
+function parseMetricSeries(value: unknown) {
+  const metrics = object(value)
+  const weeks = array(metrics.weeks, date)
+  const series = Object.fromEntries(
+    Object.entries(object(metrics.series)).map(([key, values]) => {
+      const points = array(values, nullable(number))
+      if (points.length !== weeks.length) throw new Error('Invalid API response')
+      return [key, points]
+    }),
+  ) as Record<string, (number | null)[]>
+  const labels = Object.fromEntries(
+    Object.entries(object(metrics.labels)).map(([key, label]) => [key, string(label)]),
+  )
+  const units = Object.fromEntries(
+    Object.entries(object(metrics.units)).map(([key, unit]) => [key, string(unit)]),
+  )
+  if (
+    Object.keys(series).length !== Object.keys(labels).length ||
+    Object.keys(series).length !== Object.keys(units).length ||
+    Object.keys(series).some((key) => !(key in labels) || !(key in units))
+  )
+    throw new Error('Invalid API response')
+  return { weeks, series, labels, units }
+}
+
+function parseOwnership(value: unknown) {
+  const ownership = object(value)
   return {
-    week: date(metric.week),
-    prsMerged: nullable(number)(metric.prsMerged),
-    medianFirstReviewHours: nullable(number)(metric.medianFirstReviewHours),
-    medianOpenPrAgeHours: nullable(number)(metric.medianOpenPrAgeHours),
+    busFactor50: nullable(count)(ownership.busFactor50),
+    topOwnerShare: nullable(ratio)(ownership.topOwnerShare),
+    activeContributors: count(ownership.activeContributors),
+    teamSizeEngineering: count(ownership.teamSizeEngineering),
+    unresolvedIdentityShare: nullable(ratio)(ownership.unresolvedIdentityShare),
+  }
+}
+
+function parseHealthMeasure(value: unknown) {
+  const measure = object(value)
+  return {
+    key: string(measure.key),
+    direction: oneOf(measure.direction, ['higher', 'lower', 'context', 'unavailable']),
+    value: nullable(number)(measure.value),
+    band: nullable((item) => oneOf(item, ['on_track', 'at_risk', 'off_track']))(measure.band),
+    score: nullable(number)(measure.score),
+    skippedReason: nullable(string)(measure.skippedReason),
+  }
+}
+
+function parseHealthDimension(value: unknown) {
+  const dimension = object(value)
+  return {
+    key: string(dimension.key),
+    weight: number(dimension.weight),
+    score: nullable(number)(dimension.score),
+    missingReason: nullable(string)(dimension.missingReason),
+    measures: array(dimension.measures, parseHealthMeasure),
+  }
+}
+
+function parseHealth(value: unknown) {
+  const health = object(value)
+  return {
+    rubricVersion: string(health.rubricVersion),
+    reportingWeek: date(health.reportingWeek),
+    score: nullable(number)(health.score),
+    status: oneOf(health.status, ['on_track', 'at_risk', 'off_track', 'insufficient_data']),
+    coverage: ratio(health.coverage),
+    dimensions: array(health.dimensions, parseHealthDimension),
   }
 }
 
 function parseRisk(value: unknown) {
   const risk = object(value)
   return {
-    label: string(risk.label),
-    severity: string(risk.severity),
-    description: nullable(string)(risk.description),
+    key: string(risk.key),
+    severity: oneOf(risk.severity, ['info', 'warning', 'critical']),
+    message: string(risk.message),
+    evidence: object(risk.evidence),
   }
 }
 
 function parseFinding(value: unknown) {
   const finding = object(value)
-  return { title: string(finding.title), description: string(finding.description) }
+  return {
+    findingId: string(finding.findingId),
+    type: oneOf(finding.type, ['milestone_risk', 'uncovered_scope', 'unplanned_work', 'evidence_gap', 'other']),
+    severity: oneOf(finding.severity, ['info', 'warning', 'critical']),
+    summary: string(finding.summary),
+    taskKeys: array(finding.taskKeys, string),
+    prRefs: array(finding.prRefs, (value) => {
+      const pr = object(value)
+      return { repository: string(pr.repository), number: positiveCount(pr.number) }
+    }),
+    reviewStatus: oneOf(finding.reviewStatus, ['open', 'accepted', 'dismissed']),
+  }
 }
 
 function parseDetail(value: unknown) {
@@ -72,100 +188,151 @@ function parseDetail(value: unknown) {
   return {
     summary: parseSummary(result.summary),
     detail: {
-      metrics: array(detail.metrics, parseMetric),
+      runId: string(detail.runId),
+      asOf: date(detail.asOf),
+      projectPk: string(detail.projectPk),
+      friendlyName: string(detail.friendlyName),
+      metrics: parseMetricSeries(detail.metrics),
+      ownership: parseOwnership(detail.ownership),
+      health: parseHealth(detail.health),
       riskFlags: array(detail.riskFlags, parseRisk),
-      ownership: Object.fromEntries(
-        Object.entries(object(detail.ownership)).map(([key, value]) => [
-          key,
-          nullable(number)(value),
-        ]),
-      ),
       findings: array(detail.findings, parseFinding),
     },
   }
 }
 
-function parseOverride(value: unknown) {
+function parseAppliedOverride(value: unknown) {
   const override = object(value)
   return {
-    status: string(override.status),
+    completion: nullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
     reason: nullable(string)(override.reason),
+    setBy: nullable(string)(override.setBy),
     setAt: nullable(date)(override.setAt),
+  }
+}
+
+function parsePendingOverride(value: unknown) {
+  const override = object(value)
+  return {
+    completion: nullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
+    ownerPks: nullable((item) => array(item, string))(override.ownerPks),
+    reason: nullable(string)(override.reason),
+    setAt: date(override.setAt),
   }
 }
 
 function parseTask(value: unknown) {
   const task = object(value)
   return {
+    taskId: string(task.taskId),
     taskKey: string(task.taskKey),
     title: string(task.title),
-    timelineStatus: oneOf(task.timelineStatus, ['done', 'in_progress', 'not_started', 'overdue']),
-    dueDate: nullable(date)(task.dueDate),
-    owners: array(task.owners, (owner) => string(object(owner).name)),
     description: nullable(string)(task.description),
-    acceptanceCriteria: array(task.acceptanceCriteria ?? [], string),
+    acceptanceCriteria: string(task.acceptanceCriteria),
+    milestone: nullable(string)(task.milestone),
+    dueDate: nullable(date)(task.dueDate),
+    dueDateSource: oneOf(task.dueDateSource, ['stated', 'inferred', 'none']),
     sourceRef: nullable(string)(task.sourceRef),
-    matchedPrs: array(task.matchedPrs ?? [], (value) => {
+    timelineStatus: oneOf(task.timelineStatus, ['done', 'in_progress', 'not_started', 'overdue']),
+    completion: nullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(task.completion),
+    evidenceState: oneOf(task.evidenceState, ['supported', 'uncertain', 'none']),
+    completedAt: nullable(date)(task.completedAt),
+    owners: array(task.owners, (value) => {
+      const owner = object(value)
+      return { userPk: string(owner.userPk), name: string(owner.name) }
+    }),
+    matchedPrs: array(task.matchedPrs, (value) => {
       const pr = object(value)
       return {
-        number: number(pr.number),
-        url: nullable(string)(pr.url),
-        confidence: number(pr.confidence),
+        repository: string(pr.repository),
+        number: positiveCount(pr.number),
+        title: string(pr.title),
+        url: string(pr.url),
+        merged: boolean(pr.merged),
+        mergedAt: nullable(date)(pr.mergedAt),
+        confidence: oneOf(pr.confidence, ['high', 'medium', 'low']),
         reason: string(pr.reason),
       }
     }),
-    override: nullable(parseOverride)(task.override),
-    pendingOverride: nullable(parseOverride)(task.pendingOverride),
+    override: nullable(parseAppliedOverride)(task.override),
+    pendingOverride: nullable(parsePendingOverride)(task.pendingOverride),
   }
 }
 
 export type SowTask = ReturnType<typeof parseTask>
 
-function parseTimeline(value: unknown) {
-  const document = object(value)
-  const sow = nullable(object)(document.sow)
-  if (!sow) return null
-  const progress = object(document.progress)
+function parseSow(value: unknown) {
+  const sow = object(value)
   return {
-    title: nullable(string)(sow.title),
-    progress: {
-      percentComplete: number(progress.percentComplete),
-      done: number(progress.done),
-      total: number(progress.total),
-      overdue: number(progress.overdue),
-    },
-    tasks: array(document.tasks, parseTask),
+    sowId: string(sow.sowId),
+    fileName: string(sow.fileName),
+    uploadedAt: date(sow.uploadedAt),
   }
 }
 
-export type SowTimelineDocument = NonNullable<ReturnType<typeof parseTimeline>>
+function parseTimeline(value: unknown) {
+  const document = object(value)
+  const progress = object(document.progress)
+  const tasks = array(document.tasks, parseTask)
+  const taskIds = tasks.map((task) => task.taskId)
+  if (taskIds.length !== new Set(taskIds).size) throw new Error('Invalid API response')
+  return {
+    runId: string(document.runId),
+    asOf: date(document.asOf),
+    projectPk: string(document.projectPk),
+    sow: nullable(parseSow)(document.sow),
+    progress: {
+      total: count(progress.total),
+      done: count(progress.done),
+      partial: count(progress.partial),
+      notStarted: count(progress.notStarted),
+      overdue: count(progress.overdue),
+      percentComplete: ratio(progress.percentComplete),
+    },
+    tasks,
+  }
+}
+
+export type SowTimelineDocument = ReturnType<typeof parseTimeline>
 
 function parseHistory(value: unknown) {
   const point = object(value)
   return {
     runId: string(point.runId),
     asOf: date(point.asOf),
-    percentComplete: number(point.percentComplete),
-    tasksOverdue: number(point.tasksOverdue),
-    riskCounts: parseCounts(point.riskCounts),
+    percentComplete: ratio(point.percentComplete),
+    tasksOverdue: count(point.tasksOverdue),
+    riskCounts: parseRiskCounts(point.riskCounts),
+  }
+}
+
+function paginated<T>(parse: (value: unknown) => T) {
+  return (value: unknown) => {
+    const envelope = object(value)
+    const page = object(envelope.page)
+    return {
+      meta: parseMeta(envelope.meta),
+      data: array(envelope.data, parse),
+      page: { limit: count(page.limit), offset: count(page.offset), total: count(page.total) },
+    }
   }
 }
 
 export const projectOperations = {
-  list: (selection: Selection) => ({
-    path: `${path}?${new URLSearchParams(selection)}`,
-    parse: publication((value) => array(value, parseSummary)),
+  list: (selection: ProjectSelection, limit = 50, offset = 0) => ({
+    path: `${path}?${query({ ...selection, limit, offset })}`,
+    parse: paginated(parseSummary),
   }),
-  detail: (projectPk: string, selection: Selection) => ({
-    path: `${path}/${encodeURIComponent(projectPk)}?${new URLSearchParams(selection)}`,
+  detail: (projectPk: string, selection: ProjectSelection) => ({
+    path: `${path}/${encodeURIComponent(projectPk)}?${query(selection)}`,
     parse: publication(parseDetail),
   }),
-  timeline: (projectPk: string, selection: Selection) => ({
-    path: `${path}/${encodeURIComponent(projectPk)}/sow-timeline?${new URLSearchParams(selection)}`,
+  timeline: (projectPk: string, selection: ProjectSelection) => ({
+    path: `${path}/${encodeURIComponent(projectPk)}/sow-timeline?${query(selection)}`,
     parse: publication(parseTimeline),
   }),
-  history: (projectPk: string, season: string) => ({
-    path: `${path}/${encodeURIComponent(projectPk)}/history?${new URLSearchParams({ season })}`,
-    parse: (value: unknown) => array(value, parseHistory),
+  history: (projectPk: string, season: string | undefined, limit = 50, offset = 0) => ({
+    path: `${path}/${encodeURIComponent(projectPk)}/history?${query({ season, limit, offset })}`,
+    parse: paginated(parseHistory),
   }),
 }

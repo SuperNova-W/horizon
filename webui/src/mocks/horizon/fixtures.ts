@@ -110,14 +110,18 @@ function fixtureFor(season: string) {
       tasksDone: done,
       tasksPartial: project.hasSow ? 2 : 0,
       tasksOverdue: project.hasSow ? 2 : 0,
-      percentComplete: Math.round((done / 12) * 100),
-      riskCounts: project.hasSow ? { review_delay: 1, overdue: 2 } : {},
+      percentComplete: done / 12,
+      riskCounts: project.hasSow ? { info: 0, warning: 2, critical: 0 } : { info: 0, warning: 0, critical: 0 },
     }
   }
   const pr = {
     number: 16,
     url: 'https://git.example.com/demo/beacon/pulls/16',
-    confidence: 0.91,
+    repository: 'beacon',
+    title: 'Add release documentation',
+    merged: true,
+    mergedAt: date(-27) + 'T12:00:00Z',
+    confidence: 'high' as const,
     reason: 'Includes the published release guide.',
   }
   const taskSpecs = [
@@ -135,22 +139,28 @@ function fixtureFor(season: string) {
     ['Archive pilot notes', null, 'not_started'],
   ] as const satisfies ReadonlyArray<readonly [string, number | null, SowTask['timelineStatus']]>
   const timelineTasks = taskSpecs.map(([title, due, timelineStatus], index) => ({
+    taskId: `sow-task-${index + 1}`,
     taskKey: `SOW-${index + 1}`,
     title,
     dueDate: due === null ? null : date(due),
     timelineStatus,
-    owners: index === 11 ? [] : [{ name: index % 2 ? 'Avery Example' : 'Morgan Example' }],
+    owners: index === 11 ? [] : [{ userPk: index % 2 ? 'member-a' : 'member-b', name: index % 2 ? 'Avery Example' : 'Morgan Example' }],
+    milestone: null,
+    dueDateSource: due === null ? 'none' : 'stated',
+    completion: timelineStatus === 'done' ? 'done' : timelineStatus === 'in_progress' ? 'partial' : 'not_done',
+    evidenceState: timelineStatus === 'done' ? 'supported' : 'none',
+    completedAt: timelineStatus === 'done' ? date(-22) + 'T12:00:00Z' : null,
     description: title + ' and record the result in the project notes.',
-    acceptanceCriteria: ['The project lead reviews the published result.'],
+    acceptanceCriteria: 'The project lead reviews the published result.',
     sourceRef: `Section ${index + 1}`,
     matchedPrs: index === 1 ? [pr] : [],
     override:
       index === 1
-        ? { status: 'done', reason: 'Verified by the project lead.', setAt: date(-22) }
+        ? { completion: 'done', reason: 'Verified by the project lead.', setBy: 'member-a', setAt: date(-22) + 'T12:00:00Z' }
         : null,
     pendingOverride:
       index === 6
-        ? { status: 'in_progress', reason: 'Handoff review has started.', setAt: date(0) }
+        ? { completion: 'partial', ownerPks: null, reason: 'Handoff review has started.', setAt: date(0) + 'T12:00:00Z' }
         : null,
   }))
   function member(row: RankingRow, run: RankingRun): MemberDocument {
@@ -388,7 +398,13 @@ function fixtureFor(season: string) {
       : runs.find((entry) => (selection === 'final' ? entry.isFinal : entry.runId === selection))
     if (!run) return undefined
     if (url.pathname === '/mock/portfolio') return portfolioSnapshot(run)
-    const meta: ProjectMeta = { runId: run.runId, asOf: run.asOf, stale: run.stale }
+    const meta: ProjectMeta = {
+      runId: run.runId,
+      asOf: run.asOf,
+      publishedAt: run.asOf,
+      isFinal: false,
+      stale: run.stale,
+    }
     if (url.pathname === '/api/v1/rankings/runs')
       return { data: runs.map((entry, index) => ({
         runId: entry.runId, asOf: entry.asOf, isFinal: entry.isFinal, isCurrent: index === 0,
@@ -421,59 +437,112 @@ function fixtureFor(season: string) {
         .map((row) => member(row, run))
       return data.length ? { meta: { runId: run.runId, asOf: run.asOf, publishedAt: run.asOf, isFinal: run.isFinal, stale: run.stale }, data } : undefined
     }
-    if (url.pathname === '/api/v1/projects')
-      return { meta, data: projects.map((project) => summary(project, run)) }
+    if (url.pathname === '/api/v1/projects') {
+      const rows = projects.map((project) => summary(project, run))
+      const limit = Number(url.searchParams.get('limit') ?? 50)
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      return { meta, page: { limit, offset, total: rows.length }, data: rows.slice(offset, offset + limit) }
+    }
     const match = /^\/api\/v1\/projects\/([^/]+)(?:\/(history|sow-timeline))?$/.exec(url.pathname)
     const project = projects.find((item) => item.projectPk === match?.[1])
     if (!project) return undefined
     const projectSummary = summary(project, run)
-    if (match?.[2] === 'history')
-      return [...runs].reverse().map((publication) => ({
+    if (match?.[2] === 'history') {
+      const rows = [...runs].reverse().map((publication) => ({
         runId: publication.runId,
         asOf: publication.asOf,
-        ...summary(project, publication),
+        percentComplete: summary(project, publication).percentComplete,
+        tasksOverdue: summary(project, publication).tasksOverdue,
+        riskCounts: summary(project, publication).riskCounts,
       }))
-    if (match?.[2] === 'sow-timeline')
+      const limit = Number(url.searchParams.get('limit') ?? 50)
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      return { meta, page: { limit, offset, total: rows.length }, data: rows.slice(offset, offset + limit) }
+    }
+    if (match?.[2] === 'sow-timeline') {
+      const asOf = run.asOf
       return {
         meta,
-        data: project.hasSow
-          ? {
-              sow: { title: `${project.friendlyName} delivery plan` },
-              progress: {
-                percentComplete: projectSummary.percentComplete,
-                done: projectSummary.tasksDone,
-                total: 12,
-                overdue: 2,
-              },
-              tasks: timelineTasks,
-            }
-          : { sow: null, progress: null, tasks: [] },
+        data: {
+          runId: run.runId,
+          asOf,
+          projectPk: project.projectPk,
+          sow: project.hasSow
+            ? { sowId: `sow-${project.projectPk}`, fileName: `${project.friendlyName} delivery plan.pdf`, uploadedAt: asOf }
+            : null,
+          progress: {
+            percentComplete: projectSummary.percentComplete,
+            done: projectSummary.tasksDone,
+            total: projectSummary.tasksTotal,
+            partial: projectSummary.tasksPartial,
+            notStarted: Math.max(0, projectSummary.tasksTotal - projectSummary.tasksDone - projectSummary.tasksPartial),
+            overdue: projectSummary.tasksOverdue,
+          },
+          tasks: project.hasSow ? timelineTasks : [],
+        },
       }
+    }
     return {
       meta,
       data: {
         summary: projectSummary,
         detail: {
-          metrics: Array.from({ length: 12 }, (_, index) => ({
-            week: date((index - 11) * 7),
-            prsMerged: [2, 4, 3, 5, 4, 6][index % 6]!,
-            medianFirstReviewHours: 21 - index,
-            medianOpenPrAgeHours: index === 7 ? null : 30 - index,
-          })),
+          runId: run.runId,
+          asOf: run.asOf,
+          projectPk: project.projectPk,
+          friendlyName: project.friendlyName,
+          metrics: {
+            weeks: Array.from({ length: 12 }, (_, index) => date((index - 11) * 7)),
+            series: {
+              prs_merged: Array.from({ length: 12 }, (_, index) => [2, 4, 3, 5, 4, 6][index % 6]!),
+              median_time_to_first_review_hours: Array.from({ length: 12 }, (_, index) => 21 - index),
+              median_open_pr_age_days: Array.from({ length: 12 }, (_, index) => index === 7 ? null : 30 - index),
+            },
+            labels: {
+              prs_merged: 'Merged pull requests',
+              median_time_to_first_review_hours: 'Median time to first review',
+              median_open_pr_age_days: 'Median open pull request age',
+            },
+            units: {
+              prs_merged: 'pull requests',
+              median_time_to_first_review_hours: 'hours',
+              median_open_pr_age_days: 'days',
+            },
+          },
+          ownership: {
+            busFactor50: 2,
+            topOwnerShare: 0.6,
+            activeContributors: 3,
+            teamSizeEngineering: 5,
+            unresolvedIdentityShare: null,
+          },
+          health: {
+            rubricVersion: 'project-health-v1',
+            reportingWeek: date(0),
+            score: project.hasSow ? 78 : null,
+            status: project.hasSow ? 'on_track' : 'insufficient_data',
+            coverage: project.hasSow ? 0.8 : 0,
+            dimensions: [],
+          },
           riskFlags: project.hasSow
             ? [
                 {
-                  label: 'Review delay',
-                  severity: 'Medium',
-                  description: 'Two tasks are waiting for review.',
+                  key: 'review_delay',
+                  severity: 'warning',
+                  message: 'Two tasks are waiting for review.',
+                  evidence: {},
                 },
               ]
             : [],
-          ownership: { active_owners: 3, files_majority_owned: 18 },
           findings: [
             {
-              title: 'Faster reviews',
-              description: 'Median time to first review fell across the last three weeks.',
+              findingId: `${project.projectPk}-finding-1`,
+              type: 'other',
+              severity: 'info',
+              summary: 'Median time to first review fell across the last three weeks.',
+              taskKeys: [],
+              prRefs: [],
+              reviewStatus: 'open',
             },
           ],
         },
@@ -506,11 +575,11 @@ export const mockSource: HorizonReadClient = {
       url.pathname === '/api/v1/semesters'
         ? { data: [...seasons.keys()].map((season) => ({
             season, seasonType: season.split('-')[0], seasonYear: Number(season.split('-')[1]),
-            domains: ['rankings'],
+            domains: ['rankings', 'projects'],
           })) }
         : seasons.get(
             url.searchParams.get('season') ??
-              (url.pathname === '/mock/portfolio' ? currentSeason : ''),
+              (url.pathname.startsWith('/api/v1/projects') || url.pathname === '/mock/portfolio' ? currentSeason : ''),
           )?.(url)
     if (value === undefined)
       throw new ReadApiError('http', 'No demo publication matches this selection.', 404)

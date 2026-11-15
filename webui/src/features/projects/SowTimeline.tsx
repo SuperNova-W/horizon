@@ -15,23 +15,38 @@ const status = {
   overdue: { label: 'Overdue', icon: CircleAlert },
 }
 
-const today = () => new Date()
+const completionLabel = (value: SowTask['completion']) =>
+  value === null ? 'unspecified' : value === 'not_done' ? 'not done' : value
+
+function pendingOwnerText(task: SowTask) {
+  const ownerPks = task.pendingOverride?.ownerPks
+  if (ownerPks === undefined || ownerPks === null) return null
+  if (ownerPks.length === 0) return 'Owners will be cleared next run'
+  const knownOwners = new Map(task.owners.map((owner) => [owner.userPk, owner.name]))
+  const names = ownerPks.map((ownerPk) => knownOwners.get(ownerPk))
+  return names.every((name): name is string => Boolean(name))
+    ? `Owners will change to ${names.join(', ')} next run`
+    : 'Owner change pending next run'
+}
 
 const Task = memo(function Task({
   task,
   selected,
   index,
+  anchorId,
 }: {
   task: SowTask
   selected: boolean
   index: number
+  anchorId?: string
 }) {
   const { label, icon: Icon } = status[task.timelineStatus]
   const override = task.override
   const pending = task.pendingOverride
+  const ownerChange = pendingOwnerText(task)
   return (
     <li
-      id={taskAnchor(task.taskKey)}
+      id={anchorId}
       className={`sow-task sow-task-${task.timelineStatus}`}
       style={{ '--node-delay': `${Math.min(index, 11) * 34}ms` } as CSSProperties}
     >
@@ -64,24 +79,18 @@ const Task = memo(function Task({
             ) : (
               'No date'
             )}
+            {task.dueDate && task.dueDateSource !== 'none' && ` · ${task.dueDateSource} date`}
             {' · '}
-            {task.owners.length ? task.owners.join(', ') : 'Unassigned'}
+            {task.owners.length ? task.owners.map((owner) => owner.name).join(', ') : 'Unassigned'}
           </span>
           {pending && <span className="sow-pending">Pending next run</span>}
         </summary>
         <div className="sow-task-details">
           <div>
             {task.description && <p>{task.description}</p>}
-            {task.acceptanceCriteria.length > 0 && (
-              <>
-                <h3>Acceptance criteria</h3>
-                <ul>
-                  {task.acceptanceCriteria.map((criterion) => (
-                    <li key={criterion}>{criterion}</li>
-                  ))}
-                </ul>
-              </>
-            )}
+            {task.milestone && <p>Milestone: {task.milestone}</p>}
+            <h3>Acceptance criteria</h3>
+            <p>{task.acceptanceCriteria}</p>
             {task.sourceRef && <p>Source {task.sourceRef}</p>}
             {task.matchedPrs.length > 0 && (
               <>
@@ -89,10 +98,11 @@ const Task = memo(function Task({
                 <ul>
                   {task.matchedPrs.map((pr) => {
                     const url = externalHttpUrl(pr.url)
+                    const label = `${pr.repository} #${pr.number}`
                     return (
-                      <li key={`${pr.url}:${pr.number}`}>
-                        {url ? <a href={url}>PR #{pr.number}</a> : `PR #${pr.number}`} ·{' '}
-                        {percent.format(pr.confidence)} confidence
+                      <li key={`${pr.repository}:${pr.number}`}>
+                        {url ? <a href={url} rel="noreferrer">{label}</a> : label} · {pr.confidence} confidence
+                        {pr.merged && ' · merged'}
                         <p>{pr.reason}</p>
                       </li>
                     )
@@ -102,13 +112,15 @@ const Task = memo(function Task({
             )}
             {override && (
               <p>
-                Applied override · {override.status.replaceAll('_', ' ')}
+                Applied override · completion {completionLabel(override.completion)}
                 {override.reason && ` · ${override.reason}`}
               </p>
             )}
             {pending && (
               <p>
-                Pending next run · {pending.status.replaceAll('_', ' ')}
+                Pending next run
+                {pending.completion !== null && ` · completion ${completionLabel(pending.completion)}`}
+                {ownerChange && ` · ${ownerChange}`}
                 {pending.reason && ` · ${pending.reason}`}
               </p>
             )}
@@ -119,12 +131,24 @@ const Task = memo(function Task({
   )
 })
 
+function todayBoundary(tasks: SowTask[], todayKey: string) {
+  const firstFuture = tasks.findIndex(
+    (task) => task.dueDate !== null && task.dueDate >= todayKey,
+  )
+  if (firstFuture >= 0) return firstFuture
+  let lastDated = -1
+  tasks.forEach((task, index) => {
+    if (task.dueDate !== null) lastDated = index
+  })
+  return lastDated < 0 ? null : lastDated + 1
+}
+
 export function SowTimeline({
   document,
   projectPk,
-  now = today,
+  now = () => new Date(),
 }: {
-  document: SowTimelineDocument | null
+  document: SowTimelineDocument
   projectPk: string
   now?: () => Date
 }) {
@@ -149,10 +173,11 @@ export function SowTimeline({
     return () => observer.disconnect()
   }, [document])
   useEffect(() => {
-    if (anchor && document)
+    if (anchor)
       window.document.getElementById(anchor)?.scrollIntoView?.({ block: 'nearest' })
   }, [anchor, document])
-  if (!document) {
+
+  if (document.sow === null) {
     const peoplePortal =
       externalHttpUrl(import.meta.env.VITE_HORIZON_PEOPLE_PORTAL_URL) ??
       'https://corp.appdevclub.com'
@@ -171,43 +196,58 @@ export function SowTimeline({
       </Card>
     )
   }
+
   const { progress, tasks } = document
   const todayKey = now().toISOString().slice(0, 10)
-  const future = tasks.findIndex(
-    (task) => task.dueDate !== null && task.dueDate.slice(0, 10) >= todayKey,
-  )
-  const lastDated = tasks.reduce((last, task, index) => (task.dueDate === null ? last : index), -1)
-  const marker = future < 0 ? lastDated + 1 : future
+  const marker = todayBoundary(tasks, todayKey)
   const todayMarker = (
     <li key="today" ref={markerRef} className="sow-today">
       <time dateTime={todayKey}>Today</time>
     </li>
   )
+  const firstAnchorByKey = new Set<string>()
+  const taskNodes = tasks.map((task, index) => {
+    const id = taskAnchor(task.taskKey)
+    const hasAnchor = !firstAnchorByKey.has(id)
+    firstAnchorByKey.add(id)
+    return (
+      <Task
+        key={task.taskId}
+        index={index}
+        task={task}
+        anchorId={hasAnchor ? id : undefined}
+        selected={hasAnchor && anchor === id}
+      />
+    )
+  })
   return (
     <Card
       title="SOW progress"
       icon={ListTodo}
       tone="green"
-      description={document.title ?? undefined}
+      description={document.sow.fileName}
     >
       <progress
         className="sow-overall"
         aria-label="SOW completion"
         value={progress.percentComplete}
-        max={100}
+        max={1}
       />
       <p>
-        {progress.percentComplete}% complete · {progress.done} / {progress.total} done ·{' '}
+        {percent.format(progress.percentComplete)} complete · {progress.done} / {progress.total} done ·{' '}
         {progress.overdue} overdue
       </p>
-      {tasks.length > 0 && (
+      {tasks.length === 0 ? (
+        <EmptyState title="No SOW tasks" description="This published SOW has no timeline tasks." />
+      ) : (
         <ol ref={rail} className="sow-timeline" aria-label="SOW tasks">
-          {tasks.flatMap((task, index) => {
-            const id = taskAnchor(task.taskKey)
-            const node = <Task key={id} index={index} task={task} selected={anchor === id} />
-            return index === marker ? [todayMarker, node] : [node]
-          })}
-          {marker === tasks.length && todayMarker}
+          {marker === null
+            ? taskNodes
+            : [
+                ...taskNodes.slice(0, marker),
+                todayMarker,
+                ...taskNodes.slice(marker),
+              ]}
         </ol>
       )}
     </Card>

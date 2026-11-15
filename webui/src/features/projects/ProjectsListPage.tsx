@@ -9,7 +9,9 @@ import { Card } from '../../components/ui/Card'
 import { QueryState } from '../../components/ui/QueryState'
 import { EmptyState } from '../../components/ui/States'
 import { ReadApiError } from '../../api/client'
+import { usePublishedSemesters } from '../../api/contracts/provisional/hooks'
 import { loadProject } from '../../app/route-loaders'
+import { percent } from '../../format'
 import { Freshness } from './ProjectPublication'
 import { readSelection } from './project-selection'
 import './projects.css'
@@ -32,13 +34,15 @@ const ProjectCard = memo(function ProjectCard({
   project,
   season,
   run,
+  offset,
 }: {
   project: ProjectSummary
-  season: string
+  season: string | undefined
   run: string
+  offset: number
 }) {
   const prefetch = useProjectPrefetch()
-  const selection = { season, run }
+  const selection = { ...(season ? { season } : {}), run }
   const throttle = usePrefetchThrottle()
   const warm = (event?: PointerEvent) =>
     throttle(
@@ -56,11 +60,11 @@ const ProjectCard = memo(function ProjectCard({
       {project.hasSow ? (
         <>
           <p>
-            {project.percentComplete}% complete · {project.tasksOverdue} overdue
+          {percent.format(project.percentComplete)} complete · {project.tasksOverdue} overdue
           </p>
           <progress
             aria-label={`${project.friendlyName} completion`}
-            max={100}
+            max={1}
             value={project.percentComplete}
           />
         </>
@@ -72,7 +76,10 @@ const ProjectCard = memo(function ProjectCard({
         className="button button-secondary project-open"
         to={{
           pathname: `/projects/${encodeURIComponent(project.projectPk)}`,
-          search: new URLSearchParams(selection).toString(),
+          search: new URLSearchParams({
+            ...selection,
+            ...(offset ? { offset: String(offset) } : {}),
+          }).toString(),
         }}
         aria-label={`View ${project.friendlyName}`}
         onFocus={() => warm()}
@@ -87,8 +94,15 @@ const ProjectCard = memo(function ProjectCard({
 
 export function ProjectsPage() {
   const [search, setSearch] = useSearchParams()
-  const selection = readSelection(search)
-  const projects = usePublicProjectQuery(projectOperations.list(selection))
+  const semesters = usePublishedSemesters()
+  const seasons = (semesters.data ?? [])
+    .filter((semester) => semester.domains.includes('projects'))
+    .map((semester) => semester.season)
+  const requestedSeason = search.get('season') ?? undefined
+  const season = requestedSeason ?? seasons[0]
+  const selection = { ...readSelection(search), ...(season ? { season } : {}) }
+  const offset = Math.max(0, Number.parseInt(search.get('offset') ?? '0', 10) || 0)
+  const projects = usePublicProjectQuery(projectOperations.list(selection, 50, offset))
   return (
     <>
       <header className="page-intro">
@@ -97,42 +111,46 @@ export function ProjectsPage() {
           <p>Track published progress and delivery risks across the semester.</p>
         </div>
       </header>
-      <form
-        className="project-season"
-        key={selection.season}
-        onSubmit={(event) => {
-          event.preventDefault()
-          const data = new FormData(event.currentTarget)
-          startTransition(() =>
-            setSearch({ season: `${data.get('seasonType')}-${data.get('year')}` }),
-          )
-        }}
-      >
-        <label className="select-label">
-          Semester
-          <select
-            name="seasonType"
-            defaultValue={selection.season.startsWith('SPRING') ? 'SPRING' : 'FALL'}
-          >
-            <option value="SPRING">Spring</option>
-            <option value="FALL">Fall</option>
-          </select>
-        </label>
-        <label className="select-label">
-          Year
-          <input
-            name="year"
-            type="number"
-            min={2000}
-            max={2200}
-            required
-            defaultValue={selection.season.split('-')[1]}
-          />
-        </label>
-        <button type="submit" className="button button-secondary">
-          Apply
-        </button>
-      </form>
+      {seasons.length > 0 && (
+        <form
+          className="project-season"
+          key={selection.season}
+          onSubmit={(event) => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            const next = new URLSearchParams(search)
+            next.set('season', `${data.get('seasonType')}-${data.get('year')}`)
+            next.delete('offset')
+            next.delete('run')
+            startTransition(() => setSearch(next))
+          }}
+        >
+          <label className="select-label">
+            Semester
+            <select
+              name="seasonType"
+              defaultValue={season?.startsWith('SPRING') ? 'SPRING' : 'FALL'}
+            >
+              <option value="SPRING">Spring</option>
+              <option value="FALL">Fall</option>
+            </select>
+          </label>
+          <label className="select-label">
+            Year
+            <input
+              name="year"
+              type="number"
+              min={2000}
+              max={2200}
+              required
+              defaultValue={season?.split('-')[1] ?? ''}
+            />
+          </label>
+          <button type="submit" className="button button-secondary">
+            Apply
+          </button>
+        </form>
+      )}
       {projects.error instanceof ReadApiError && projects.error.status === 404 ? (
         <EmptyState
           title="No project publication"
@@ -147,7 +165,7 @@ export function ProjectsPage() {
           onRefresh={() => void projects.refetch()}
           isEmpty={() => false}
         >
-          {({ meta, data }) => (
+          {({ meta, data, page }) => (
             <>
               <Freshness meta={meta} />
               {data.length === 0 && (
@@ -163,9 +181,43 @@ export function ProjectsPage() {
                     project={project}
                     season={selection.season}
                     run={meta.runId}
+                    offset={page.offset}
                   />
                 ))}
               </div>
+              {page.total > page.limit && (
+                <nav className="project-pagination" aria-label="Project pages">
+                  <p>
+                    Showing {page.offset + 1}–{Math.min(page.offset + data.length, page.total)} of {page.total} projects
+                  </p>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={page.offset === 0}
+                    onClick={() => {
+                      const next = new URLSearchParams(search)
+                      next.set('offset', String(Math.max(0, page.offset - page.limit)))
+                      next.set('run', meta.runId)
+                      setSearch(next)
+                    }}
+                  >
+                    Previous projects
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={page.offset + data.length >= page.total}
+                    onClick={() => {
+                      const next = new URLSearchParams(search)
+                      next.set('offset', String(page.offset + page.limit))
+                      next.set('run', meta.runId)
+                      setSearch(next)
+                    }}
+                  >
+                    Next projects
+                  </button>
+                </nav>
+              )}
             </>
           )}
         </QueryState>

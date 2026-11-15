@@ -40,7 +40,7 @@ describe('Horizon workspace', () => {
     expect(await screen.findByText('No project publication')).toBeInTheDocument()
     await user.click(within(nav).getByRole('link', { name: 'Dashboard' }))
     expect(await screen.findByRole('heading', { name: 'Your Horizon Outlook' })).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledTimes(2)
     expect(fetcher).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: '/api/v1/projects' }),
       expect.objectContaining({ credentials: 'omit' }),

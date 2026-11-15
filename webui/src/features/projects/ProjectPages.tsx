@@ -21,23 +21,32 @@ const TrendChart = lazy(() =>
 import { QueryState } from '../../components/ui/QueryState'
 import { EmptyState } from '../../components/ui/States'
 import { ReadApiError } from '../../api/client'
-import { shortDate } from '../../format'
+import { percent, shortDate } from '../../format'
 import { SowTimeline } from './SowTimeline'
 import './projects.css'
 
-const series = [
-  ['PRs merged per week', 'prsMerged', ''],
-  ['Median time to first review', 'medianFirstReviewHours', ' h'],
-  ['Median open PR age', 'medianOpenPrAgeHours', ' h'],
-] as const
+const metricLabels = {
+  prs_merged: 'PRs merged per week',
+  median_time_to_first_review_hours: 'Median time to first review',
+  median_open_pr_age_days: 'Median open PR age',
+} as const
+
+const ownershipLabels = {
+  busFactor50: 'Bus factor (50% of ownership)',
+  topOwnerShare: 'Top owner share',
+  activeContributors: 'Active contributors',
+  teamSizeEngineering: 'Engineering team size',
+  unresolvedIdentityShare: 'Unresolved identity share',
+} as const
 
 function ProjectPublication({
   projectPk,
   selection,
 }: {
   projectPk: string
-  selection: { season: string; run: string }
+  selection: ReturnType<typeof readSelection>
 }) {
+  const [search, setSearch] = useSearchParams()
   const project = usePublicProjectQuery(projectOperations.detail(projectPk, selection))
   // Resolve current once through the detail endpoint before loading the matching timeline.
   const timeline = usePublicProjectQuery(
@@ -47,14 +56,25 @@ function ProjectPublication({
     }),
     Boolean(project.data),
   )
+  const historyOffset = Math.max(0, Number.parseInt(search.get('historyOffset') ?? '0', 10) || 0)
   const history = usePublicProjectQuery(
-    projectOperations.history(projectPk, selection.season),
+    projectOperations.history(projectPk, selection.season, 50, historyOffset),
     Boolean(project.data),
   )
 
+  const changeHistoryPage = (offset: number) => {
+    const next = new URLSearchParams(search)
+    if (offset) next.set('historyOffset', String(offset))
+    else next.delete('historyOffset')
+    setSearch(next)
+  }
+
   return (
     <>
-      <Link className="portal-back text-button" to={`/projects?${new URLSearchParams(selection)}`}>
+      <Link
+        className="portal-back text-button"
+        to={{ pathname: '/projects', search: new URLSearchParams(search).toString() }}
+      >
         <ArrowLeft size={15} aria-hidden="true" /> Back to projects
       </Link>
       {project.error instanceof ReadApiError && project.error.status === 404 ? (
@@ -93,25 +113,24 @@ function ProjectPublication({
                         Done: summary.tasksDone,
                         Partial: summary.tasksPartial,
                         Overdue: summary.tasksOverdue,
-                        Complete: summary.percentComplete,
                       }).map(([label, value]) => (
                         <div key={label}>
                           <dt>{label}</dt>
-                          <dd>
-                            <CountUp value={value} />
-                            {label === 'Complete' && '%'}
-                          </dd>
+                          <dd><CountUp value={value} /></dd>
                         </div>
                       ))}
+                      <div>
+                        <dt>Complete</dt>
+                        <dd>{percent.format(summary.percentComplete)}</dd>
+                      </div>
                     </dl>
                   </Card>
                   <Card title="Risk flags" icon={ShieldAlert} tone="amber">
                     {detail.riskFlags.length ? (
                       <ul>
                         {detail.riskFlags.map((risk) => (
-                          <li key={risk.label}>
-                            <strong>{risk.label}</strong> · {risk.severity}
-                            {risk.description && <p>{risk.description}</p>}
+                          <li key={risk.key}>
+                            <strong>{risk.severity}</strong> · {risk.message}
                           </li>
                         ))}
                       </ul>
@@ -120,45 +139,64 @@ function ProjectPublication({
                     )}
                   </Card>
                   <Card title="Weekly engineering activity" icon={ChartNoAxesCombined} tone="blue">
-                    {series.map(([title, key, unit]) => (
-                      <Suspense
-                        key={key}
-                        fallback={<div className="chart-placeholder" aria-hidden="true" />}
-                      >
-                        <TrendChart
-                          title={title}
-                          unit={unit}
-                          bars={key === 'prsMerged'}
-                          points={detail.metrics.map((week) => ({
-                            id: week.week,
-                            at: week.week,
-                            value: week[key],
-                          }))}
-                        />
-                      </Suspense>
-                    ))}
+                    {Object.entries(metricLabels).map(([key, fallbackLabel]) => {
+                      const points = detail.metrics.series[key]
+                      if (!points) return <p key={key}>{fallbackLabel} is unavailable.</p>
+                      const metricKey = key as keyof typeof metricLabels
+                      return (
+                        <Suspense
+                          key={key}
+                          fallback={<div className="chart-placeholder" aria-hidden="true" />}
+                        >
+                          <TrendChart
+                            title={detail.metrics.labels[key] ?? fallbackLabel}
+                            unit={detail.metrics.units[key] ? ` ${detail.metrics.units[key]}` : ''}
+                            bars={metricKey === 'prs_merged'}
+                            points={detail.metrics.weeks.map((week, index) => ({
+                              id: `${key}:${week}`,
+                              at: week,
+                              value: points[index] ?? null,
+                            }))}
+                          />
+                        </Suspense>
+                      )
+                    })}
                   </Card>
                   <Card title="Ownership" icon={UsersRound} tone="green">
-                    {Object.keys(detail.ownership).length ? (
-                      <dl className="project-totals">
-                        {Object.entries(detail.ownership).map(([key, value]) => (
+                    <dl className="project-totals">
+                      {Object.entries(ownershipLabels).map(([key, label]) => {
+                        const value = detail.ownership[key as keyof typeof detail.ownership]
+                        const display = value === null
+                          ? 'Unavailable'
+                          : key === 'topOwnerShare' || key === 'unresolvedIdentityShare'
+                            ? percent.format(value)
+                            : String(value)
+                        return (
                           <div key={key}>
-                            <dt>{key.replaceAll('_', ' ')}</dt>
-                            <dd>{value ?? 'Unavailable'}</dd>
+                            <dt>{label}</dt>
+                            <dd>{display}</dd>
                           </div>
-                        ))}
-                      </dl>
-                    ) : (
-                      <p>No published ownership metrics.</p>
-                    )}
+                        )
+                      })}
+                    </dl>
                   </Card>
                   <Card title="Findings" icon={MessageSquareText} tone="amber">
                     {detail.findings.length ? (
                       <ul>
                         {detail.findings.map((finding) => (
-                          <li key={finding.title}>
-                            <strong>{finding.title}</strong>
-                            <p>{finding.description}</p>
+                          <li key={finding.findingId}>
+                            <strong>{finding.severity} · {finding.reviewStatus}</strong>
+                            <p>{finding.summary}</p>
+                            {finding.taskKeys.length > 0 && (
+                              <p>Tasks: {finding.taskKeys.join(', ')}</p>
+                            )}
+                            {finding.prRefs.length > 0 && (
+                              <p>
+                                Pull requests: {finding.prRefs
+                                  .map((pr) => `${pr.repository}#${pr.number}`)
+                                  .join(', ')}
+                              </p>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -173,23 +211,48 @@ function ProjectPublication({
                       pending={history.isPending}
                       error={history.error}
                       onRefresh={() => void history.refetch()}
-                      isEmpty={() => false}
+                      isEmpty={(page) => page.data.length === 0}
                     >
-                      {(points) => (
-                        <Suspense
-                          fallback={<div className="chart-placeholder" aria-hidden="true" />}
-                        >
-                          <TrendChart
-                            title="SOW completion by run"
-                            maximum={100}
-                            unit="%"
-                            points={points.map((point) => ({
-                              id: point.runId,
-                              at: point.asOf,
-                              value: point.percentComplete,
-                            }))}
-                          />
-                        </Suspense>
+                      {(page) => (
+                        <>
+                          <Suspense
+                            fallback={<div className="chart-placeholder" aria-hidden="true" />}
+                          >
+                            <TrendChart
+                              title="SOW completion by run"
+                              maximum={100}
+                              unit="%"
+                              points={page.data.map((point) => ({
+                                id: point.runId,
+                                at: point.asOf,
+                                value: point.percentComplete * 100,
+                              }))}
+                            />
+                          </Suspense>
+                          {page.page.total > page.page.limit && (
+                            <nav aria-label="Project history pages">
+                              <p>
+                                Showing {page.page.offset + 1}–{Math.min(page.page.offset + page.data.length, page.page.total)} of {page.page.total} published runs
+                              </p>
+                              <button
+                                className="button button-secondary"
+                                type="button"
+                                disabled={page.page.offset === 0}
+                                onClick={() => changeHistoryPage(Math.max(0, page.page.offset - page.page.limit))}
+                              >
+                                Earlier runs
+                              </button>
+                              <button
+                                className="button button-secondary"
+                                type="button"
+                                disabled={page.page.offset + page.data.length >= page.page.total}
+                                onClick={() => changeHistoryPage(page.page.offset + page.page.limit)}
+                              >
+                                Later runs
+                              </button>
+                            </nav>
+                          )}
+                        </>
                       )}
                     </QueryState>
                   </Card>

@@ -11,6 +11,8 @@ import { SowTimeline } from './SowTimeline'
 const meta = {
   runId: '31c031ca-3965-452c-aa21-078da74808dc',
   asOf: '2026-11-09T00:00:00Z',
+  publishedAt: '2026-11-09T01:00:00Z',
+  isFinal: false,
   stale: false,
 }
 const summary = {
@@ -24,69 +26,186 @@ const summary = {
   tasksDone: 1,
   tasksPartial: 1,
   tasksOverdue: 1,
-  percentComplete: 25,
-  riskCounts: { review_delay: 2, blocked: 0 },
+  percentComplete: 0.5,
+  riskCounts: { info: 0, warning: 2, critical: 0 },
+}
+const baseTask = {
+  taskId: 'task-1',
+  taskKey: 'UI:1',
+  title: 'Prepare the release',
+  timelineStatus: 'done' as const,
+  dueDate: '2026-11-01',
+  dueDateSource: 'stated' as const,
+  owners: [{ userPk: 'user-a', name: 'Ada' }],
+  description: 'Publish the release guide.',
+  acceptanceCriteria: 'Link the deployed guide.',
+  milestone: null,
+  completion: 'done' as const,
+  evidenceState: 'supported' as const,
+  completedAt: '2026-11-01T12:00:00Z',
+  sourceRef: 'page 4',
+  matchedPrs: [
+    {
+      repository: 'beacon/web',
+      number: 16,
+      title: 'Add release guide',
+      url: 'https://git.example.com/beacon/web/pulls/16',
+      merged: true,
+      mergedAt: '2026-11-01T12:00:00Z',
+      confidence: 'high' as const,
+      reason: 'Includes the release guide.',
+    },
+  ],
+  override: {
+    completion: 'done' as const,
+    reason: 'Verified manually',
+    setBy: 'private-user-id',
+    setAt: '2026-11-02T12:00:00Z',
+  },
+  pendingOverride: {
+    completion: 'partial' as const,
+    ownerPks: null,
+    reason: 'Review requested',
+    setAt: '2026-11-09T12:00:00Z',
+  },
 }
 const tasks = [
+  baseTask,
   {
-    taskKey: 'UI:1',
-    title: 'Prepare the release',
-    timelineStatus: 'done',
-    dueDate: '2026-11-01',
-    owners: [{ name: 'Ada' }],
-    description: 'Publish the release guide.',
-    acceptanceCriteria: ['Link the deployed guide.'],
-    sourceRef: 'page 4',
-    matchedPrs: [
-      {
-        number: 16,
-        url: 'https://git.example.com/beacon/web/pulls/16',
-        confidence: 0.85,
-        reason: 'Includes the release guide.',
-      },
-    ],
-    override: { status: 'done', reason: 'Verified manually' },
-    pendingOverride: { status: 'in_progress', reason: 'Review requested' },
+    ...baseTask,
+    taskId: 'task-2',
+    taskKey: '2',
+    title: 'Untimed task',
+    timelineStatus: 'not_started' as const,
+    dueDate: null,
+    dueDateSource: 'none' as const,
+    owners: [],
+    completion: null,
+    evidenceState: 'none' as const,
+    completedAt: null,
+    matchedPrs: [],
+    override: null,
+    pendingOverride: null,
   },
-  { taskKey: '2', title: 'Untimed task', timelineStatus: 'not_started', dueDate: null, owners: [] },
   {
+    ...baseTask,
+    taskId: 'task-3',
     taskKey: '3',
     title: 'Finish handoff',
-    timelineStatus: 'overdue',
+    timelineStatus: 'overdue' as const,
     dueDate: '2026-11-05',
+    dueDateSource: 'inferred' as const,
     owners: [],
+    completion: 'not_done' as const,
+    evidenceState: 'none' as const,
+    completedAt: null,
+    matchedPrs: [],
+    override: null,
+    pendingOverride: null,
   },
   {
+    ...baseTask,
+    taskId: 'task-4',
     taskKey: '4',
     title: 'Start operations',
-    timelineStatus: 'in_progress',
+    timelineStatus: 'in_progress' as const,
     dueDate: '2026-11-15',
+    dueDateSource: 'inferred' as const,
     owners: [],
+    completion: 'partial' as const,
+    evidenceState: 'uncertain' as const,
+    completedAt: null,
+    matchedPrs: [],
+    override: null,
+    pendingOverride: null,
   },
-  { taskKey: '5', title: 'No deadline', timelineStatus: 'not_started', dueDate: null, owners: [] },
+  {
+    ...baseTask,
+    taskId: 'task-5',
+    taskKey: '5',
+    title: 'No deadline',
+    timelineStatus: 'not_started' as const,
+    dueDate: null,
+    dueDateSource: 'none' as const,
+    owners: [],
+    completion: 'not_done' as const,
+    evidenceState: 'none' as const,
+    completedAt: null,
+    matchedPrs: [],
+    override: null,
+    pendingOverride: null,
+  },
 ]
 const timeline = {
-  sow: { title: 'Beacon SOW' },
-  progress: { percentComplete: 25, done: 1, total: 4, overdue: 1 },
+  runId: meta.runId,
+  asOf: meta.asOf,
+  projectPk: 'beacon',
+  sow: { sowId: 'sow-beacon', fileName: 'Beacon SOW.pdf', uploadedAt: '2026-08-01T00:00:00Z' },
+  progress: { percentComplete: 0.5, done: 1, partial: 1, notStarted: 1, total: 4, overdue: 1 },
   tasks,
 }
+const metrics = {
+  weeks: ['2026-11-01', '2026-11-08'],
+  series: {
+    prs_merged: [2, 4],
+    median_time_to_first_review_hours: [12, 6],
+    median_open_pr_age_days: [30, null],
+  },
+  labels: {
+    prs_merged: 'Merged pull requests',
+    median_time_to_first_review_hours: 'Median time to first review',
+    median_open_pr_age_days: 'Median open PR age',
+  },
+  units: {
+    prs_merged: 'pull requests',
+    median_time_to_first_review_hours: 'hours',
+    median_open_pr_age_days: 'days',
+  },
+}
 const detail = {
-  metrics: [
-    { week: '2026-11-01', prsMerged: 2, medianFirstReviewHours: 12, medianOpenPrAgeHours: 30 },
-    { week: '2026-11-08', prsMerged: 4, medianFirstReviewHours: 6, medianOpenPrAgeHours: null },
+  runId: meta.runId,
+  asOf: meta.asOf,
+  projectPk: 'beacon',
+  friendlyName: 'Beacon',
+  metrics,
+  ownership: {
+    busFactor50: 2,
+    topOwnerShare: 0.6,
+    activeContributors: 3,
+    teamSizeEngineering: 5,
+    unresolvedIdentityShare: null,
+  },
+  health: {
+    rubricVersion: 'project-health-v1',
+    reportingWeek: '2026-11-02',
+    score: 75,
+    status: 'on_track',
+    coverage: 0.8,
+    dimensions: [],
+  },
+  riskFlags: [
+    { key: 'review_delay', severity: 'warning', message: 'Two reviews are overdue.', evidence: { private: 'not rendered' } },
   ],
-  riskFlags: [{ label: 'Review delay', severity: 'high', description: 'Two reviews are overdue.' }],
-  ownership: { active_owners: 3 },
-  findings: [{ title: 'Activity increased', description: 'More PRs merged this week.' }],
+  findings: [
+    {
+      findingId: 'finding-1',
+      type: 'other',
+      severity: 'info',
+      summary: 'More PRs merged this week.',
+      taskKeys: ['UI:1'],
+      prRefs: [{ repository: 'beacon/web', number: 16 }],
+      reviewStatus: 'open',
+    },
+  ],
 }
 
-function readTimeline(wire = timeline) {
+function readTimeline(wire: unknown = timeline) {
   return projectOperations
     .timeline('beacon', { season: 'FALL-2026', run: 'current' })
     .parse({ meta, data: wire }).data
 }
 
-function showTimeline(document: SowTimelineDocument | null) {
+function showTimeline(document: SowTimelineDocument) {
   return render(
     <MemoryRouter>
       <SowTimeline
@@ -99,7 +218,7 @@ function showTimeline(document: SowTimelineDocument | null) {
 }
 
 describe('SOW timeline', () => {
-  it('preserves task order and places Today between past and future deadlines', () => {
+  it('preserves publisher order, renders all statuses and places Today at the first future due task', () => {
     showTimeline(readTimeline())
     const list = screen.getByRole('list', { name: 'SOW tasks' })
     expect(
@@ -120,22 +239,34 @@ describe('SOW timeline', () => {
     expect(screen.getAllByText('Not started')[0]?.closest('li')).toHaveClass('sow-task-not_started')
     expect(screen.getAllByText('No date', { exact: false })).toHaveLength(2)
     expect(screen.getByRole('progressbar', { name: 'SOW completion' })).toHaveAttribute(
-      'value',
-      '25',
+      'max',
+      '1',
     )
+    expect(screen.getByText('50% complete · 1 / 4 done · 1 overdue')).toBeInTheDocument()
   })
 
-  it('puts Today after the last dated task when all deadlines have passed', () => {
-    showTimeline(readTimeline({ ...timeline, tasks: [tasks[0]!, tasks[1]!] }))
+  it.each([
+    ['all past', [tasks[0], tasks[1]], ['sow-task sow-task-done', 'sow-today', 'sow-task sow-task-not_started']],
+    ['all future', [{ ...tasks[0], dueDate: '2026-11-11' }, tasks[1]], ['sow-today', 'sow-task sow-task-done', 'sow-task sow-task-not_started']],
+    ['due today', [{ ...tasks[0], dueDate: '2026-11-10' }, tasks[1]], ['sow-today', 'sow-task sow-task-done', 'sow-task sow-task-not_started']],
+  ])('places Today for %s without sorting publisher order', (_name, rows, expected) => {
+    showTimeline(readTimeline({ ...timeline, tasks: rows as typeof tasks }))
+    expect([...screen.getByRole('list', { name: 'SOW tasks' }).children].map((item) => item.className)).toEqual(expected)
+  })
+
+  it('omits Today when all tasks are undated and keeps duplicate task keys as distinct cards with one anchor', () => {
+    const duplicate = { ...tasks[1]!, taskId: 'task-2-copy' }
+    showTimeline(readTimeline({ ...timeline, tasks: [tasks[1]!, duplicate] }))
     const list = screen.getByRole('list', { name: 'SOW tasks' })
-    expect([...list.children].map((item) => item.className)).toEqual([
-      'sow-task sow-task-done',
-      'sow-today',
-      'sow-task sow-task-not_started',
+    expect(list.querySelectorAll('.sow-today')).toHaveLength(0)
+    expect(list.querySelectorAll('#task-2')).toHaveLength(1)
+    expect(list.querySelectorAll('li.sow-task')).toHaveLength(2)
+    expect([...list.querySelectorAll('strong')].map((node) => node.textContent)).toEqual([
+      'Untimed task', 'Untimed task',
     ])
   })
 
-  it('expands a task to show evidence and both override states', async () => {
+  it('expands a task to show safe evidence, string criteria, names, confidence enums and both override states', async () => {
     const user = userEvent.setup()
     showTimeline(readTimeline())
     const title = screen.getByText('Prepare the release')
@@ -143,73 +274,105 @@ describe('SOW timeline', () => {
     expect(screen.getByText('Pending next run', { exact: true })).toBeVisible()
     await user.click(title)
     expect(title.closest('details')).toHaveAttribute('open')
-    expect(screen.getByText('Publish the release guide.')).toBeVisible()
-    expect(screen.getByText('Link the deployed guide.')).toBeVisible()
-    expect(screen.getByText('Source page 4')).toBeVisible()
-    expect(screen.getByRole('link', { name: 'PR #16' })).toHaveAttribute(
+    const taskCard = title.closest('li')!
+    expect(within(taskCard).getByText('Publish the release guide.')).toBeVisible()
+    expect(within(taskCard).getByText('Link the deployed guide.')).toBeVisible()
+    expect(within(taskCard).getByText('Source page 4')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'beacon/web #16' })).toHaveAttribute(
       'href',
       'https://git.example.com/beacon/web/pulls/16',
     )
-    expect(screen.getByText(/85% confidence/)).toBeVisible()
+    expect(screen.getByText(/high confidence/)).toBeVisible()
     expect(screen.getByText('Includes the release guide.')).toBeVisible()
-    expect(screen.getByText('Applied override · done · Verified manually')).toBeVisible()
-    expect(screen.getByText('Pending next run · in progress · Review requested')).toBeVisible()
+    expect(screen.getByText('Applied override · completion done · Verified manually')).toBeVisible()
+    expect(screen.getByText('Pending next run · completion partial · Review requested')).toBeVisible()
+    expect(screen.queryByText('private-user-id')).not.toBeInTheDocument()
   })
 
-  it('links to the People Portal team when no SOW is published', () => {
-    showTimeline(null)
+  it('retains a valid timeline envelope for no-SOW and empty-task states', () => {
+    const noSow = readTimeline({ ...timeline, sow: null, tasks: [] })
+    expect(noSow).toMatchObject({ runId: meta.runId, projectPk: 'beacon', sow: null, progress: { total: 4 } })
+    showTimeline(noSow)
     expect(screen.getByRole('heading', { name: 'No SOW yet' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open team in People Portal' })).toHaveAttribute(
       'href',
       'https://corp.appdevclub.com/org/teams/beacon',
     )
+    render(<MemoryRouter><SowTimeline document={readTimeline({ ...timeline, tasks: [] })} projectPk="beacon" /></MemoryRouter>)
+    expect(screen.getByRole('heading', { name: 'No SOW tasks' })).toBeInTheDocument()
   })
 })
 
 describe('published project pages', () => {
-  it('shows project cards, freshness, risk counts and pinned links', async () => {
+  it('shows paginated project cards, ratios, exact risk counts, freshness and pinned links', async () => {
+    const user = userEvent.setup()
     const fetcher = renderReadPage(
-      '/projects?season=FALL-2026',
+      '/projects?season=FALL-2026&offset=50',
       <ProjectsPage />,
-      () => ({
-        meta,
-        data: [summary, { ...summary, projectPk: 'atlas', friendlyName: 'Atlas', hasSow: false }],
-      }),
+      (url) => {
+        if (url.pathname.endsWith('/semesters'))
+          return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
+        if (url.searchParams.get('offset') === '0') {
+          const firstPage = Array.from({ length: 50 }, (_, index) => ({
+            ...summary,
+            projectPk: index === 0 ? 'beacon' : `project-${index}`,
+            friendlyName: index === 0 ? 'Beacon' : `Project ${index}`,
+            hasSow: index === 0,
+            riskCounts: index === 0 ? summary.riskCounts : { info: 0, warning: 0, critical: 0 },
+          }))
+          return { meta, page: { limit: 50, offset: 0, total: 51 }, data: firstPage }
+        }
+        return {
+          meta,
+          page: { limit: 50, offset: 50, total: 51 },
+          data: [summary],
+        }
+      },
       true,
     )
-    expect(await screen.findByText('25% complete · 1 overdue')).toBeInTheDocument()
-    expect(screen.getAllByText('review delay 2')).toHaveLength(2)
-    expect(screen.getByText('No SOW yet')).toBeInTheDocument()
-    expect(screen.getByText(/Updated/)).toBeInTheDocument()
+    expect(await screen.findByText('50% complete · 1 overdue')).toBeInTheDocument()
+    expect(screen.getByText('warning 2')).toBeInTheDocument()
+    expect(screen.getByText(/Published/)).toHaveTextContent('Nov 9, 2026')
     expect(screen.getByRole('link', { name: 'View Beacon' })).toHaveAttribute(
       'href',
-      `/projects/beacon?season=FALL-2026&run=${meta.runId}`,
+      `/projects/beacon?season=FALL-2026&run=${meta.runId}&offset=50`,
     )
+    expect(screen.getByText('Showing 51–51 of 51 projects')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       expect.any(URL),
       expect.objectContaining({ credentials: 'omit' }),
     )
+    await user.click(screen.getByRole('button', { name: 'Previous projects' }))
+    expect(await screen.findByText('Showing 1–50 of 51 projects')).toBeInTheDocument()
+    const calls = fetcher.mock.calls.map(([input]) => new URL(String(input)))
+    expect(calls.some((url) => url.searchParams.get('offset') === '0' && url.searchParams.get('run') === meta.runId)).toBe(true)
   })
 
-  it('loads public detail and history, then pins the timeline and opens a linked task', async () => {
+  it('loads exact detail/history envelopes and pins the timeline to the resolved project run', async () => {
     const fetcher = renderReadPage(
       '/projects/beacon?season=FALL-2026#task-UI%3A1',
       <Routes>
         <Route path="/projects/:projectPk" element={<ProjectPage />} />
       </Routes>,
       (url) => {
+        if (url.pathname.endsWith('/semesters'))
+          return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
         if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
         if (url.pathname.endsWith('/history'))
-          return [
-            {
-              runId: 'prior',
-              asOf: '2026-11-01T00:00:00Z',
-              percentComplete: 0,
-              tasksOverdue: 0,
-              riskCounts: {},
-            },
-            { ...meta, percentComplete: 25, tasksOverdue: 1, riskCounts: {} },
-          ]
+          return {
+            meta,
+            page: { limit: 50, offset: 0, total: 2 },
+            data: [
+              {
+                runId: 'prior', asOf: '2026-11-01T00:00:00Z', percentComplete: 0,
+                tasksOverdue: 0, riskCounts: { info: 0, warning: 0, critical: 0 },
+              },
+              {
+                runId: meta.runId, asOf: meta.asOf, percentComplete: 0.5,
+                tasksOverdue: 1, riskCounts: { info: 0, warning: 2, critical: 0 },
+              },
+            ],
+          }
         return { meta, data: { summary, detail } }
       },
       true,
@@ -217,21 +380,26 @@ describe('published project pages', () => {
     expect(await screen.findByRole('heading', { name: 'Beacon' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'SOW progress' })).toBeInTheDocument()
     expect(screen.getByText('Prepare the release').closest('details')).toHaveAttribute('open')
-    expect(screen.getByText('Two reviews are overdue.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Risk flags' })).toHaveTextContent(
+      'warning · Two reviews are overdue.',
+    )
+    expect(screen.getByText('info · open')).toBeInTheDocument()
     expect(screen.getByText('More PRs merged this week.')).toBeInTheDocument()
-    expect(
-      within(screen.getByRole('region', { name: 'Ownership' })).getByText('3'),
-    ).toBeInTheDocument()
+    expect(screen.queryByText('not rendered')).not.toBeInTheDocument()
+    const ownership = screen.getByRole('region', { name: 'Ownership' })
+    expect(within(ownership).getByText('3')).toBeInTheDocument()
+    expect(within(ownership).getByText('60%')).toBeInTheDocument()
+    expect(within(ownership).getByText('Unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('Median open PR age')).toBeInTheDocument()
+    expect(screen.getByText('Median open PR age').closest('figure')).toHaveTextContent('days')
     const history = await screen.findByText('SOW completion by run')
     const [first, last] = history.closest('figure')!.querySelectorAll('circle')
     expect(first).toHaveAttribute('cy', '126')
-    expect(last).toHaveAttribute('cy', '97.5')
-    expect(
-      screen.getByText('Median open PR age').closest('figure')?.querySelectorAll('circle'),
-    ).toHaveLength(1)
+    expect(last).toHaveAttribute('cy', '69')
     const calls = fetcher.mock.calls.map(([input]) => new URL(String(input)))
     expect(
       calls.find((url) => url.pathname.endsWith('/sow-timeline'))?.searchParams.get('run'),
     ).toBe(meta.runId)
+    expect(calls.find((url) => url.pathname.endsWith('/history'))?.searchParams.get('limit')).toBe('50')
   })
 })
