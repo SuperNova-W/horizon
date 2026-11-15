@@ -1036,3 +1036,8 @@ Root reserves only three exact disposable API fixture pairs: feature55543/horizo
 ## T6.6 independent acceptance — 2026-11-15
 
 Master and SAME Sol6 approved product c2d09906 after each full172/zero skips, seven unchanged negative UI probes, lint/typecheck/build/uncached production checks. Reused Taran project pages/client/cache/styles; fixed nullable/season/run selection and inherited mobile sidebar cascade. Independent fresh mobile/desktop original screenshots and exact geometry show hidden closed sidebar, drawer/Escape/focus, no overflow/stacked rail and preserved desktop256/64 sidebar/360rail. Actual anonymous API/SQL contract fixtures pass; these do not replace T5.8 publisher output. Final actual publisher, nullable activeContributors, generated TypeScript and complete weekly integration remain open. No hosting/live/remote operation; Yash authorship and redacted Gitleaks pass.
+
+
+## T6.9 isolated verification preparation — 2026-11-15
+
+Root registers only six exact disposable pipeline suite/fixture pairs55546–51 and three separate API fixture pairs55552–54, with matching horizon_t69 actor names. The inherited T45 and pending-view guards accept only pipeline fixture49/50/51; API seeding stays restricted to API52/53/54. No pipeline destructive-test registration for API clusters. No-connect tests cover every new exact pair and crossed/rerouted rejection. No database or feature implementation is created by this preparation.

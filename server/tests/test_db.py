@@ -112,3 +112,20 @@ def test_t68_crossed_or_rerouted_fixture_rejected_before_connect(monkeypatch, ds
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
     with pytest.raises(ValueError):
         validate_test_database_target(dsn)
+
+
+@pytest.mark.parametrize("port,database", [('55552', 'horizon_t69_feature_api_fixture'), ('55553', 'horizon_t69_boss_api_fixture'), ('55554', 'horizon_t69_master_api_fixture')])
+def test_t69_reserved_api_fixture_targets_validate_without_connecting(monkeypatch, port, database):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    validate_test_database_target(f"postgresql://postgres@127.0.0.1:{port}/{database}")
+
+
+@pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55552/horizon_t69_boss_api_fixture",
+    "postgresql://postgres@127.0.0.1:55553/horizon_t69_master_api_fixture",
+    "postgresql://postgres@127.0.0.1:55554/horizon_t69_master_api_fixture?hostaddr=192.0.2.1",
+])
+def test_t69_crossed_or_rerouted_api_fixture_rejected_before_connect(monkeypatch, dsn):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    with pytest.raises(ValueError):
+        validate_test_database_target(dsn)
