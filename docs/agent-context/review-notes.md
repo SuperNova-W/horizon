@@ -814,3 +814,13 @@ Original actual registered child retry recomputed correct data under parent Proj
 Master nine independent tests failed original9a and pass54c77c8: resolved default season applies to pending/history; no legacy latest alias; valid pinned ledger is independent of current pointers; document asOf matches immutable selected ledger before conditional304; live health/finding enums accept valid context/unavailable/warning and reject invalid healthy. Same-agent strict date/numeric/severity-count and nullable ownership contracts preserve exact futurepublisher data. Master/Sol full58/0skip/lint and all9counters plus unchanged old OpenAPI paths/schemas pass. Actual pending view privacy/query-budget proof retained; true T5.8 producer retest remains open.
 
 The authoritative live T5.6 Scope includes fifth metric merged_prs_approved_share and its after-merge exclusion acceptance. The stale mirror omitted it; aligned this section only to live scope before dispatch, as user directs use spreadsheet/no questions. No new scope was invented.
+
+## T5.6 independent acceptance closure — 2026-11-14
+
+Master's initial source review found that the integrity check could accept observed
+`distinct_reviewers=NULL/no_reviews`. The same Luna fixed it before the frozen `f13d76d` source.
+Master and Sol independently verified the explicit corruption rejection; complete observations
+retain real zero and missing repository pins produce `source_unavailable`. Separate full404/0skip
+checks, registered business-run retry, source SQL math, rollback/peer preservation and native Sol
+visual checks passed. Master added seven independent boundary probes outside product tests.
+The final handoff trims a cosmetic EOF blank line only; no algorithm change after verification.

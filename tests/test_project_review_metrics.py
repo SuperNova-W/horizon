@@ -101,4 +101,3 @@ def test_reviewer_identity_is_namespaced_and_casefolds_unresolved_logins():
 def test_invalid_source_chronology_fails_before_any_result(pull_requests, reviews):
     with pytest.raises(ValueError):
         calculate(pull_requests, reviews)
-

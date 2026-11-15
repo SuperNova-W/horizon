@@ -1,3 +1,17 @@
+## T5.6 independent acceptance — 2026-11-14
+
+Master and required Sol reviewer independently approve code `f13d76dd727e2f6d5bad1314e3fd02e2811603b6`.
+Each clean actor checkout passed **404 tests, zero skips**, Ruff and build. Master also passed seven
+separate hand-computed boundary probes and a separately seeded registered parent/subset flow:
+`b55bcdaf-ad7e-44b7-a547-3997dce2dbe3` → `a77753b4-c3f0-406c-af74-9c84031b6af5`.
+Both automatic checks passed; ten rows stayed under the business parent and no child business rows
+were created. SQL matched no-review share0, changes-requested1/3, reviews/merge1, distinct3,
+approved share0.5 and five missing-source NULLs. Sol's separate guide fixture and six native Dagster
+views passed. Only an EOF blank line was trimmed after these gates; no numeric code changed.
+T1 source-content/current-roster limitations remain explicit. T5.8 publication and whole-pipeline
+acceptance remain open. Evidence: expanded-scope-2026-11-14/evidence/t56-master-* and
+track5/T5.6-BOSS-FINAL.md. Root integration/bundle handoff follows; no remote/live operations.
+
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
 ## T5.6 review-process metrics — feature implementation locally verified (2026-11-14)
