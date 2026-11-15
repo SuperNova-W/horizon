@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 
 from pipeline.assets.ranking_scores import (_published_read_models_match, _score_integrity_report,
     member_score_integrity, member_scores, publish_ranking, ranking_publication_integrity)
+from pipeline.assets.persistence import feature_store_schema
 from pipeline.ranking.rubric import load_rubric
 from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
@@ -64,7 +65,8 @@ def _database() -> str:
     return value
 
 
-def _seed_run(connection, dagster_id: str, *, suffix: str = "", season_year: int = 2026) -> tuple[str, str, dict]:
+def _seed_run(connection, dagster_id: str, *, suffix: str = "", season_year: int = 2026,
+              duplicate_a_project: bool = False) -> tuple[str, str, dict]:
     loaded = load_rubric("v1")
     connection.execute("""INSERT INTO horizon_ranking.rubric_versions
         (rubric_version,definition,definition_sha256) VALUES (%s,%s,%s)
@@ -127,7 +129,54 @@ def _seed_run(connection, dagster_id: str, *, suffix: str = "", season_year: int
                     (ranking_run_id,authentik_user_pk,project_pk,bucket_key,metric_key,raw_value,missing_reason,evidence)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (run_id,user_pk,project_pk,bucket.key,metric.key,raw,reason,Jsonb(evidence)))
+    if duplicate_a_project:
+        # A synthetic second membership for the same member exercises the actual
+        # member_scores and publisher path across project-scoped comparison groups.
+        member = "A"
+        user_pk = f"{member}{suffix}"
+        project_pk = f"project-y{suffix}"
+        comparison = f"project:{project_pk}:engineer"
+        metrics = values[(member, user_pk, f"project-x{suffix}")]
+        connection.execute("""INSERT INTO horizon_ranking.ranked_members
+            (ranking_run_id,authentik_user_pk,project_pk,role,display_name,role_title,project_name,
+             comparison_group,tenure_semesters,window_start,window_end)
+            VALUES (%s,%s,%s,'engineer',%s,NULL,'Project Y',%s,%s,%s,%s)""",
+            (run_id,user_pk,project_pk,member,comparison,metrics["tenure_semesters"],date(2026,8,31),date(2026,12,11)))
+        for bucket in role.buckets:
+            for metric in bucket.metrics:
+                value = metrics[metric.key]
+                raw, reason = (value["raw"],value["reason"]) if isinstance(value,dict) else (value,None)
+                connection.execute("""INSERT INTO horizon_ranking.metric_values
+                    (ranking_run_id,authentik_user_pk,project_pk,bucket_key,metric_key,raw_value,missing_reason,evidence)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (run_id,user_pk,project_pk,bucket.key,metric.key,raw,reason,Jsonb({"fixture":"multi-project-source"})))
     return run_id, f"project-x{suffix}", values
+
+
+def test_real_publisher_returns_same_member_documents_for_multiple_projects():
+    url = _database()
+    schema_result = _run_schema_asset(url)
+    assert schema_result.success
+    dagster_id = str(uuid4())
+    season_year = 2026
+    suffix = f"multi{uuid4().hex[:6]}"
+    with psycopg.connect(url) as connection:
+        run_id, _, _ = _seed_run(connection, dagster_id, suffix=suffix, season_year=season_year,
+                                 duplicate_a_project=True)
+    result = _run_actual_assets(dagster_id, url)
+    assert result.success
+    with psycopg.connect(url) as connection:
+        rows = connection.execute("""SELECT document FROM horizon_api.ranking_member_detail
+            WHERE ranking_run_id=%s AND authentik_user_pk=%s ORDER BY project_pk""",
+            (run_id, f"A{suffix}")).fetchall()
+        documents = [row[0] for row in rows]
+        assert [doc["member"]["projectPk"] for doc in documents] == [f"project-x{suffix}", f"project-y{suffix}"]
+        assert documents[0]["overall"]["status"] == "ranked"
+        assert documents[1]["overall"]["status"] == "group_too_small"
+        assert documents[1]["overall"]["score"] is None
+        assert documents[1]["overall"]["rankInGroup"] is None
+        assert documents[1]["overall"]["rankedInGroup"] is None
+        assert any(metric["missingReason"] for bucket in documents[0]["buckets"] for metric in bucket["metrics"])
 
 
 def _run_actual_assets(dagster_id: str, url: str):
@@ -140,6 +189,14 @@ def _run_actual_assets(dagster_id: str, url: str):
     job = definitions.resolve_implicit_global_asset_job_def()
     return job.execute_in_process(op_selection=["horizon_ranking__member_scores","horizon_api__publish_ranking"],
         resources=resources,instance=DagsterInstance.ephemeral(),run_id=dagster_id,raise_on_error=False)
+
+
+def _run_schema_asset(url: str):
+    resources = {"postgres": PostgresResource(database_url=url)}
+    definitions = Definitions(assets=[feature_store_schema], resources=resources)
+    job = definitions.resolve_implicit_global_asset_job_def()
+    return job.execute_in_process(op_selection=["feature_store_schema"], resources=resources,
+                                  instance=DagsterInstance.ephemeral(), raise_on_error=False)
 
 
 def _run_score_asset(dagster_id: str, url: str):

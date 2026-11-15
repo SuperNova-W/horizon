@@ -36,7 +36,6 @@ function fixtureFor(season: string) {
     rubricVersion: 'v1',
     stale: !current || index > 1,
   }))
-  const wireRun = (run: RankingRun) => ({ ...run, rankingRunId: run.runId })
   const projects = [
     { projectPk: 'beacon', friendlyName: 'Project Beacon', hasSow: true },
     { projectPk: 'atlas', friendlyName: 'Project Atlas', hasSow: false },
@@ -154,60 +153,66 @@ function fixtureFor(season: string) {
         ? { status: 'in_progress', reason: 'Handoff review has started.', setAt: date(0) }
         : null,
   }))
-  function member(row: RankingRow): MemberDocument {
+  function member(row: RankingRow, run: RankingRun): MemberDocument {
     const scored = row.status === 'ranked'
     return {
-      member: row,
+      rankingRunId: run.runId,
+      asOf: run.asOf,
+      rubricVersion: run.rubricVersion,
+      member: { userPk: row.userPk, name: row.name, role: row.role, roleTitle: null, projectPk: row.projectPk, projectName: row.projectName },
       overall: {
         score: row.overallScore,
-        rank: row.rankInGroup,
+        rankInGroup: row.rankInGroup,
         rankedInGroup: row.rankedInGroup,
+        comparisonGroup: row.comparisonGroup,
         comparisonGroupLabel: row.comparisonGroupLabel!,
         coverage: row.coverage,
         status: row.status,
       },
       explanation: {
         generated: scored,
-        text: scored
+        summary: scored
           ? 'The published evidence shows steady delivery and consistent code ownership.'
           : 'The available evidence covers part of the rubric.',
+        model: scored ? 'fixture' : 'automatic',
         dataGaps: ['no_review_requests'],
       },
       buckets: [
         {
+          key: 'delivery',
           label: 'Delivery against the SOW',
           weight: 0.2,
           score: scored ? 86 : null,
+          metricCoverage: scored ? 0.8 : 0.25,
           note: 'Based on verified task matches.',
           metrics: [
             {
+              key: 'on_time_rate', direction: 'higher_is_better', share: 0.5, groupSize: scored ? 2 : 0,
               label: 'On-time completion',
               rawValue: scored ? 0.75 : null,
               unit: 'ratio',
               percentile: scored ? 84 : null,
               missingReason: scored ? null : 'no_sow',
-              evidence: scored
-                ? [
-                    { type: 'pr', ...pr },
-                    { type: 'sow_task', taskKey: 'SOW-2', projectPk: 'beacon' },
-                  ]
-                : [],
+              evidence: scored ? { pr_refs: [{ organization: 'demo', repository: 'beacon', number: pr.number, url: pr.url }], task_keys: ['SOW-2'] } : {},
             },
           ],
         },
         {
+          key: 'review_collaboration',
           label: 'Review and collaboration',
           weight: 0.15,
           score: null,
+          metricCoverage: 0,
           note: null,
           metrics: [
             {
+              key: 'review_turnaround_hours', direction: 'lower_is_better', share: 0.5, groupSize: null,
               label: 'Review turnaround',
               unit: 'hours',
               rawValue: null,
               percentile: null,
               missingReason: 'no_review_requests',
-              evidence: [],
+              evidence: {},
             },
           ],
         },
@@ -217,10 +222,11 @@ function fixtureFor(season: string) {
           (item) => item.userPk === row.userPk && item.projectPk === row.projectPk,
         )!
         return {
-          runId: run.runId,
+          rankingRunId: run.runId,
           asOf: run.asOf,
-          score: published.overallScore,
-          rank: published.rankInGroup,
+          status: published.status,
+          overallScore: published.overallScore,
+          rankInGroup: published.rankInGroup,
         }
       }),
     }
@@ -410,10 +416,10 @@ function fixtureFor(season: string) {
     }
     if (url.pathname.startsWith('/api/v1/rankings/members/')) {
       const key = decodeURIComponent(url.pathname.split('/').at(-1)!)
-      const items = rows(run)
+      const data = rows(run)
         .filter((row) => row.userPk === key)
-        .map((row) => ({ document: member(row) }))
-      return items.length ? { ...wireRun(run), items } : undefined
+        .map((row) => member(row, run))
+      return data.length ? { meta: { runId: run.runId, asOf: run.asOf, publishedAt: run.asOf, isFinal: run.isFinal, stale: run.stale }, data } : undefined
     }
     if (url.pathname === '/api/v1/projects')
       return { meta, data: projects.map((project) => summary(project, run)) }

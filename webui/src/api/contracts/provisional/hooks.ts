@@ -11,7 +11,7 @@ import {
 } from '../../use-horizon-query'
 import { useHorizonReadClient } from '../../context'
 import { useQuery } from '@tanstack/react-query'
-import type { DraftT62RankingPage, DraftT62Semester, PublishedRankingRunSelector } from './t62'
+import type { DraftT62RankingPage, DraftT62Semester, PublishedMemberResponse, PublishedRankingRunSelector } from './t62'
 import type { ProvisionalReadOptions } from './common'
 
 function listKey(options: ProvisionalReadOptions): Readonly<Record<string, string>> {
@@ -172,6 +172,22 @@ export function usePublishedRankings(
       limit: filters.limit,
       offset: filters.offset,
     }),
+  })
+}
+
+export function usePublishedMember(
+  userPk: string,
+  selection: { season: string; run: string },
+  registry: HorizonReadContractRegistry = horizonReadContracts,
+) {
+  const capability = canUseReadContracts(registry) ? registry.publishedRankings : undefined
+  return useHorizonReadQuery<PublishedMemberResponse>({
+    feature: 'published-member',
+    parameters: { userPk, season: selection.season, run: selection.run },
+    available: Boolean(userPk && selection.season && selection.run),
+    staleTime: 0,
+    publicationAlias: selection.run === 'current' ? 'current' : undefined,
+    operation: capability?.member(userPk, selection),
   })
 }
 

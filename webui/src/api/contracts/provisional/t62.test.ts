@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import {
   parseRankings,
+  parsePublishedMemberResponse,
   parseRuns,
   parseSemesters,
   rankingPublication,
   rankingsOperation,
+  publishedMemberOperation,
 } from './t62'
 import { canUseReadContracts, horizonReadContracts } from '../registry'
 
@@ -145,6 +147,8 @@ describe('approved published rankings capability', () => {
     expect(operation.path).toContain('/api/v1/rankings?')
     expect(operation.path).toContain('offset=0')
     expect(operation.path).not.toContain('cursor=')
+    expect(horizonReadContracts.publishedRankings!.member('member / one', { season: 'FALL-2026', run: 'run-1' }).path)
+      .toContain('/api/v1/rankings/members/member%20%2F%20one?')
   })
 
   it('parses run selectors separately from published metadata and preserves null metrics', () => {
@@ -193,5 +197,54 @@ describe('approved published rankings capability', () => {
         offset: 0,
       }).path,
     ).toContain('projectPk=project')
+  })
+})
+
+describe('published member document contract', () => {
+  const document = {
+    rankingRunId: 'ranking-uuid', asOf: '2026-11-06T00:00:00Z', rubricVersion: 'v1',
+    member: { userPk: 'person', name: 'Person', role: 'engineer', roleTitle: null, projectPk: 'project-a', projectName: 'Alpha' },
+    overall: { status: 'insufficient_data', score: null, coverage: 0.4, rankInGroup: null, rankedInGroup: null, comparisonGroup: 'project-a', comparisonGroupLabel: 'Alpha engineers' },
+    buckets: [{ key: 'delivery', label: 'Delivery', weight: 0.2, score: 0, metricCoverage: 0, note: null, metrics: [
+      { key: 'work', label: 'Work', unit: 'files', direction: 'higher_is_better', share: 1, rawValue: null, percentile: 0, groupSize: 0, missingReason: null, evidence: {} },
+    ] }],
+    explanation: null,
+    history: [{ rankingRunId: 'older-ranking-uuid', asOf: '2026-10-30T00:00:00Z', status: 'group_too_small', overallScore: null, rankInGroup: null }],
+  }
+  const envelope = { data: [document], meta: { runId: 'ranking-uuid', asOf: document.asOf, publishedAt: document.asOf, isFinal: false, stale: false } }
+
+  it('parses the exact multi-project member envelope while preserving valid zero and null values', () => {
+    expect(parsePublishedMemberResponse(envelope)).toMatchObject({
+      data: [{ rankingRunId: 'ranking-uuid', overall: { status: 'insufficient_data', score: null, rankInGroup: null, rankedInGroup: null },
+        buckets: [{ score: 0, metrics: [{ percentile: 0, groupSize: 0, rawValue: null, evidence: {} }] }],
+        history: [{ rankingRunId: 'older-ranking-uuid', overallScore: null, rankInGroup: null }] }],
+      meta: { runId: 'ranking-uuid' },
+    })
+    expect(publishedMemberOperation('person', { season: 'FALL-2026', run: 'ranking-uuid' }).path).toContain('run=ranking-uuid')
+  })
+
+  it('rejects malformed nullable facts, ratios, unsafe enum values and missing response metadata', () => {
+    expect(() => parsePublishedMemberResponse({ ...envelope, data: [{ ...document, overall: { ...document.overall, coverage: 1.1 } }] })).toThrow()
+    expect(() => parsePublishedMemberResponse({ ...envelope, data: [{ ...document, overall: { ...document.overall, status: 'unranked' } }] })).toThrow()
+    expect(() => parsePublishedMemberResponse({ ...envelope, data: [{ ...document, explanation: undefined }] })).toThrow()
+    expect(() => parsePublishedMemberResponse({ ...envelope, meta: undefined })).toThrow()
+  })
+
+  it('rejects omitted nullable publisher fields while preserving explicit nulls', () => {
+    const omit = (value: object, key: string) => Object.fromEntries(Object.entries(value).filter(([name]) => name !== key))
+    const bucket = document.buckets[0]!
+    const metric = bucket.metrics[0]!
+    const history = document.history[0]!
+    const invalidDocuments = [
+      { ...document, overall: omit(document.overall, 'score') },
+      { ...document, overall: omit(document.overall, 'rankInGroup') },
+      { ...document, overall: omit(document.overall, 'rankedInGroup') },
+      { ...document, buckets: [omit(bucket, 'score') as typeof bucket] },
+      { ...document, buckets: [{ ...bucket, metrics: [omit(metric, 'groupSize') as typeof metric] }] },
+      { ...document, history: [omit(history, 'overallScore')] },
+      { ...document, history: [omit(history, 'rankInGroup')] },
+    ]
+    for (const invalidDocument of invalidDocuments)
+      expect(() => parsePublishedMemberResponse({ ...envelope, data: [invalidDocument] })).toThrow()
   })
 })

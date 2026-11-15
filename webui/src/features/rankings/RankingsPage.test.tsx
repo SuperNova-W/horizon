@@ -135,7 +135,7 @@ function setup(
     return {
       data: rows,
       meta: {
-        runId: params.get('run') === 'run-old' ? 'run-old' : 'run-current',
+        runId: params.get('run') ?? 'run-current',
         asOf: '2026-11-08T00:00:00Z',
         publishedAt: '2026-11-08T01:00:00Z',
         isFinal: overrides.metadata?.isFinal ?? false,
@@ -228,10 +228,30 @@ describe('T6.4 rankings page', () => {
     const memberLink = within(projectA).getByRole('link', { name: 'Ari Ranked' })
     expect(memberLink).toHaveAttribute(
       'href',
-      '/rankings/members/u-ranked?season=FALL-2026&run=run-current&projectPk=proj-a',
+      '/rankings/members/u-ranked?season=FALL-2026&run=run-current&projectPk=proj-a&back=%2Frankings%3Fseason%3DFALL-2026%26role%3Dengineer%26run%3Drun-current',
     )
     expect(within(projectA).getAllByText('—').length).toBeGreaterThan(0)
     queryClient.clear()
+  })
+
+  it.each([
+    ['current', 'ranking-current-uuid'],
+    ['final', 'ranking-final-uuid'],
+  ])('keeps %s member navigation and return link pinned to the resolved snapshot', async (alias, resolvedRunId) => {
+    const runs = [
+      { runId: 'ranking-current-uuid', asOf: '2026-11-08T00:00:00Z', isFinal: false, isCurrent: true },
+      { runId: 'ranking-final-uuid', asOf: '2026-11-01T00:00:00Z', isFinal: true, isCurrent: false },
+    ]
+    setup(`/rankings?season=FALL-2026&role=engineer&run=${alias}&projectPk=proj-a&offset=50`, { runs })
+    const projectA = await screen.findByRole('region', { name: 'Project A engineers rankings' })
+    const memberLink = within(projectA).getByRole('link', { name: 'Ari Ranked' })
+    const memberUrl = new URL(memberLink.getAttribute('href')!, 'http://horizon.test')
+    expect(memberUrl.searchParams.get('run')).toBe(resolvedRunId)
+    const returnParams = new URLSearchParams(memberUrl.searchParams.get('back')!.split('?')[1])
+    expect(returnParams.get('run')).toBe(resolvedRunId)
+    expect(returnParams.get('role')).toBe('engineer')
+    expect(returnParams.get('projectPk')).toBe('proj-a')
+    expect(returnParams.get('offset')).toBe('50')
   })
 
   it('keeps filters in the URL, refetches on change, and omits Final when unavailable', async () => {

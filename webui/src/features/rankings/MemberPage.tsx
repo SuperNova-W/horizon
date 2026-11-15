@@ -4,12 +4,11 @@ import { useHorizonReadClient } from '../../api/context'
 import { Award, ArrowLeft, BookOpen, ChartNoAxesCombined, CircleGauge } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
-  memberOperation,
   type MemberDocument,
   type MemberEvidence,
 } from '../../api/contracts/member'
 import { externalHttpUrl, taskAnchor } from '../../api/links'
-import { useHorizonReadQuery } from '../../api/use-horizon-query'
+import { usePublishedMember } from '../../api/contracts/provisional/hooks'
 import { Card } from '../../components/ui/Card'
 import { QueryState } from '../../components/ui/QueryState'
 import { ScoreBar } from '../../components/ui/ScoreBar'
@@ -33,22 +32,48 @@ function EvidenceLink({
   season: string
   projectPk: string
 }) {
-  if (evidence.type === 'pr') {
-    const href = externalHttpUrl(evidence.url)
-    return href ? <a href={href}>PR #{evidence.number}</a> : <span>PR #{evidence.number}</span>
+  const refs = Array.isArray(evidence.pr_refs) ? evidence.pr_refs : []
+  const rawNumbers = [
+    ...(Array.isArray(evidence.pr_numbers) ? evidence.pr_numbers : []),
+    ...(Array.isArray(evidence.matched_pr_numbers) ? evidence.matched_pr_numbers : []),
+  ]
+  const numbers = new Set(rawNumbers.filter((value): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0))
+  const references: Array<{ key: string; number: number; label: string; href: string | null }> = []
+  for (const item of refs) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const ref = item as Record<string, unknown>
+    const { organization, repository, number, url } = ref
+    if (typeof organization !== 'string' || typeof repository !== 'string' ||
+        !/^[A-Za-z0-9_.-]{1,100}$/.test(organization) || !/^[A-Za-z0-9_.-]{1,100}$/.test(repository) ||
+        typeof number !== 'number' || !Number.isInteger(number) || number < 1 || typeof url !== 'string') continue
+    numbers.add(number)
+    const safe = externalHttpUrl(url)
+    let href: string | null = null
+    if (safe) {
+    try {
+      const parsed = new URL(safe)
+      if (!parsed.search && !parsed.hash && parsed.pathname === `/${organization}/${repository}/pulls/${number}`) href = safe
+    } catch { /* malformed URLs remain plain published references */ }
+    }
+    const key = `${organization}/${repository}#${number}`
+    if (!references.some((reference) => reference.key === key))
+      references.push({ key, number, label: `${repository} #${number}`, href })
   }
-  const key = evidence.projectPk ?? projectPk
-  return (
-    <Link
-      to={{
-        pathname: `/projects/${encodeURIComponent(key)}`,
-        search: new URLSearchParams({ season }).toString(),
-        hash: taskAnchor(evidence.taskKey),
-      }}
-    >
-      {evidence.taskKey}
-    </Link>
-  )
+  const tasks = Array.isArray(evidence.task_keys)
+    ? evidence.task_keys.filter((value): value is string => typeof value === 'string' && /^[A-Za-z0-9_.:/-]{1,180}$/.test(value))
+    : []
+  if (!numbers.size && !tasks.length) return null
+  return <ul className="member-evidence" aria-label="Published evidence">
+    {[...numbers].filter((number) => !references.some((reference) => reference.number === number)).sort((a, b) => a - b).map((number) =>
+      <li key={`pr-${number}`}>PR #{number}</li>)}
+    {references.map(({ key, label, href }) =>
+      <li key={`pr-ref-${key}`}>{href ? <a href={href} target="_blank" rel="noreferrer">{label}</a> : label}</li>)}
+    {tasks.map((taskKey) => <li key={`task-${taskKey}`}>
+      <Link to={{ pathname: `/projects/${encodeURIComponent(projectPk)}`, search: new URLSearchParams({ season }).toString(), hash: taskAnchor(taskKey) }}>
+        {taskKey} <span className="member-evidence-context">(current project timeline)</span>
+      </Link>
+    </li>)}
+  </ul>
 }
 
 function MemberProfile({
@@ -71,22 +96,22 @@ function MemberProfile({
         <div>
           <h1 className="member-transition-name">{member.name}</h1>
           <p>
-            {engineer ? 'Engineer' : 'Tech lead'} · {member.projectName}
+            {member.roleTitle ?? (engineer ? 'Engineer' : 'Tech lead')} · {member.projectName}
           </p>
         </div>
       </div>
       <Card title="Overall ranking" icon={Award} tone="amber" className="member-overall">
-        {ranked && (
+        {overall.score !== null && (
           <div className="member-transition-score">
             <ScoreBar animate value={overall.score} maximum={100} label="Overall score" />
           </div>
         )}
-        {ranked && overall.rank !== null && (
+        {overall.rankInGroup !== null && overall.rankedInGroup !== null && (
           <p>
-            {overall.rank} of {overall.rankedInGroup} {engineer ? 'engineers on' : 'tech leads in'}{' '}
-            {overall.comparisonGroupLabel}
+            {overall.rankInGroup} of {overall.rankedInGroup} in {overall.comparisonGroupLabel}
           </p>
         )}
+        {overall.score === null && <p>Overall score unavailable</p>}
         <p>Coverage {percent.format(overall.coverage)}</p>
         <span
           className="ranking-badge"
@@ -95,7 +120,7 @@ function MemberProfile({
         >
           {rankingStatus[overall.status].label}
         </span>
-        {!ranked && <p>{rankingStatus[overall.status].reason}</p>}
+          {!ranked && <p>{rankingStatus[overall.status].reason}</p>}
       </Card>
       {projectSwitcher}
       {loading && (
@@ -112,7 +137,7 @@ function MemberProfile({
               : 'Summary (automatic)'
           }
         >
-          <p>{explanation.text}</p>
+          <p>{explanation.summary}</p>
           {explanation.dataGaps.length > 0 && (
             <>
               <h3>Data gaps</h3>
@@ -126,17 +151,17 @@ function MemberProfile({
         </Card>
       )}
       {buckets.map((bucket) => (
-        <Card key={bucket.label} title={bucket.label} icon={CircleGauge}>
+        <Card key={bucket.key} title={bucket.label} icon={CircleGauge}>
           <div className="ranking-publication">
-            {bucket.weight > 0 && <span>Weight {percent.format(bucket.weight)}</span>}
-            {ranked && (
-              <ScoreBar label={`${bucket.label} score`} value={bucket.score} maximum={100} />
-            )}
+            <span>Weight {percent.format(bucket.weight)}</span>
+            {bucket.score === null ? <span>{bucket.label} score unavailable</span> :
+              <ScoreBar label={`${bucket.label} score`} value={bucket.score} maximum={100} />}
+            <span>Coverage {percent.format(bucket.metricCoverage)}</span>
           </div>
           {bucket.note && <p>{bucket.note}</p>}
           <dl className="member-metrics">
             {bucket.metrics.map((metric) => (
-              <div key={metric.label}>
+              <div key={metric.key}>
                 <dt>{metric.label}</dt>
                 <dd>
                   {metric.rawValue === null
@@ -145,21 +170,9 @@ function MemberProfile({
                 </dd>
                 {metric.percentile !== null && <dd>Percentile {metric.percentile}</dd>}
                 {metric.missingReason && <dd>{explainMissing(metric.missingReason)}</dd>}
-                {metric.evidence.length > 0 && (
-                  <dd>
-                    <ul aria-label={`${metric.label} evidence`}>
-                      {metric.evidence.map((evidence) => (
-                        <li key={JSON.stringify(evidence)}>
-                          <EvidenceLink
-                            evidence={evidence}
-                            season={season}
-                            projectPk={member.projectPk}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </dd>
-                )}
+                <dd>{metric.groupSize === null ? 'Comparison group unavailable' : `Comparison group size ${metric.groupSize}`}</dd>
+                <dd>Metric share {percent.format(metric.share)}</dd>
+                <dd><EvidenceLink evidence={metric.evidence} season={season} projectPk={member.projectPk} /></dd>
               </div>
             ))}
           </dl>
@@ -172,18 +185,18 @@ function MemberProfile({
               title="Score by run"
               maximum={100}
               points={history.map((point) => ({
-                id: point.runId,
+                id: point.rankingRunId,
                 at: point.asOf,
-                value: point.score,
+                value: point.overallScore,
               }))}
             />
             <TrendChart
               title="Rank by run"
               rank
               points={history.map((point) => ({
-                id: point.runId,
+                id: point.rankingRunId,
                 at: point.asOf,
-                value: point.rank,
+                value: point.rankInGroup,
               }))}
             />
           </Suspense>
@@ -204,12 +217,8 @@ export function MemberPage() {
   const season = search.get('season') ?? ''
   const run = search.get('run') ?? 'current'
   const projectPk = search.get('projectPk')
-  const details = useHorizonReadQuery({
-    feature: 'ranking-member',
-    parameters: { userPk, season, run },
-    operation: memberOperation(userPk, { season, run }),
-    available: Boolean(season && userPk),
-  })
+  const details = usePublishedMember(userPk, { season, run })
+  const publishedRun = details.data?.meta.runId ?? run
   const preview =
     details.available && details.isPending && !details.error && projectPk
       ? queries.getQueryData<MemberPreview>(
@@ -217,10 +226,18 @@ export function MemberPage() {
         )
       : undefined
   const seeded = preview && preview.projectPk === projectPk ? preview : undefined
-  const list = new URLSearchParams({ ...(season ? { season } : {}), run })
+  const fallbackBack = `/rankings?${new URLSearchParams({ ...(season ? { season } : {}), run: publishedRun })}`
+  const requestedBack = search.get('back')
+  const rawBack = requestedBack === '/rankings' || requestedBack?.startsWith('/rankings?')
+    ? requestedBack
+    : fallbackBack
+  const backParams = new URLSearchParams(rawBack?.split('?')[1] ?? '')
+  if (season) backParams.set('season', season)
+  backParams.set('run', publishedRun)
+  const backTo = `/rankings?${backParams}`
   return (
     <>
-      <Link className="portal-back text-button" to={`/rankings?${list}`}>
+      <Link className="portal-back text-button" to={backTo}>
         <ArrowLeft size={15} aria-hidden="true" /> Back to rankings
       </Link>
       {season ? (
@@ -238,11 +255,14 @@ export function MemberPage() {
           error={details.error}
           pending={details.isPending}
           onRefresh={() => void details.refetch()}
-          isEmpty={(documents) => documents.length === 0}
+          isEmpty={(response) => response.data.length === 0}
         >
-          {(documents) => {
-            const selected =
-              documents.find((doc) => doc.member.projectPk === projectPk) ?? documents[0]!
+          {(response) => {
+            const documents = response.data
+            const selected = projectPk
+              ? documents.find((doc) => doc.member.projectPk === projectPk)
+              : documents[0]
+            if (!selected) return <p role="alert">That project is not available for this published member snapshot.</p>
             return (
               <MemberProfile
                 document={selected}
@@ -254,13 +274,13 @@ export function MemberPage() {
                       Project
                       <select
                         value={selected.member.projectPk}
-                        onChange={(event) =>
-                          setSearch({
-                            season,
-                            run,
-                            projectPk: event.target.value,
-                          })
-                        }
+                        onChange={(event) => setSearch((current) => {
+                          const next = new URLSearchParams(current)
+                          next.set('season', season)
+                          next.set('run', publishedRun)
+                          next.set('projectPk', event.target.value)
+                          return next
+                        })}
                       >
                         {documents.map(({ member }) => (
                           <option key={member.projectPk} value={member.projectPk}>

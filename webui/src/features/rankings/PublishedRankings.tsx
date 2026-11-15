@@ -56,11 +56,17 @@ function groupedRows(rows: DraftT62Ranking[], engineers: boolean) {
   return groups
 }
 
-function memberUrl(row: DraftT62Ranking, season: string, runId: string) {
+function memberUrl(row: DraftT62Ranking, season: string, runId: string, returnTo: string) {
   return {
     pathname: `/rankings/members/${encodeURIComponent(row.userPk)}`,
-    search: new URLSearchParams({ season, run: runId, projectPk: row.projectPk }).toString(),
+    search: new URLSearchParams({ season, run: runId, projectPk: row.projectPk, back: returnTo }).toString(),
   }
+}
+
+function rankingsBackUrl(params: URLSearchParams, runId: string) {
+  const canonical = new URLSearchParams(params)
+  if (runId) canonical.set('run', runId)
+  return `/rankings${canonical.size ? `?${canonical}` : ''}`
 }
 
 function bucketKeys(rows: readonly DraftT62Ranking[]) {
@@ -84,6 +90,7 @@ function selectTransition(row: HTMLElement | null) {
 function columns(
   season: string,
   runId: string,
+  returnTo: string,
   rowSet: readonly DraftT62Ranking[],
   prefetch: (row: DraftT62Ranking, run: string, event?: PointerEvent) => void,
   open: (row: DraftT62Ranking, run: string, element: HTMLElement | null) => void,
@@ -99,7 +106,7 @@ function columns(
       heading: 'Name',
       render: (row) => (
         <Link
-          to={memberUrl(row, season, runId)}
+          to={memberUrl(row, season, runId, returnTo)}
           onClick={(event) => {
             if (
               event.button !== 0 ||
@@ -298,7 +305,8 @@ export function PublishedRankings() {
         row,
       )
     }
-    const open = () => void navigate(memberUrl(row, season, selectedRunId))
+    const returnTo = rankingsBackUrl(search, selectedRunId)
+    const open = () => void navigate(memberUrl(row, season, selectedRunId, returnTo))
     const transition = () => {
       if (!motionAllowed() || !document.startViewTransition || !element?.isConnected) {
         open()
@@ -449,7 +457,7 @@ export function PublishedRankings() {
                           ? 'All tech leads rankings'
                           : `${group.label} rankings`
                       }
-                      columns={columns(season, meta.runId, group.rows, prefetch, openMember)}
+                      columns={columns(season, meta.runId, rankingsBackUrl(search, meta.runId), group.rows, prefetch, openMember)}
                       rows={group.rows}
                       motion
                       rowKey={(row) => JSON.stringify([row.userPk, row.projectPk, row.role])}

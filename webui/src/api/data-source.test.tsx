@@ -94,7 +94,7 @@ describe('Horizon data sources', () => {
     expect(new Set(rankings.data.map((row) => row.status))).toEqual(
       new Set(['ranked', 'group_too_small', 'insufficient_data']),
     )
-    expect(member).toHaveLength(2)
+    expect(member.data).toHaveLength(2)
     expect(timeline.data?.tasks).toHaveLength(12)
     expect(history).toHaveLength(6)
     expect(detail.data.detail.metrics).toHaveLength(12)

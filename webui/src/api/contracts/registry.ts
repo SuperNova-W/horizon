@@ -2,9 +2,10 @@ import type { ReadOperation } from '../client'
 import type {
   DraftT62RankingPage,
   DraftT62Semester,
+  PublishedMemberResponse,
   PublishedRankingRunSelector,
 } from './provisional/t62'
-import { rankingsOperation, runsOperation, semestersOperation } from './provisional/t62'
+import { rankingsOperation, runsOperation, semestersOperation, publishedMemberOperation } from './provisional/t62'
 import type {
   ProvisionalRankingHistory,
   ProvisionalRankingList,
@@ -31,6 +32,7 @@ export interface PublishedRankingsCapability {
     limit: number
     offset: number
   }) => ReadOperation<DraftT62RankingPage>
+  member: (userPk: string, selection: { season: string; run: string }) => ReadOperation<PublishedMemberResponse>
 }
 
 /** Builders must provide confirmed paths and runtime parsers. Types below remain draft
@@ -66,6 +68,7 @@ export const horizonReadContracts: HorizonReadContractRegistry = Object.freeze({
     semesters: semestersOperation,
     runs: runsOperation,
     rankings: rankingsOperation,
+    member: publishedMemberOperation,
   }),
 })
 
