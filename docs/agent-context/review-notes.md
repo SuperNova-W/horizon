@@ -733,3 +733,13 @@ the resolver query only. `horizonserver:test-t62` passed 46 tests with zero skip
 passed. The broader imported server test command reported 8 skips in the unadapted T6.3 project
 SQL suite because the fixture requires a non-root process and `initdb`/`pg_ctl`; no T6.3 acceptance
 claim is made. This is still fixture-contract evidence: real T4.5 publisher rows must be retested.
+
+Round-one independent Boss review identified two cases and both are covered now: member and
+ranking conditional requests validate/load the selected payload before returning 304, so unknown
+members remain 404 and malformed uncached documents/rows remain 503. Async flight waiter counts
+are owned by the generation object, so late cleanup from a failed old flight cannot decrement a
+replacement flight's bounded count. Regression suite includes deterministic failure/retry ordering
+with a two-waiter cap, wildcard and exact unknown-member validators, malformed member/ranking
+payloads with wildcard validators, and valid recovery. Scoped Nx API/database/cache/read-model
+checks pass 49 tests with zero skips; `horizonserver:lint` passes. No full T6.3 acceptance is
+claimed.

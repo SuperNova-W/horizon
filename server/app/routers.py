@@ -221,8 +221,6 @@ async def rankings(
     key["stale"] = meta["stale"]
     key["isFinal"] = publication["is_final"]
     etag = etag_for(publication["run_id"], key)
-    if cache(response, etag, if_none_match):
-        return not_modified(etag)
     cache_key = (
         "ranking",
         key["season"],
@@ -265,6 +263,8 @@ async def rankings(
         page = await publication_cache.get(cache_key, load_page, validate_page)
     except (CacheUnavailable, ValidationError, ValueError, TypeError):
         raise ReadUnavailable() from None
+    if cache(response, etag, if_none_match):
+        return not_modified(etag)
     return {
         "data": page["data"],
         "meta": meta,
@@ -296,8 +296,6 @@ async def member(
             "isFinal": publication["is_final"],
         },
     )
-    if cache(response, etag, if_none_match):
-        return not_modified(etag)
     cache_key = ("member", normalized_season, str(publication["run_id"]), userPk)
 
     async def load_member():
@@ -325,4 +323,6 @@ async def member(
     except (CacheUnavailable, ValidationError, ValueError, TypeError):
         # Invalid published contracts fail closed without exposing document contents.
         raise ReadUnavailable() from None
+    if cache(response, etag, if_none_match):
+        return not_modified(etag)
     return {"data": documents, "meta": meta}

@@ -248,8 +248,10 @@ deployment was performed.
 producers and stores validated immutable JSON payloads per selected ranking run; every request,
 including warm hits and 304s, still resolves its publication through SQL before cache access.
 Cold/warm query budgets are ranking 3/1 and member detail 2/1. Cache lifecycle is per app and
-closes before the async database pool. The exact T6.2 scoped Nx gate passed 46 tests, zero skips;
-server lint passed. The full imported server suite reported 46 passed and 8 skipped because the
+closes before the async database pool. Boss round-one fixes now ensure unknown/invalid ranking
+and member representations cannot receive conditional 304 responses, and waiter cleanup is
+scoped to its own single-flight generation. The exact T6.2 scoped Nx gate passed 49 tests, zero
+skips; server lint passed. The full imported server suite previously reported 46 passed and 8 skipped because the
 existing T6.3 project SQL tests require a non-root process with `initdb`/`pg_ctl`. Those project
 adapters and their publisher-backed acceptance remain open; this cache check does not claim T6.3
 acceptance or real T4.5/T5.8 publisher rows. No external or live service was used.

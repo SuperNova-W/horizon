@@ -118,6 +118,67 @@ def test_timeout_retry_and_leader_follower_cancellation_are_owned_by_cache():
     run(scenario())
 
 
+def test_failed_flight_cleanup_cannot_decrement_replacement_waiters():
+    async def scenario():
+        cache = PublicationCache(max_waiters=2)
+        old_ready, old_release, new_ready, new_release = [
+            asyncio.Event() for _ in range(4)
+        ]
+        replacement_requests = []
+
+        async def old_load():
+            old_ready.set()
+            await old_release.wait()
+            return {"old": True}
+
+        async def new_load():
+            new_ready.set()
+            await new_release.wait()
+            return {"new": True}
+
+        def retry_before_old_callers_cleanup(_):
+            asyncio.get_running_loop().call_soon(
+                lambda: replacement_requests.append(
+                    asyncio.create_task(cache.get("same", new_load, lambda _: None))
+                )
+            )
+            raise ValueError("old flight fails validation")
+
+        old1 = asyncio.create_task(
+            cache.get("same", old_load, retry_before_old_callers_cleanup)
+        )
+        await old_ready.wait()
+        old2 = asyncio.create_task(
+            cache.get("same", old_load, retry_before_old_callers_cleanup)
+        )
+        await asyncio.sleep(0)
+        old_release.set()
+        old_results = await asyncio.gather(old1, old2, return_exceptions=True)
+        assert all(isinstance(result, CacheUnavailable) for result in old_results)
+        await new_ready.wait()
+
+        current_flight = cache.loading["same"]
+        assert current_flight.waiters == 1
+        extra1 = asyncio.create_task(cache.get("same", new_load, lambda _: None))
+        extra2 = asyncio.create_task(cache.get("same", new_load, lambda _: None))
+        await asyncio.sleep(0)
+        assert (
+            sum(not task.done() for task in (replacement_requests[0], extra1, extra2))
+            == 2
+        )
+        assert current_flight.waiters == 2
+        new_release.set()
+        results = await asyncio.gather(
+            *replacement_requests, extra1, extra2, return_exceptions=True
+        )
+        assert sum(isinstance(result, CacheUnavailable) for result in results) == 1
+        assert current_flight.waiters == 0
+        assert not cache.loading
+        await cache.close()
+
+    run(scenario())
+
+
 def test_close_cancels_and_drains_producer():
     async def scenario():
         cache = PublicationCache(4, 30)

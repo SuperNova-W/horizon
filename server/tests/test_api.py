@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.routers import etag_for
 
 
 def test_public_endpoints_default_season_and_envelopes(api):
@@ -163,6 +164,27 @@ def test_member_documents_return_as_list_for_multiple_projects(api):
     )
 
 
+def test_unknown_member_is_not_a_conditional_representation(api):
+    client, _ = api
+    missing_user = "does-not-exist"
+    selected_run = "00000000-0000-0000-0000-000000000002"
+    exact_validator = etag_for(
+        selected_run,
+        {
+            "userPk": missing_user,
+            "season": "FALL-2026",
+            "run": selected_run,
+            "stale": False,
+            "isFinal": False,
+        },
+    )
+    url = f"/api/v1/rankings/members/{missing_user}?season=FALL-2026"
+    for validator in ("*", exact_validator):
+        response = client.get(url, headers={"If-None-Match": validator})
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+
 def test_etag_304_and_normalized_filters(api):
     client, _ = api
     first = client.get("/api/v1/rankings?season=FALL-2026&limit=2")
@@ -293,16 +315,44 @@ def test_invalid_member_payload_is_not_cached_and_recovery_works(api, database_u
         original = conn.execute(
             "UPDATE horizon_api.ranking_member_detail SET document=document || '{\"privateContact\":\"hidden\"}'::jsonb WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND project_pk='project-a' RETURNING document - 'privateContact'"
         ).fetchone()[0]
-    invalid = client.get(url)
+    invalid = client.get(url, headers={"If-None-Match": "*"})
     assert invalid.status_code == 503
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute(
             "UPDATE horizon_api.ranking_member_detail SET document=%s WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND project_pk='project-a'",
             (psycopg.types.json.Jsonb(original),),
         )
-    recovered = client.get(url)
-    assert recovered.status_code == 200
-    assert "privateContact" not in recovered.text
+    recovered = client.get(url, headers={"If-None-Match": "*"})
+    assert recovered.status_code == 304
+    exact = client.get(url, headers={"If-None-Match": recovered.headers["etag"]})
+    assert exact.status_code == 304
+
+
+def test_invalid_ranking_payload_cannot_be_conditionally_cached(api, database_url):
+    client, _ = api
+    url = "/api/v1/rankings?season=FALL-2026&limit=50"
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        original_score = conn.execute(
+            "SELECT overall_score FROM horizon_api.ranking_leaderboard WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND authentik_user_pk='person-001' AND project_pk='project-a'"
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE horizon_api.ranking_leaderboard SET overall_score='NaN' WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND authentik_user_pk='person-001' AND project_pk='project-a'"
+        )
+    invalid = client.get(url, headers={"If-None-Match": "*"})
+    assert invalid.status_code == 503
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.ranking_leaderboard SET overall_score=%s WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND authentik_user_pk='person-001' AND project_pk='project-a'",
+            (original_score,),
+        )
+    recovered = client.get(url, headers={"If-None-Match": "*"})
+    assert recovered.status_code == 304
+    assert (
+        client.get(
+            url, headers={"If-None-Match": recovered.headers["etag"]}
+        ).status_code
+        == 304
+    )
 
 
 def test_bad_requests_and_missing_publication_use_typed_envelopes(api):
