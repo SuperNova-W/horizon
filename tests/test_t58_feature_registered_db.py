@@ -66,7 +66,9 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
     postgres.ensure_schema()
     project_pk=f"t58-{uuid4()}"; repo=f"repo-{uuid4().hex[:8]}"; pr_number=83
     no_sow_pk=f"t58-empty-{uuid4()}"
+    zero_pk=f"t58-zero-{uuid4()}"
     missing_ownership_repo=f"unavailable-{uuid4().hex[:8]}"
+    zero_org=f"org-{zero_pk}"; zero_repo=f"repo-{uuid4().hex[:8]}"; zero_source_run=f"source-{uuid4()}"
     as_of=datetime.now(timezone.utc).replace(microsecond=0)
     org,_source_run=_seed(url,project_pk,repo,pr_number,as_of)
     local_as_of=as_of.astimezone(NEW_YORK)
@@ -91,10 +93,17 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
             (org,repo,review_week_data[0][0],review_week_data[0][2],as_of,
              org,repo,review_week_data[1][0],review_week_data[1][2],as_of))
     _add_no_sow_project(url,no_sow_pk,f"org-{no_sow_pk}",f"empty-{uuid4().hex[:8]}")
+    _add_no_sow_project(url,zero_pk,zero_org,zero_repo)
     with psycopg.connect(url) as db:
         db.execute("""INSERT INTO horizon_gt_features.project_repositories
             (project_pk,organization,repository,default_branch,retrieved_at)
             VALUES(%s,%s,%s,'main',%s)""",(no_sow_pk,f"org-{no_sow_pk}",missing_ownership_repo,as_of))
+        db.execute("""INSERT INTO horizon_gt_features.pipeline_runs
+            (run_id,status,organization,repository,default_branch,source_commit_sha,source_retrieved_at,
+             files_tracked,files_captured,files_skipped_binary,files_empty,files_failed,roster_source,
+             roster_retrieved_at,completed_at)
+            VALUES(%s,'complete',%s,%s,'main','sha-zero',%s,0,0,0,0,0,'fixture',%s,%s)""",
+            (zero_source_run,zero_org,zero_repo,as_of,as_of,as_of))
     body="Section API: deliver dashboard @alex."
     content=_pdf(body)
     document={"sow_id":f"sow-{uuid4()}","project_pk":project_pk,"season_type":"FALL","season_year":2026,
@@ -144,10 +153,10 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
             WHERE run_id=%s AND project_pk=%s AND metric_key='median_time_to_first_review_hours'
             ORDER BY week_start""",(run_id,project_pk)).fetchall()
         assert review_evidence and review_evidence[0]["complete_week_medians_hours"]==[73.0,96.0], review_metrics
-        assert db.execute("SELECT count(*) FROM horizon_projects.project_health WHERE run_id=%s",(run_id,)).fetchone()[0]==2
-        assert db.execute("SELECT count(*) FROM horizon_api.project_summaries WHERE run_id=%s",(run_id,)).fetchone()[0]==2
-        assert db.execute("SELECT count(*) FROM horizon_api.project_detail WHERE run_id=%s",(run_id,)).fetchone()[0]==2
-        assert db.execute("SELECT count(*) FROM horizon_api.project_sow_timeline WHERE run_id=%s",(run_id,)).fetchone()[0]==2
+        assert db.execute("SELECT count(*) FROM horizon_projects.project_health WHERE run_id=%s",(run_id,)).fetchone()[0]==3
+        assert db.execute("SELECT count(*) FROM horizon_api.project_summaries WHERE run_id=%s",(run_id,)).fetchone()[0]==3
+        assert db.execute("SELECT count(*) FROM horizon_api.project_detail WHERE run_id=%s",(run_id,)).fetchone()[0]==3
+        assert db.execute("SELECT count(*) FROM horizon_api.project_sow_timeline WHERE run_id=%s",(run_id,)).fetchone()[0]==3
         assert db.execute("SELECT has_sow FROM horizon_api.project_summaries WHERE run_id=%s AND project_pk=%s",(run_id,no_sow_pk)).fetchone()==(False,)
         detail=db.execute("SELECT document FROM horizon_api.project_detail WHERE run_id=%s AND project_pk=%s",(run_id,project_pk)).fetchone()[0]
         public_review=next(flag for flag in detail["riskFlags"] if flag["key"]=="review_bottleneck")
@@ -158,6 +167,9 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         ownership_row=db.execute("""SELECT value,missing_reason FROM horizon_projects.project_metrics
             WHERE run_id=%s AND project_pk=%s AND metric_key='active_contributors'""",(run_id,no_sow_pk)).fetchone()
         assert ownership_row==(None,"source_unavailable")
+        observed_zero=db.execute("""SELECT value,missing_reason FROM horizon_projects.project_metrics
+            WHERE run_id=%s AND project_pk=%s AND metric_key='active_contributors'""",(run_id,zero_pk)).fetchone()
+        assert observed_zero==(0.0,None)
         selected_task_id=frozen_input["tasks"][0][0]
         owner_only_id=db.execute("""INSERT INTO horizon_projects.sow_task_overrides
             (task_id,completion,owner_pks,reason,set_by_pk,set_at)
@@ -212,7 +224,7 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         findings_snapshot,postgres)
     publication_replay=publish_projects.op.compute_fn.decorated_fn(replay_context,project_run,risk_replay,
         findings_snapshot,health_replay,postgres)
-    assert health_replay==health_count==2
+    assert health_replay==health_count==3
     assert publication_replay["replay"] is True
     publication_check=project_publication_integrity.op.compute_fn.decorated_fn(
         SimpleNamespace(),publication_replay,project_run,postgres)

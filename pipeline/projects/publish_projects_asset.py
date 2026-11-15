@@ -19,6 +19,7 @@ from .sow_breakdown import PROMPT_VERSION as SOW_BREAKDOWN_PROMPT_VERSION
 from .read_models import ProjectDetailDocument, ProjectTimelineDocument
 from .project_risk_asset import (frozen_timeline_task_facts, latest_asof_override_attributions,
                                 validate_metric_coverage)
+from .progress_summary import summarize_project_progress
 
 
 SERIES_LABELS = {
@@ -322,13 +323,7 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                 if any(not owner_names.get(owner) for owner in owner_ids):
                     raise Failure(description="T5.8 task owner is not resolvable from the project roster.")
                 task_docs=[]
-                total=done=partial=overdue=0; completion_sum=0.0
                 for t in task_rows:
-                    total+=1
-                    completion=t[10]
-                    done+=completion=="done"; partial+=completion=="partial"
-                    completion_sum+=1 if completion=="done" else .5 if completion=="partial" else 0
-                    overdue+=t[9]=="overdue"
                     matches=connection.execute("""SELECT m.organization,m.repository,m.pr_number,m.confidence,m.reason,p.title,p.html_url,p.merged,p.merged_at
                         FROM horizon_projects.sow_task_matches m JOIN horizon_gt_features.gitea_pull_requests p
                           ON p.organization=m.organization AND p.repository=m.repository AND p.number=m.pr_number
@@ -350,9 +345,12 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                 sow=connection.execute("""SELECT sow_id,file_name,uploaded_at FROM horizon_projects.sow_documents
                     WHERE project_pk=%s AND season_type=%s AND season_year=%s AND is_current AND uploaded_at<=%s""",(pk,run[0],run[1],run[2])).fetchone()
                 local_today=run[2].astimezone(NEW_YORK).date()
-                tasks_due=sum(t[6] is not None and t[6]<=local_today for t in task_rows)
-                overdue=sum(t[6] is not None and t[6]<local_today and t[9]=="overdue" for t in task_rows)
-                summary_doc={"run_id":project_run.run_id,"season_type":run[0],"season_year":run[1],"as_of":run[2],"project_pk":pk,"friendly_name":friendly,"window_start":start,"window_end":end,"has_sow":bool(sow),"tasks_total":total,"tasks_due":tasks_due,"tasks_done":done,"tasks_partial":partial,"tasks_overdue":overdue,"percent_complete":completion_sum/total if total else 0.0,"risk_counts":{"info":sum(r[1]=="info" for r in flags),"warning":sum(r[1]=="warning" for r in flags),"critical":sum(r[1]=="critical" for r in flags)},"member_pks":member_pks,"leadership_pks":leadership,"health_score":hrow[3],"health_status":hrow[4],"health_coverage":hrow[5],"rubric_version":hrow[1]}
+                progress=summarize_project_progress(
+                    ({"due_date":t[6],"timeline_status":t[9],"completion":t[10]} for t in task_rows),
+                    (r[1] for r in flags),local_today=local_today)
+                total=progress["tasks_total"]; done=progress["tasks_done"]
+                partial=progress["tasks_partial"]; overdue=progress["tasks_overdue"]
+                summary_doc={"run_id":project_run.run_id,"season_type":run[0],"season_year":run[1],"as_of":run[2],"project_pk":pk,"friendly_name":friendly,"window_start":start,"window_end":end,"has_sow":bool(sow),**progress,"member_pks":member_pks,"leadership_pks":leadership,"health_score":hrow[3],"health_status":hrow[4],"health_coverage":hrow[5],"rubric_version":hrow[1]}
                 if (any(type(summary_doc[key]) is not int or summary_doc[key] < 0 for key in
                         ("tasks_total","tasks_due","tasks_done","tasks_partial","tasks_overdue"))
                     or summary_doc["tasks_done"]+summary_doc["tasks_partial"]>summary_doc["tasks_total"]
@@ -362,7 +360,7 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                     or len(member_pks)!=len(set(member_pks)) or not set(leadership)<=set(member_pks)):
                     raise Failure(description="T5.8 summary failed strict count, range, or roster validation.")
                 summary=summary_doc
-                timeline_doc={"runId":project_run.run_id,"asOf":run[2],"projectPk":pk,"sow":{"sowId":sow[0],"fileName":sow[1],"uploadedAt":sow[2]} if sow else None,"progress":{"total":total,"done":done,"partial":partial,"notStarted":total-done-partial,"overdue":overdue,"percentComplete":completion_sum/total if total else 0.0},"tasks":task_docs}
+                timeline_doc={"runId":project_run.run_id,"asOf":run[2],"projectPk":pk,"sow":{"sowId":sow[0],"fileName":sow[1],"uploadedAt":sow[2]} if sow else None,"progress":{"total":total,"done":done,"partial":partial,"notStarted":total-done-partial,"overdue":overdue,"percentComplete":progress["percent_complete"]},"tasks":task_docs}
                 timeline=ProjectTimelineDocument.model_validate(timeline_doc).model_dump(mode="json",by_alias=True)
                 docs.append((summary,detail,timeline))
             # Reconcile exact roster and protect the immutable previous snapshot before writes.
