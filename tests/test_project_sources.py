@@ -361,3 +361,55 @@ def test_blame_run_requests_one_per_repository():
     assert requests[1].run_config == {
         "ops": {"gitea_repository": {"config": {"org": "Beacon", "repo": "api"}}}
     }
+
+
+def test_team_review_request_without_user_is_skipped_but_userless_review_still_fails(monkeypatch):
+    # Real Gitea data (IonQ, review 412): a review requested from a team is listed
+    # among reviews with state REQUEST_REVIEW and user null.
+    reviews = [{"id": 11, "state": "APPROVED", "user": {"login": "amy"}, "submitted_at": "2026-10-02T09:00:00Z"},
+               {"id": 12, "state": "REQUEST_REVIEW", "user": None, "submitted_at": "2026-10-02T09:00:00Z"}]
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/pulls"):
+            return page([PR], 1, 1)
+        if path.endswith("/reviews"):
+            return page(reviews, len(reviews), 1)
+        return page([], 0, 1)
+
+    use_transport(monkeypatch, handler)
+    result = GiteaClient(base_url="https://git.example").get_repository_pull_requests("Atlas", "app")
+    assert [r.review_id for r in result.reviews] == [11]
+    reviews[1] = {"id": 13, "state": "APPROVED", "user": None, "submitted_at": "2026-10-02T09:00:00Z"}
+    with pytest.raises(GiteaError, match="no reviewer object"):
+        GiteaClient(base_url="https://git.example").get_repository_pull_requests("Atlas", "app")
+
+
+def _commit_handler(state, commits_status):
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/pulls"):
+            return page([PR | {"state": state}], 1, 1)
+        if path.endswith("/commits"):
+            if commits_status == 500:
+                return httpx.Response(500, json={"message": "exit status 128: Stderr: fatal: bad revision 'gone...refs/pull/4/head'"})
+            return page([], 0, 1)
+        raise AssertionError(path)
+    return handler
+
+
+def test_closed_pr_whose_branch_is_gone_skips_only_its_commit_messages(monkeypatch):
+    # Real Gitea data (Booz Allen PR #4): Gitea answers 500 "bad revision" because
+    # the PR's source branch was deleted after merge.
+    from pipeline.resources import Repository
+    repo = Repository(org="Atlas", name="app", ssh_url="git@git.example:Atlas/app.git", default_branch="main")
+    use_transport(monkeypatch, _commit_handler("closed", 500))
+    assert GiteaClient(base_url="https://git.example").get_pull_request_commits(repo) == []
+
+
+def test_open_pr_with_unresolvable_revision_still_fails(monkeypatch):
+    from pipeline.resources import Repository
+    repo = Repository(org="Atlas", name="app", ssh_url="git@git.example:Atlas/app.git", default_branch="main")
+    use_transport(monkeypatch, _commit_handler("open", 500))
+    with pytest.raises(GiteaError, match="cannot resolve the revision range"):
+        GiteaClient(base_url="https://git.example").get_pull_request_commits(repo)

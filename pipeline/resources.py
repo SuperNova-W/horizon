@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import ipaddress
+import logging
 import re
 import shutil
 import subprocess
@@ -61,11 +62,16 @@ _GIT_ENV = {
 _LS_FILES_TIMEOUT_SECONDS = 120.0
 _PEOPLEPORTAL_USER_PATH = "peopleportal.atheesh.org/onboardeduser"
 _GITEA_PAGE_SIZE = 50
+_GITEA_LOG = logging.getLogger("horizon.gitea")
 _GITEA_MAX_PAGES = 10_000
 
 
 class GiteaError(RuntimeError):
     """Gitea answered, but not with what was asked for."""
+
+
+class GiteaRevisionUnavailable(GiteaError):
+    """Gitea cannot resolve a PR's revision range (its source branch is gone)."""
 
 
 class AuthentikError(RuntimeError):
@@ -352,6 +358,8 @@ class GiteaClient(ConfigurableResource):
                         f"{api_path}/pulls/{pull_request.number}/reviews",
                     )
                     for payload in review_payloads:
+                        if self._is_team_review_request(payload):
+                            continue
                         review = self._parse_pull_request_review(
                             pull_request.number,
                             payload,
@@ -405,14 +413,26 @@ class GiteaClient(ConfigurableResource):
                     raise GiteaError(
                         f"Gitea returned duplicate pull request numbers for {repository.slug}."
                     )
+                open_numbers = {item.get("number") for item in pull_payloads if item.get("state") == "open"}
 
                 for pull_request in pull_requests:
-                    commit_payloads = self._get_paginated_list(
-                        client,
-                        api_base,
-                        f"{api_path}/pulls/{pull_request.number}/commits",
-                        params={"verification": "false", "files": "false"},
-                    )
+                    try:
+                        commit_payloads = self._get_paginated_list(
+                            client,
+                            api_base,
+                            f"{api_path}/pulls/{pull_request.number}/commits",
+                            params={"verification": "false", "files": "false"},
+                        )
+                    except GiteaRevisionUnavailable:
+                        # A closed PR whose source branch was deleted: Gitea itself
+                        # can no longer list its commits. Skip that PR's commit
+                        # messages rather than the whole repository; an open PR
+                        # with the same error still fails.
+                        if pull_request.number in open_numbers:
+                            raise
+                        _GITEA_LOG.warning("Skipping commit messages of %s PR %s: revision unavailable in Gitea.",
+                                           repository.slug, pull_request.number)
+                        continue
                     for payload in commit_payloads:
                         commit = self._parse_pull_request_commit(
                             repository,
@@ -465,6 +485,11 @@ class GiteaClient(ConfigurableResource):
             except httpx.HTTPError:
                 raise
 
+            if response.status_code == 500 and "bad revision" in response.text:
+                raise GiteaRevisionUnavailable(
+                    f"GET {url} page {page}: Gitea cannot resolve the revision range "
+                    f"({response.text[:200]})"
+                )
             if response.status_code >= 400:
                 raise GiteaError(
                     f"GET {url} page {page} returned {response.status_code}: "
@@ -601,6 +626,8 @@ class GiteaClient(ConfigurableResource):
                     for payload in self._get_paginated_list(
                         client, api_base, f"{api_path}/pulls/{pull.number}/reviews"
                     ):
+                        if self._is_team_review_request(payload):
+                            continue
                         review = self._parse_pull_request_review(pull.number, payload, slug)
                         if review.review_id in seen_reviews:
                             raise GiteaError(
@@ -753,6 +780,17 @@ class GiteaClient(ConfigurableResource):
         if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
             raise GiteaError("Gitea pull request list contains an invalid PR number.")
         return PullRequest(number=number)
+
+    @staticmethod
+    def _is_team_review_request(payload: dict) -> bool:
+        """A review requested from a whole team: Gitea lists it with no user.
+
+        It is a request, not a review (requests come from the PR timeline), so it
+        is skipped rather than failing the PR. A user-less row in any other state
+        is still rejected by the parser.
+        """
+        return (isinstance(payload, dict) and payload.get("state") == "REQUEST_REVIEW"
+                and payload.get("user") is None)
 
     @classmethod
     def _parse_pull_request_review(
