@@ -92,11 +92,11 @@ def _fixture(url, *, materialize_ranking=False):
     project = f"t43-{uuid4().hex}"
     with psycopg.connect(url) as db:
         used_seasons = {row[0] for row in db.execute(
-            "SELECT DISTINCT season_year FROM horizon_gt_features.source_fetch_runs WHERE source_key='survey' AND season_type='FALL' AND season_year BETWEEN 2100 AND 2199"
+            "SELECT DISTINCT season_year FROM horizon_gt_features.source_fetch_runs WHERE source_key='survey' AND season_type='FALL' AND season_year BETWEEN 2100 AND 2198"
         ).fetchall()}
-    season_year = next((year for year in range(2100, 2200) if year not in used_seasons), None)
+    season_year = next((year for year in range(2100, 2199) if year not in used_seasons), None)
     if season_year is None:
-        pytest.skip("registered T43 fixture database has exhausted its isolated survey-season keys")
+        pytest.fail("registered T43 fixture database has exhausted its isolated survey-season keys; use a fresh owned cluster")
     source_id = str(uuid4())
     proof_id = f"survey-{uuid4().hex}"
     ranking_run_id = str(uuid4())

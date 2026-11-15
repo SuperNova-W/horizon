@@ -772,3 +772,9 @@ ETag/304 behavior, and cold/warm query counts. The fixture's project summary,
 detail, and timeline rows remain explicit contract fixtures, not output from an
 unimplemented T5.8 publisher; that real-publisher joint test remains the final
 integration gate.
+
+## 2026-11-14 — integrated review/flow/project API acceptance
+
+Master/Sol independently approve T4.3 sourcec26d394 (308/0skip plus all six original counterexamples and actual T3.4 HTTP/SDK→ranking/code/review metrics), T5.5 source6412222 (361/0skip, real parent→subset business-run check repaired), and T6.3 sourcef82aa91 (58/0skip plus nine separately authored Master counterexamples, actual schema/view and additive OpenAPI). The canonical stack preserves all14 original Taran author commits, reviewed public UI/cache and all prior survey/SOW code. Raw project/member document adaptations T6.5/T6.6 and actual T5.8 publisher retests remain open.
+
+Registered exact local test actor pairs for T4.4 (55492–55497), T5.6 (55507–55512) and dedicated T6.5 publication fixtures (55513–55515) after checking ports free. Unioned inherited fixture allowlists; no API reset-guard widening or production role/routing changes. T4.3 helper reserves2100–2198 instead of including T5.5’s2199, and exhausted fixture seasons fail explicitly rather than count as skipped acceptance. This is integration-only deterministic test isolation.

@@ -11,6 +11,15 @@ from pipeline.database_target_guard import validate_local_test_database
 from pipeline.storage import PostgresResource
 
 _PENDING_VIEW_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55495", "horizon_t44_feature_fixture"),
+    ("127.0.0.1", "55496", "horizon_t44_boss_fixture"),
+    ("127.0.0.1", "55497", "horizon_t44_master_fixture"),
+    ("127.0.0.1", "55510", "horizon_t56_feature_fixture"),
+    ("127.0.0.1", "55511", "horizon_t56_boss_fixture"),
+    ("127.0.0.1", "55512", "horizon_t56_master_fixture"),
+    ("127.0.0.1", "55513", "horizon_t65_feature_fixture"),
+    ("127.0.0.1", "55514", "horizon_t65_boss_fixture"),
+    ("127.0.0.1", "55515", "horizon_t65_master_fixture"),
     ("127.0.0.1", "55488", "horizon_t43_feature_fixture"),
     ("127.0.0.1", "55489", "horizon_t43_boss_fixture"),
     ("127.0.0.1", "55490", "horizon_t43_master_fixture"),
