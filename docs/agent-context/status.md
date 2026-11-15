@@ -83,6 +83,13 @@ T1 source-content/current-roster limitations remain explicit. T5.8 publication a
 acceptance remain open. Evidence: expanded-scope-2026-11-14/evidence/t56-master-* and
 track5/T5.6-BOSS-FINAL.md. Root integration/bundle handoff follows; no remote/live operations.
 
+## T6.5 retained-history fixture isolation — 2026-11-15
+
+Final test-only0f91fbf isolates the new multi-project publisher fixture from unrelated retained2026
+history. No product SQL/UI/assertion changed. Master combined31publisher/zero skips and Sol affected
+1/zero skips pass, retaining prior actual data. Full164UIproductacceptance remains as recorded below.
+Evidence T6_5_MASTER_REVIEW.md, canonical-t44-t56-t65-isolated-publisher.log and current Sol report.
+
 ## T6.5 independent acceptance — 2026-11-15
 
 Master and required Sol reviewer approve final code `9e220f9eb6c8e94407bdf2c54eae9cce908e9d3f`

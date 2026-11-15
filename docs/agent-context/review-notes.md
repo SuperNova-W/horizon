@@ -952,3 +952,9 @@ Sol431baseline/final17affected/actual SQL/native views pass. Immutable business-
 retains peer keys, fails corruption and rolls back partial inserts. Master retained48rows/19NULLs and
 separate subset execution. Latest-state activity/current roster caveat remains, and the actualT58/full
 weekly/final global readability gate is explicitly not inferred from this feature acceptance.
+
+## T6.5 integration fixture isolation closure — 2026-11-15
+
+Root combinedpublisher found unrelatedFALL2026test ledger'last-good-run' colliding with the newtest's
+historylookup. SameLuna0f91 uses a separate syntheticseason, preserving assertions and all productcode.
+Root combined31/0skip and Sol affected1/0skip pass with prior data retained; failing log is preserved.
