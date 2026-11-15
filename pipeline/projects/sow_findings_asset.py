@@ -10,7 +10,7 @@ from typing import Any
 
 from dagster import (AssetCheckExecutionContext, AssetCheckResult, AssetIn,
                      AssetKey, AssetExecutionContext, Failure, MetadataValue,
-                     SourceAsset, asset, asset_check)
+                     asset, asset_check)
 from psycopg.types.json import Jsonb
 
 from ..monitoring import is_fresh
@@ -30,17 +30,6 @@ MAX_PROVIDER_ATTEMPTS = 2
 RETRY_BACKOFF_SECONDS = 0.25
 MAX_RETRY_BACKOFF_SECONDS = 1.0
 _PROVIDER_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_PROVIDER_CALLS)
-
-
-PROJECT_RISK_BOUNDARY = SourceAsset(
-    key=AssetKey(["horizon_projects", "project_risk_flags"]),
-    group_name="13_project_risk",
-    description=("External T5.8 risk boundary: producer not yet implemented. "
-                 "This source is unimplemented and cannot be treated as risk completion evidence."),
-    metadata={"schema": "horizon_projects", "stage": "13_project_risk",
-              "privacy": "private", "status": "external_unimplemented",
-              "spec": "T5.8", "completion_evidence": False},
-)
 
 
 def _fail(message: str) -> None:

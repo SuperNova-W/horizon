@@ -59,7 +59,7 @@ class ProjectMetricSeries(ProjectContract):
 class ProjectOwnership(ProjectContract):
     bus_factor_50: StrictInt | None = Field(alias="busFactor50", ge=0)
     top_owner_share: float | None = Field(alias="topOwnerShare", ge=0, le=1)
-    active_contributors: int = Field(alias="activeContributors", ge=0, strict=True)
+    active_contributors: int | None = Field(alias="activeContributors", ge=0, strict=True)
     team_size_engineering: int = Field(alias="teamSizeEngineering", ge=0, strict=True)
     unresolved_identity_share: float | None = Field(
         alias="unresolvedIdentityShare", ge=0, le=1

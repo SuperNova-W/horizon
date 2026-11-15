@@ -811,7 +811,8 @@ ALTER TABLE horizon_projects.project_runs
     ADD COLUMN IF NOT EXISTS health_baseline_run_id TEXT,
     ADD COLUMN IF NOT EXISTS health_baseline_frozen_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS analysis_input_sha256 TEXT,
-    ADD COLUMN IF NOT EXISTS findings_manifest JSONB NOT NULL DEFAULT '{}'::jsonb;
+    ADD COLUMN IF NOT EXISTS findings_manifest JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ADD COLUMN IF NOT EXISTS analysis_payload JSONB;
 CREATE INDEX IF NOT EXISTS project_runs_season_idx
     ON horizon_projects.project_runs (season_type, season_year, as_of DESC);
 
@@ -960,6 +961,53 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_overrides (
 );
 CREATE INDEX IF NOT EXISTS sow_task_overrides_latest_idx
     ON horizon_projects.sow_task_overrides (task_id,set_at DESC,override_id DESC);
+
+-- T5.8 risk and health calculations remain private; publication is the only public write path.
+CREATE TABLE IF NOT EXISTS horizon_projects.project_risk_flags (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    project_pk TEXT NOT NULL,
+    flag_key TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK (severity IN ('info','warning','critical')),
+    message TEXT NOT NULL,
+    evidence JSONB NOT NULL,
+    PRIMARY KEY (run_id,project_pk,flag_key)
+);
+CREATE TABLE IF NOT EXISTS horizon_projects.project_health (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    project_pk TEXT NOT NULL,
+    rubric_version TEXT NOT NULL,
+    reporting_week DATE NOT NULL,
+    health_score DOUBLE PRECISION,
+    health_status TEXT NOT NULL CHECK (health_status IN ('on_track','at_risk','off_track','insufficient_data')),
+    coverage DOUBLE PRECISION NOT NULL CHECK (coverage BETWEEN 0 AND 1),
+    dimensions JSONB NOT NULL,
+    PRIMARY KEY (run_id,project_pk),
+    CHECK (health_score IS NULL OR (health_score BETWEEN 0 AND 100 AND health_score NOT IN ('NaN'::float8,'Infinity'::float8,'-Infinity'::float8)))
+);
+CREATE TABLE IF NOT EXISTS horizon_api.project_summaries (
+    run_id TEXT NOT NULL, season_type TEXT NOT NULL, season_year INT NOT NULL, as_of TIMESTAMPTZ NOT NULL,
+    project_pk TEXT NOT NULL, friendly_name TEXT NOT NULL, window_start DATE NOT NULL, window_end DATE NOT NULL,
+    has_sow BOOLEAN NOT NULL, tasks_total INT NOT NULL, tasks_due INT NOT NULL, tasks_done INT NOT NULL,
+    tasks_partial INT NOT NULL, tasks_overdue INT NOT NULL, percent_complete DOUBLE PRECISION NOT NULL,
+    risk_counts JSONB NOT NULL, member_pks TEXT[] NOT NULL, leadership_pks TEXT[] NOT NULL,
+    health_score DOUBLE PRECISION, health_status TEXT NOT NULL, health_coverage DOUBLE PRECISION NOT NULL,
+    rubric_version TEXT NOT NULL, PRIMARY KEY (run_id,project_pk),
+    CHECK (percent_complete BETWEEN 0 AND 1), CHECK (health_coverage BETWEEN 0 AND 1)
+);
+ALTER TABLE horizon_api.project_summaries
+    ADD COLUMN IF NOT EXISTS health_score DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS health_status TEXT NOT NULL DEFAULT 'insufficient_data',
+    ADD COLUMN IF NOT EXISTS health_coverage DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS rubric_version TEXT NOT NULL DEFAULT 'project-health-v1';
+CREATE INDEX IF NOT EXISTS project_summaries_members ON horizon_api.project_summaries USING GIN (member_pks);
+CREATE TABLE IF NOT EXISTS horizon_api.project_detail (
+    run_id TEXT NOT NULL, project_pk TEXT NOT NULL, document JSONB NOT NULL,
+    PRIMARY KEY (run_id,project_pk)
+);
+CREATE TABLE IF NOT EXISTS horizon_api.project_sow_timeline (
+    run_id TEXT NOT NULL, project_pk TEXT NOT NULL, document JSONB NOT NULL,
+    PRIMARY KEY (run_id,project_pk)
+);
 
 CREATE SCHEMA IF NOT EXISTS horizon_api;
 CREATE OR REPLACE VIEW horizon_api.pending_sow_task_overrides WITH (security_barrier=true) AS

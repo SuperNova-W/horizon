@@ -171,17 +171,28 @@ const detail = {
   ownership: {
     busFactor50: 2,
     topOwnerShare: 0.6,
-    activeContributors: 3,
-    teamSizeEngineering: 5,
+    activeContributors: null,
+    teamSizeEngineering: 0,
     unresolvedIdentityShare: null,
   },
   health: {
     rubricVersion: 'project-health-v1',
     reportingWeek: '2026-11-02',
-    score: 75,
-    status: 'on_track',
-    coverage: 0.8,
-    dimensions: [],
+    score: 67.5,
+    status: 'at_risk',
+    coverage: 0.55,
+    dimensions: [
+      { key: 'delivery', weight: 0.25, score: 67.5, missingReason: null, measures: [
+        { key: 'supported_share', direction: 'higher', value: 0.55, band: 'at_risk', score: 67.5, skippedReason: null },
+        { key: 'completion_share', direction: 'higher', value: null, band: null, score: null, skippedReason: 'No SOW tasks.' },
+      ] },
+      { key: 'flow', weight: 0.25, score: null, missingReason: 'No complete reporting week.', measures: [
+        { key: 'active_contributors', direction: 'context', value: null, band: null, score: null, skippedReason: 'Ownership source unavailable.' },
+      ] },
+      ...['quality', 'ownership', 'risk'].map((key) => ({
+        key, weight: 1 / 6, score: null, missingReason: 'Insufficient source data.', measures: [],
+      })),
+    ],
   },
   riskFlags: [
     { key: 'review_delay', severity: 'warning', message: 'Two reviews are overdue.', evidence: { private: 'not rendered' } },
@@ -250,6 +261,57 @@ describe('project wire contracts', () => {
       meta,
       data: { summary, detail },
     }).data.detail.ownership.unresolvedIdentityShare).toBeNull()
+    expect(projectOperations.detail('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta, data: { summary, detail },
+    }).data.detail.ownership.activeContributors).toBeNull()
+    const observedZero = { ...detail, ownership: { ...detail.ownership, activeContributors: 0 } }
+    expect(projectOperations.detail('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+      meta, data: { summary, detail: observedZero },
+    }).data.detail.ownership.activeContributors).toBe(0)
+    for (const invalid of [true, -1]) {
+      const invalidDetail = { ...detail, ownership: { ...detail.ownership, activeContributors: invalid } }
+      expect(() => projectOperations.detail('beacon', { season: 'FALL-2026', run: 'current' }).parse({
+        meta, data: { summary, detail: invalidDetail },
+      })).toThrow('Invalid API response')
+    }
+  })
+})
+
+describe('published project health presentation', () => {
+  it('shows incomplete coverage and unavailable context without turning missing values into zero', async () => {
+    const insufficientDetail = {
+      ...detail,
+      health: {
+        ...detail.health,
+        score: null,
+        status: 'insufficient_data',
+        coverage: 0.55,
+        dimensions: detail.health.dimensions.map((dimension) => ({
+          ...dimension,
+          score: null,
+          missingReason: 'Source coverage is incomplete.',
+          measures: dimension.key === 'flow' ? [{
+            key: 'active_contributors', direction: 'context' as const, value: null,
+            band: null, score: null, skippedReason: 'Ownership data was unavailable.',
+          }] : [],
+        })),
+      },
+    }
+    renderReadPage('/projects/beacon?season=FALL-2026', <Routes>
+      <Route path="/projects/:projectPk" element={<ProjectPage />} />
+    </Routes>, (url) => {
+      if (url.pathname.endsWith('/semesters'))
+        return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
+      if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
+      if (url.pathname.endsWith('/history')) return { meta, page: { limit: 50, offset: 0, total: 0 }, data: [] }
+      return { meta, data: { summary, detail: insufficientDetail } }
+    }, true)
+    const health = await screen.findByRole('region', { name: 'Project health' })
+    expect(health).toHaveTextContent('Insufficient data · 55% coverage')
+    expect(health).toHaveTextContent('Source coverage is incomplete.')
+    expect(health).toHaveTextContent('active contributors: Unavailable · context')
+    expect(health).toHaveTextContent('Ownership data was unavailable.')
+    expect(health).not.toHaveTextContent('active contributors: 0')
   })
 })
 
@@ -537,13 +599,21 @@ describe('published project pages', () => {
     expect(screen.getByRole('region', { name: 'Risk flags' })).toHaveTextContent(
       'warning · Two reviews are overdue.',
     )
+    const health = screen.getByRole('region', { name: 'Project health' })
+    expect(health).toHaveTextContent('67.5 / 100 · At risk')
+    expect(health).toHaveTextContent('55% coverage')
+    expect(health).toHaveTextContent('Delivery · 67.5 / 100 · At risk')
+    expect(health).toHaveTextContent('0.55 · At risk')
+    expect(health).toHaveTextContent('context')
+    expect(health).toHaveTextContent('unavailable')
+    expect(health).toHaveTextContent('Insufficient data')
     expect(screen.getByText('info · open')).toBeInTheDocument()
     expect(screen.getByText('More PRs merged this week.')).toBeInTheDocument()
     expect(screen.queryByText('not rendered')).not.toBeInTheDocument()
     const ownership = screen.getByRole('region', { name: 'Ownership' })
-    expect(within(ownership).getByText('3')).toBeInTheDocument()
+    expect(within(ownership).getByText('0')).toBeInTheDocument()
     expect(within(ownership).getByText('60%')).toBeInTheDocument()
-    expect(within(ownership).getByText('Unavailable')).toBeInTheDocument()
+    expect(within(ownership).getAllByText('—')).toHaveLength(2)
     expect(await screen.findByText('Median open PR age')).toBeInTheDocument()
     expect(screen.getByText('Median open PR age').closest('figure')).toHaveTextContent('days')
     const history = await screen.findByText('SOW completion by run')

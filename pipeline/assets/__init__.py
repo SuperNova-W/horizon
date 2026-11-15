@@ -74,8 +74,10 @@ from ..projects.assets import (ProjectRun, ProjectRunConfig, SowRunConfig, proje
 from ..projects.metrics_flow_asset import project_flow_metrics, project_flow_metric_integrity
 from ..projects.metrics_review_asset import project_review_metrics, project_review_metric_integrity
 from ..projects.metrics_ownership_asset import project_ownership_metrics, project_ownership_metric_integrity
-from ..projects.sow_findings_asset import (PROJECT_RISK_BOUNDARY, sow_findings,
-                                           sow_findings_integrity)
+from ..projects.sow_findings_asset import sow_findings, sow_findings_integrity
+from ..projects.project_risk_asset import project_risk_flags, project_risk_flags_integrity
+from ..projects.project_health_asset import project_health, project_health_integrity
+from ..projects.publish_projects_asset import publish_projects, project_publication_integrity
 from .survey import persist_survey_responses, survey_responses
 
 __all__ = [
@@ -152,7 +154,12 @@ __all__ = [
     "project_review_metric_integrity",
     "project_ownership_metrics",
     "project_ownership_metric_integrity",
-    "PROJECT_RISK_BOUNDARY",
+    "project_risk_flags",
+    "project_risk_flags_integrity",
+    "project_health",
+    "project_health_integrity",
+    "publish_projects",
+    "project_publication_integrity",
     "sow_findings",
     "sow_findings_integrity",
 ]

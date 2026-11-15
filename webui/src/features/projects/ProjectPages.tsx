@@ -1,6 +1,7 @@
 import { CountUp } from '../../components/ui/CountUp'
 import {
   ArrowLeft,
+  Activity,
   ChartNoAxesCombined,
   History,
   ListTodo,
@@ -39,6 +40,17 @@ const ownershipLabels = {
   teamSizeEngineering: 'Engineering team size',
   unresolvedIdentityShare: 'Unresolved identity share',
 } as const
+
+const healthLabels: Record<string, string> = {
+  delivery: 'Delivery', flow: 'Flow', quality: 'Quality', ownership: 'Ownership', risk: 'Risk',
+}
+const healthBandLabels: Record<string, string> = {
+  on_track: 'On track', at_risk: 'At risk', off_track: 'Off track',
+}
+const healthStatusLabel = (status: string) =>
+  status === 'insufficient_data' ? 'Insufficient data' : healthBandLabels[status] ?? status
+const healthNumber = (value: number) =>
+  new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(value)
 
 function ProjectPublication({
   projectPk,
@@ -159,6 +171,45 @@ function ProjectPublication({
                       </div>
                     </dl>
                   </Card>
+                  <Card title="Project health" icon={Activity} tone="blue">
+                    <p>
+                      {detail.health.score === null
+                        ? healthStatusLabel(detail.health.status)
+                        : <><strong>{healthNumber(detail.health.score)}</strong> / 100 · {healthStatusLabel(detail.health.status)}</>}
+                      {' · '}{percent.format(detail.health.coverage)} coverage
+                      {' · week of '}{shortDate.format(new Date(detail.health.reportingWeek))}
+                    </p>
+                    <ul className="project-health-dimensions">
+                      {detail.health.dimensions.map((dimension) => {
+                        const bands = dimension.measures
+                          .map((measure) => measure.band)
+                          .filter((band): band is 'on_track' | 'at_risk' | 'off_track' => band !== null)
+                        const worstBand = bands.includes('off_track') ? 'off_track'
+                          : bands.includes('at_risk') ? 'at_risk'
+                            : bands.length ? 'on_track' : null
+                        return (
+                          <li key={dimension.key}>
+                            <strong>{healthLabels[dimension.key] ?? dimension.key}</strong>
+                            {' · '}{dimension.score === null ? 'Insufficient data' : `${healthNumber(dimension.score)} / 100`}
+                            {worstBand && <> · {healthBandLabels[worstBand]}</>}
+                            {dimension.missingReason && <p>{dimension.missingReason}</p>}
+                            <ul>
+                              {dimension.measures.map((measure) => (
+                                <li key={measure.key}>
+                                  {measure.key.replaceAll('_', ' ')}: {' '}
+                                  {measure.value === null ? 'Unavailable' : healthNumber(measure.value)}
+                                  {measure.band && ` · ${healthBandLabels[measure.band]}`}
+                                  {measure.direction === 'context' && ' · context'}
+                                  {measure.direction === 'unavailable' && ' · unavailable'}
+                                  {measure.skippedReason && ` · ${measure.skippedReason}`}
+                                </li>
+                              ))}
+                            </ul>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </Card>
                   <Card title="Risk flags" icon={ShieldAlert} tone="amber">
                     {detail.riskFlags.length ? (
                       <ul>
@@ -201,7 +252,7 @@ function ProjectPublication({
                       {Object.entries(ownershipLabels).map(([key, label]) => {
                         const value = detail.ownership[key as keyof typeof detail.ownership]
                         const display = value === null
-                          ? 'Unavailable'
+                          ? '—'
                           : key === 'topOwnerShare' || key === 'unresolvedIdentityShare'
                             ? percent.format(value)
                             : String(value)

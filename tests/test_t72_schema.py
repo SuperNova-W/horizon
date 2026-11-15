@@ -61,7 +61,7 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
         conn.execute("INSERT INTO horizon_api.unpublished_calculation_fixture VALUES ('unpublished-run',99)")
         for table, columns in READ_MODELS.items():
             if table not in {"publications", "publication_runs", "ranking_leaderboard", "ranking_member_detail"}:
-                conn.execute(f"CREATE TABLE horizon_api.{table} ({columns})")
+                conn.execute(f"CREATE TABLE IF NOT EXISTS horizon_api.{table} ({columns})")
             conn.execute(f"ALTER TABLE horizon_api.{table} ENABLE ROW LEVEL SECURITY")
             conn.execute(f"GRANT ALL PRIVILEGES ON TABLE horizon_api.{table} TO anon")
         conn.execute("""INSERT INTO horizon_api.publications
@@ -71,9 +71,13 @@ def test_public_read_grants_enforce_exact_select_only_models_and_skip_absent_con
             (%s,'FALL',2026,%s,'member-pk','project-pk','Member','Project','engineer',
              'group','Engineers','ranked',80,1,1,1,2,'{}'::jsonb)""", (uuid4(), AS_OF))
         conn.execute("INSERT INTO horizon_api.ranking_member_detail VALUES (%s,'member-pk','project-pk','{}'::jsonb)", (uuid4(),))
-        conn.execute("""INSERT INTO horizon_api.project_summaries VALUES
-            ('project-run','FALL',2026,%s,'project-pk','Project','2026-08-31','2026-12-11',
-             false,0,0,0,0,0,0,'{}'::jsonb,ARRAY['member-pk'],ARRAY[]::text[])""", (AS_OF,))
+        conn.execute("""INSERT INTO horizon_api.project_summaries
+            (run_id,season_type,season_year,as_of,project_pk,friendly_name,window_start,window_end,
+             has_sow,tasks_total,tasks_due,tasks_done,tasks_partial,tasks_overdue,percent_complete,risk_counts,
+             member_pks,leadership_pks,health_score,health_status,health_coverage,rubric_version)
+            VALUES ('project-run','FALL',2026,%s,'project-pk','Project','2026-08-31','2026-12-11',
+             false,0,0,0,0,0,0,'{}'::jsonb,ARRAY['member-pk'],ARRAY[]::text[],NULL,
+             'insufficient_data',0,'project-health-v1')""", (AS_OF,))
         conn.execute("INSERT INTO horizon_api.project_detail VALUES ('project-run','project-pk','{}'::jsonb)")
         conn.execute("INSERT INTO horizon_api.project_sow_timeline VALUES ('project-run','project-pk','{}'::jsonb)")
 

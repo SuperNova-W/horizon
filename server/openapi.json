@@ -2003,8 +2003,15 @@
             "title": "Topownershare"
           },
           "activeContributors": {
-            "type": "integer",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Activecontributors"
           },
           "teamSizeEngineering": {

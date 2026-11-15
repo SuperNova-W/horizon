@@ -225,6 +225,34 @@ def test_project_selection_public_models_and_pagination(
     assert historical_without_pointer.json()["meta"]["runId"] == "project-run-old"
 
 
+def test_nullable_active_contributor_contract_survives_real_api(api, database_url, project_publications):
+    client, app = api
+    null_detail = deepcopy(DETAIL)
+    null_detail["ownership"]["activeContributors"] = None
+    with psycopg.connect(database_url) as conn:
+        conn.execute("UPDATE horizon_api.project_detail SET document=%s WHERE run_id='project-run-current' AND project_pk='project-a'", (Jsonb(null_detail),))
+    app.state.publication_cache.entries.clear()
+    missing = client.get(PROJECTS + "/project-a?season=FALL-2026")
+    assert missing.status_code == 200, missing.text
+    assert missing.json()["data"]["detail"]["ownership"]["activeContributors"] is None
+
+    observed_zero = deepcopy(DETAIL)
+    observed_zero["ownership"]["activeContributors"] = 0
+    with psycopg.connect(database_url) as conn:
+        conn.execute("UPDATE horizon_api.project_detail SET document=%s WHERE run_id='project-run-current' AND project_pk='project-a'", (Jsonb(observed_zero),))
+    app.state.publication_cache.entries.clear()
+    zero = client.get(PROJECTS + "/project-a?season=FALL-2026")
+    assert zero.status_code == 200 and zero.json()["data"]["detail"]["ownership"]["activeContributors"] == 0
+
+    for invalid in (True, -1):
+        bad_detail = deepcopy(DETAIL)
+        bad_detail["ownership"]["activeContributors"] = invalid
+        with psycopg.connect(database_url) as conn:
+            conn.execute("UPDATE horizon_api.project_detail SET document=%s WHERE run_id='project-run-current' AND project_pk='project-a'", (Jsonb(bad_detail),))
+        app.state.publication_cache.entries.clear()
+        assert client.get(PROJECTS + "/project-a?season=FALL-2026").status_code == 503
+
+
 def test_project_detail_unknown_and_conditional_validation(api, project_publications):
     client, _ = api
     response = client.get(PROJECTS + "/project-a?season=FALL-2026")

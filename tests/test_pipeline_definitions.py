@@ -68,8 +68,11 @@ ASSET_KEYS = {
     AssetKey(["horizon_projects", "project_review_metrics"]),
     AssetKey(["horizon_projects", "project_ownership_metrics"]),
     AssetKey(["horizon_projects", "sow_findings"]),
+    AssetKey(["horizon_projects", "project_risk_flags"]),
+    AssetKey(["horizon_projects", "project_health"]),
+    AssetKey(["horizon_projects", "publish_projects"]),
 }
-SOURCE_ASSET_KEYS = {AssetKey(["horizon_projects", "project_risk_flags"])}
+SOURCE_ASSET_KEYS = set()
 
 
 def test_definitions_expose_the_blame_assets():
@@ -153,7 +156,7 @@ def test_t57_asset_consumes_the_project_run_and_actual_ownership_sources():
     } <= deps
 
 
-def test_t59_consumes_actual_sow_status_and_external_unimplemented_risk_boundary():
+def test_t58_risk_health_publication_feed_actual_t59_findings():
     repository = defs.get_repository_def()
     assets = repository.assets_defs_by_key
     key = AssetKey(["horizon_projects", "sow_findings"])
@@ -165,10 +168,20 @@ def test_t59_consumes_actual_sow_status_and_external_unimplemented_risk_boundary
         AssetKey(["horizon_projects", "sow_task_status"]),
         AssetKey(["horizon_projects", "project_risk_flags"]),
     } <= deps
-    source = repository.source_assets_by_key[AssetKey(["horizon_projects", "project_risk_flags"])]
-    assert source.metadata["status"].text == "external_unimplemented"
-    assert source.metadata["completion_evidence"].value is False
+    risk_key = AssetKey(["horizon_projects", "project_risk_flags"])
+    health_key = AssetKey(["horizon_projects", "project_health"])
+    publisher_key = AssetKey(["horizon_projects", "publish_projects"])
+    assert risk_key in assets
+    assert risk_key not in repository.source_assets_by_key
+    assert {AssetKey(["horizon_projects", "project_flow_metrics"]),
+            AssetKey(["horizon_projects", "project_review_metrics"]),
+            AssetKey(["horizon_projects", "project_ownership_metrics"])} <= assets[risk_key].asset_deps[risk_key]
+    assert {risk_key, key} <= assets[health_key].asset_deps[health_key]
+    assert {risk_key, key, health_key} <= assets[publisher_key].asset_deps[publisher_key]
+    assert assets[risk_key].get_asset_spec(risk_key).group_name == "13_project_risk"
     assert assets[key].get_asset_spec(key).group_name == "13_sow_findings"
+    assert assets[health_key].get_asset_spec(health_key).group_name == "14_project_health"
+    assert assets[publisher_key].get_asset_spec(publisher_key).group_name == "15_project_publication"
 
 
 def test_each_layer_has_readable_schema_and_stage_metadata():
@@ -198,6 +211,9 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["project_review_metrics"] == "12_project_metrics"
     assert groups["project_ownership_metrics"] == "12_project_metrics"
     assert groups["sow_findings"] == "13_sow_findings"
+    assert groups["project_risk_flags"] == "13_project_risk"
+    assert groups["project_health"] == "14_project_health"
+    assert groups["publish_projects"] == "15_project_publication"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
@@ -249,6 +265,9 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_projects", "project_review_metrics"]), "project_review_metric_integrity"),
         (AssetKey(["horizon_projects", "project_ownership_metrics"]), "project_ownership_metric_integrity"),
         (AssetKey(["horizon_projects", "sow_findings"]), "sow_findings_integrity"),
+        (AssetKey(["horizon_projects", "project_risk_flags"]), "project_risk_flags_integrity"),
+        (AssetKey(["horizon_projects", "project_health"]), "project_health_integrity"),
+        (AssetKey(["horizon_projects", "publish_projects"]), "project_publication_integrity"),
     }
     source_check_names = {
         "projects_are_non_empty",

@@ -150,15 +150,25 @@ def _seed(url: str, *, scenario: str="healthy"):
                 (replacement_breakdown,project_pk))
         if scenario in {"empty_sow","no_sow"}:
             has_sow=scenario!="no_sow"
-            db.execute("""INSERT INTO horizon_api.project_summaries(run_id,as_of,season_type,season_year,project_pk,window_end,has_sow)
-                VALUES (%s,%s,'FALL',2099,%s,'2099-12-11',%s)""",(project_run_id,project_as_of,project_pk,has_sow))
+            db.execute("""INSERT INTO horizon_api.project_summaries
+                (run_id,as_of,season_type,season_year,project_pk,friendly_name,window_start,window_end,has_sow,
+                 tasks_total,tasks_due,tasks_done,tasks_partial,tasks_overdue,percent_complete,risk_counts,member_pks,
+                 leadership_pks,health_score,health_status,health_coverage,rubric_version)
+                VALUES (%s,%s,'FALL',2099,%s,'Fixture project','2099-08-31','2099-12-11',%s,
+                        0,0,0,0,0,0,'{}'::jsonb,ARRAY[]::text[],ARRAY[]::text[],NULL,'insufficient_data',0,'project-health-v1')""",
+                (project_run_id,project_as_of,project_pk,has_sow))
             if has_sow:
                 doc=_timeline(project_run_id,project_pk,project_as_of,old_sow,[])
                 db.execute("INSERT INTO horizon_api.project_sow_timeline(run_id,project_pk,document) VALUES (%s,%s,%s)",
                     (project_run_id,project_pk,Jsonb(doc)))
         else:
-            db.execute("""INSERT INTO horizon_api.project_summaries(run_id,as_of,season_type,season_year,project_pk,window_end,has_sow)
-                VALUES (%s,%s,'FALL',2099,%s,'2099-12-11',true)""",(project_run_id,project_as_of,project_pk))
+            db.execute("""INSERT INTO horizon_api.project_summaries
+                (run_id,as_of,season_type,season_year,project_pk,friendly_name,window_start,window_end,has_sow,
+                 tasks_total,tasks_due,tasks_done,tasks_partial,tasks_overdue,percent_complete,risk_counts,member_pks,
+                 leadership_pks,health_score,health_status,health_coverage,rubric_version)
+                VALUES (%s,%s,'FALL',2099,%s,'Fixture project','2099-08-31','2099-12-11',true,
+                        0,0,0,0,0,0,'{}'::jsonb,ARRAY[]::text[],ARRAY[]::text[],NULL,'insufficient_data',0,'project-health-v1')""",
+                (project_run_id,project_as_of,project_pk))
             doc_tasks=task_records
             if scenario=="cross_sow":
                 new_sow=f"t44-new-sow-{uuid4()}"; new_breakdown=str(uuid4())
@@ -366,8 +376,13 @@ def test_actual_t53_t54_assets_feed_t44_at_future_t58_manifest_boundary():
         db.execute("""INSERT INTO horizon_api.publication_runs(domain,run_id,season_type,season_year,as_of,published_at)
             VALUES ('projects',%s,'FALL',2026,%s,%s)""",(project_run_id,project_as_of,project_as_of+timedelta(hours=1)))
         window_end=db.execute("SELECT window_end FROM horizon_gt_features.projects WHERE project_pk=%s",(project_pk,)).fetchone()[0]
-        db.execute("""INSERT INTO horizon_api.project_summaries(run_id,as_of,season_type,season_year,project_pk,window_end,has_sow)
-            VALUES (%s,%s,'FALL',2026,%s,%s,true)""",(project_run_id,project_as_of,project_pk,window_end))
+        db.execute("""INSERT INTO horizon_api.project_summaries
+            (run_id,as_of,season_type,season_year,project_pk,friendly_name,window_start,window_end,has_sow,
+             tasks_total,tasks_due,tasks_done,tasks_partial,tasks_overdue,percent_complete,risk_counts,member_pks,
+             leadership_pks,health_score,health_status,health_coverage,rubric_version)
+            VALUES (%s,%s,'FALL',2026,%s,'Fixture project',DATE '2026-08-31',%s,true,
+                    2,2,1,1,0,.75,'{}'::jsonb,ARRAY[]::text[],ARRAY[]::text[],NULL,'insufficient_data',0,'project-health-v1')""",
+            (project_run_id,project_as_of,project_pk,window_end))
         timeline=_timeline(project_run_id,project_pk,project_as_of,sow_id,task_records)
         db.execute("INSERT INTO horizon_api.project_sow_timeline(run_id,project_pk,document) VALUES (%s,%s,%s)",
             (project_run_id,project_pk,Jsonb(timeline)))

@@ -5,7 +5,12 @@ const path = '/api/v1/projects'
 function requiredNullable<T>(parse: (value: unknown) => T) {
   return (value: unknown): T | null => {
     if (value === undefined) throw new Error('Invalid API response')
-    return value === null ? null : parse(value)
+    if (value === null) return null
+    try {
+      return parse(value)
+    } catch {
+      throw new Error('Invalid API response')
+    }
   }
 }
 export type ProjectSelection = { season?: string; run: string }
@@ -122,7 +127,7 @@ function parseOwnership(value: unknown) {
   return {
     busFactor50: requiredNullable(count)(ownership.busFactor50),
     topOwnerShare: requiredNullable(ratio)(ownership.topOwnerShare),
-    activeContributors: count(ownership.activeContributors),
+    activeContributors: requiredNullable(count)(ownership.activeContributors),
     teamSizeEngineering: count(ownership.teamSizeEngineering),
     unresolvedIdentityShare: requiredNullable(ratio)(ownership.unresolvedIdentityShare),
   }

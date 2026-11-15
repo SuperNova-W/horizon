@@ -1,0 +1,15 @@
+rules_version: risk-v1
+timezone: America/New_York
+overdue:
+  warning_count: 1
+  critical_count: 3
+  critical_share_strictly_above: 0.25
+no_sow_days: 21
+no_recent_merges_days: 14
+review_bottleneck:
+  consecutive_complete_weeks: 2
+  median_first_review_hours_strictly_above: 72
+single_owner:
+  bus_factor_50: 1
+  minimum_engineering_team_size: 3
+unresolved_identities_share_strictly_above: 0.20
