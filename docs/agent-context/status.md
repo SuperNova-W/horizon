@@ -32,6 +32,27 @@ ONLY future T5.8 publication ledger/summary/timeline is a named fixture; full ac
 ranking input and whole-pipeline gates remain open. Existing sources/components/identities reused;
 no live schema, external API, hosting or remote operations. Root bundle/integration handoff follows.
 
+## T5.7 ownership/capacity metrics — feature implementation locally verified (2026-11-14)
+
+Branch `t5-7-project-ownership`, based on `bf52db4d6d6b0092a3ac020592cd0b8e55ee0467`, adds
+the pure ownership calculator, one registered `horizon_projects/project_ownership_metrics`
+asset, its `project_ownership_metric_integrity` check, and `weekly_projects` wiring. It replaces
+only the eight T5.7 keys in the shared `project_metrics` table, for the current New York Monday
+week. It reuses the immutable `ProjectRun` pin map, T2.5 blame summaries, T2.6 activity view,
+and exact current roster. No schema, resolver, raw source or parallel activity view was added.
+
+`./nx run horizon-dag:check` passed **431 tests, zero skips**, with build and Ruff clean on the
+feature-owned 55516 database; inherited T4.5 fixture acceptance was injected to the feature-owned
+55519 fixture database. The actual registered parent `ProjectRun` business run and subset retry
+were `0165b0fd-d1eb-4afa-8fd4-4dcff5f822e8` and `afdbbf50-e5ae-447e-a7af-710372cf3c6a`.
+Both automatic checks passed. SQL reconciled 48 T5.7 rows across six projects in one current
+week, preserving all seven T5.5 flow keys and five T5.6 review keys. Hand SQL matched A600/B300/
+C50/U50 (bus1, top0.6, HHI0.5013850415512465, unresolved0.05, former0.05); exact-half tie
+bus2; only-unresolved and zero-line reasons; missing-pin NULLs; roster-only team size; and active
+PM inclusion in contributors but exclusion from engineers. Corruption rejection and injected
+insert-failure rollback passed. This is feature-side evidence only: Root/Sol independent approval
+and native visual review are still pending. Full project delivery and hosting remain excluded.
+
 ## T5.6 independent acceptance — 2026-11-14
 
 Master and required Sol reviewer independently approve code `f13d76dd727e2f6d5bad1314e3fd02e2811603b6`.

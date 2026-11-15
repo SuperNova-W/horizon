@@ -59,6 +59,8 @@ from .assets import (
     project_flow_metric_integrity,
     project_review_metrics,
     project_review_metric_integrity,
+    project_ownership_metrics,
+    project_ownership_metric_integrity,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
@@ -154,6 +156,7 @@ _ORIGINAL_ASSETS = [
         sow_task_status,
         project_flow_metrics,
         project_review_metrics,
+        project_ownership_metrics,
     ]
 (
     peopleportal_projects,
@@ -207,6 +210,7 @@ _ORIGINAL_ASSETS = [
     sow_task_status,
     project_flow_metrics,
     project_review_metrics,
+    project_ownership_metrics,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -260,6 +264,7 @@ ALL_ASSETS = [
     sow_task_status,
     project_flow_metrics,
     project_review_metrics,
+    project_ownership_metrics,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -286,6 +291,7 @@ ALL_CHECKS = normalize_checks([
         sow_status_integrity,
         project_flow_metric_integrity,
         project_review_metric_integrity,
+        project_ownership_metric_integrity,
         ranking_source_provenance,
         ranked_member_snapshot_integrity,
         code_tenure_metric_integrity,
@@ -305,7 +311,7 @@ PROJECT_SOURCE_ASSETS = [
 SURVEY_SOURCE_ASSETS = [survey_responses, persist_survey_responses]
 
 PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks, sow_task_matches, sow_task_status,
-                              project_flow_metrics, project_review_metrics]
+                              project_flow_metrics, project_review_metrics, project_ownership_metrics]
 
 # T1.1: season-wide project roster and PR source tables.
 ingest_project_sources = define_asset_job(
@@ -323,8 +329,8 @@ weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
 weekly_projects = define_asset_job(
     "weekly_projects",
-    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics),
-    description="T5.3–T5.6: open a project run, calculate SOW/task status, and persist weekly project flow and review metrics.",
+    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics),
+    description="T5.3–T5.7: open a project run, calculate SOW/task status, and persist project flow, review, and ownership metrics.",
 )
 weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
 

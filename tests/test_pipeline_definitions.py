@@ -65,6 +65,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_projects", "sow_task_status"]),
     AssetKey(["horizon_projects", "project_flow_metrics"]),
     AssetKey(["horizon_projects", "project_review_metrics"]),
+    AssetKey(["horizon_projects", "project_ownership_metrics"]),
 }
 
 
@@ -131,6 +132,20 @@ def test_t43_asset_consumes_real_pinned_sources_and_follows_member_snapshot():
     } <= deps
 
 
+def test_t57_asset_consumes_the_project_run_and_actual_ownership_sources():
+    assets = defs.get_repository_def().assets_defs_by_key
+    key = AssetKey(["horizon_projects", "project_ownership_metrics"])
+    deps = assets[key].asset_deps[key]
+    assert {
+        AssetKey(["horizon_projects", "project_run"]),
+        AssetKey(["horizon_gt_features", "persist_project_sources"]),
+        AssetKey(["horizon_gt_features", "pipeline_run_completed"]),
+        AssetKey(["horizon_gt_features", "persist_blame_commit_summary"]),
+        AssetKey(["horizon_gt_features", "persist_git_commit_history"]),
+        AssetKey(["horizon_gt_features", "persist_pr_linked_commit_messages"]),
+    } <= deps
+
+
 def test_each_layer_has_readable_schema_and_stage_metadata():
     from collections import Counter
 
@@ -156,6 +171,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
     assert groups["project_flow_metrics"] == "12_project_metrics"
     assert groups["project_review_metrics"] == "12_project_metrics"
+    assert groups["project_ownership_metrics"] == "12_project_metrics"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
@@ -203,6 +219,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_projects", "sow_task_status"]), "sow_status_integrity"),
         (AssetKey(["horizon_projects", "project_flow_metrics"]), "project_flow_metric_integrity"),
         (AssetKey(["horizon_projects", "project_review_metrics"]), "project_review_metric_integrity"),
+        (AssetKey(["horizon_projects", "project_ownership_metrics"]), "project_ownership_metric_integrity"),
     }
     source_check_names = {
         "projects_are_non_empty",

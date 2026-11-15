@@ -1,5 +1,32 @@
 # Review notes: what was tested, what was found, what drifted from the spec
 
+## T5.7 — ownership and capacity metrics (2026-11-14)
+
+- Added one pure calculator and one registered `horizon_projects/project_ownership_metrics`
+  asset with its SQL-backed `project_ownership_metric_integrity` check. The asset consumes the
+  real `ProjectRun` and actual project-source, completed-run, pinned blame-summary, default
+  branch activity and PR-linked activity dependencies. It replaces only eight T5.7 keys in the
+  existing table and writes only the run's current New York Monday week.
+- Root froze T=0, T_res=0, all-unresolved, no-repository and missing-pin semantics before work.
+  Missing any project repository pin makes seven source-dependent keys NULL/`source_unavailable`;
+  the unique current engineer/tech_lead roster count remains observable. No repo is an observed
+  empty scope. Pin validation rejects malformed, incomplete, wrong-repository and future proofs
+  before replacement. The source snapshot note records that activity and roster content remain
+  latest-state; no historical reconstruction or identity aliasing is claimed.
+- The actual registered feature fixture used only ports 55516/55519. The parent and subset
+  automatic checks passed with business run `0165b0fd-d1eb-4afa-8fd4-4dcff5f822e8` and retry
+  execution `afdbbf50-e5ae-447e-a7af-710372cf3c6a`. SQL reconciled 48 rows (six projects, one
+  week); all seven flow and five review keys survived, and no child metric rows were written
+  under the subset execution ID. A deliberate 0.9 top-share corruption failed the integrity
+  check, repair restored it, and an injected seventh-insert error rolled back all eight-key
+  replacement. Exact rows/math and commands are in
+  `expanded-scope-2026-11-14/evidence/t57-feature-acceptance.md`.
+- Unit cases cover strict-half ties, unresolved-only and zero-line projects, former members,
+  active PM versus engineers, UTC activity-window boundaries, DST current-week selection,
+  no-repository known zeros, missing pins and invalid pins. The full Nx check passed 431 tests,
+  zero skips, plus build/Ruff. Root/Sol independent code approval and Sol/Boss5 native visual
+  review remain open; no feature acceptance or whole-project completion is claimed here.
+
 ## T5.6 — review-process metrics (2026-11-14)
 
 - The live T5.6 scope requires five project/week keys, including
