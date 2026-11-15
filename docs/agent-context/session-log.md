@@ -71,3 +71,10 @@ something surprising.
 - Root-approved project semantics and the T6.3 test evidence are recorded in
   `docs/agent-context/T6.3-handoff.md`. The API suite passes with 58 tests and no skips; only the
   future actual T5.8 publisher-row integration gate remains.
+
+## 2026-11-15: T6.8 shortlist acceptance
+
+- Added missing event shortlist on the existing public rankings/API seams, preserving teammate history and components.
+- One context per canonical person; filter/page changes retain visible selected contexts, season/publication changes clear them, context replacement is explicit. No persisted selections or contact details.
+- Explicit UUID survives omitted-season default; invalid numeric minima visibly block candidate reads and export. CSV uses original published scores/ranks/date and six columns with formula neutralization.
+- Master/Sol each verified75 API and197 UI tests plus all required gates; original native desktop/mobile/download evidence and actual retained ranking-publisher read passed. Feature acceptance does not close complete weekly/generated-type/live-schema gates.
