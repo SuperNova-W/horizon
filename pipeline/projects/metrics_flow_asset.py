@@ -126,10 +126,15 @@ def project_flow_metrics(context: AssetExecutionContext, project_run: ProjectRun
 
 
 @asset_check(asset=project_flow_metrics, name="project_flow_metric_integrity",
-             description="Every eligible project/week has seven finite nonnegative values or a declared missing reason.")
+             description="Every eligible project/week in the persisted project run has seven finite nonnegative values or a declared missing reason.",
+             additional_ins={"project_run": AssetIn(["horizon_projects", "project_run"])})
 def project_flow_metric_integrity(context: AssetCheckExecutionContext,
+                                  project_flow_metrics: int, project_run: ProjectRun,
                                   postgres: PostgresResource) -> AssetCheckResult:
-    run_id = context.run.run_id
+    del project_flow_metrics
+    # A subset retry has a fresh Dagster execution ID but deliberately reuses
+    # the already materialized ProjectRun business snapshot through its IO edge.
+    run_id = project_run.run_id
     with postgres.connect() as connection:
         run = connection.execute(
             "SELECT season_type,season_year,as_of,source_runs,status FROM horizon_projects.project_runs WHERE run_id=%s",
@@ -137,8 +142,23 @@ def project_flow_metric_integrity(context: AssetCheckExecutionContext,
         ).fetchone()
         if run is None:
             return AssetCheckResult(passed=False, description="The corresponding project_run row is missing.",
-                                    metadata={"run_id": MetadataValue.text(run_id),
+                                    metadata={"execution_run_id": MetadataValue.text(context.run.run_id),
+                                              "project_run_id": MetadataValue.text(run_id),
                                               "problem": MetadataValue.text("missing project_run")})
+        if (run[0], run[1], run[2], dict(run[3])) != (
+                project_run.season_type, project_run.season_year, project_run.as_of,
+                project_run.source_runs):
+            return AssetCheckResult(passed=False,
+                description="The persisted project_run does not match the supplied immutable project scope.",
+                metadata={"execution_run_id": MetadataValue.text(context.run.run_id),
+                          "project_run_id": MetadataValue.text(run_id),
+                          "problem": MetadataValue.text("business scope/provenance mismatch")})
+        if run[4] not in {"running", "computed", "published"}:
+            return AssetCheckResult(passed=False,
+                description=f"The persisted project_run is not in a verifiable status: {run[4]}.",
+                metadata={"execution_run_id": MetadataValue.text(context.run.run_id),
+                          "project_run_id": MetadataValue.text(run_id),
+                          "project_run_status": MetadataValue.text(run[4])})
         projects = connection.execute(
             """SELECT project_pk,window_start FROM horizon_gt_features.projects
                  WHERE season_type=%s AND season_year=%s AND archived=FALSE ORDER BY project_pk""",
@@ -225,6 +245,8 @@ def project_flow_metric_integrity(context: AssetCheckExecutionContext,
                 problems.append(f"{pair[0]} {pair[1]} {key} fabricated a value without all repository pins")
     passed = not problems
     return AssetCheckResult(passed=passed, metadata={
+        "execution_run_id": MetadataValue.text(context.run.run_id),
+        "project_run_id": MetadataValue.text(run_id),
         "rows": MetadataValue.int(len(rows)), "expected_rows": MetadataValue.int(len(expected) * len(FLOW_METRIC_KEYS)),
         "expected_project_weeks": MetadataValue.int(len(expected)),
         "actual_project_weeks": MetadataValue.int(len(actual)),

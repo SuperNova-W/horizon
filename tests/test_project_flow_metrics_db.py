@@ -2,18 +2,20 @@
 
 import os
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, time, timedelta, timezone
 from uuid import uuid4
 
 import psycopg
 import pytest
-from dagster import DagsterInstance, SourceAsset, materialize
+from dagster import AssetKey, AssetSelection, DagsterInstance, Definitions, define_asset_job
 
-from pipeline.assets.persistence import feature_store_schema
 from pipeline.database_target_guard import validate_local_test_database
-from pipeline.projects.assets import project_run
+from pipeline.definitions import ALL_ASSETS, ALL_CHECKS
+from pipeline.projects.assets import ProjectRun
 from pipeline.projects.metrics_flow import FLOW_METRIC_KEYS
 from pipeline.projects.metrics_flow_asset import project_flow_metrics, project_flow_metric_integrity
+from pipeline.resources import build_resources
 from pipeline.storage import PostgresResource
 
 pytestmark = pytest.mark.skipif(not os.getenv("HORIZON_TEST_DATABASE_URL"),
@@ -78,17 +80,35 @@ def test_registered_project_run_and_flow_asset_reconcile_retry_scope_and_rollbac
           (organization,repository,pr_number,review_id,reviewer_login,reviewer_pk,state,submitted_at,retrieved_at)
           VALUES (%s,%s,1,1,'reviewer',NULL,'APPROVED',%s,%s)""", (org,repo,reviewed_at,at))
 
-    upstream = [SourceAsset(key) for key in (
-        "horizon_gt_features/persist_project_sources", "horizon_gt_features/pipeline_run_completed")]
-    assets = [*upstream, feature_store_schema, project_run, project_flow_metrics]
+    flow_key = AssetKey(["horizon_projects", "project_flow_metrics"])
+    first_job = define_asset_job(
+        "t55_registered_parent",
+        selection=AssetSelection.assets(AssetKey(["horizon_gt_features", "feature_store_schema"]),
+                                       AssetKey(["horizon_projects", "project_run"]), flow_key),
+    )
+    retry_job = define_asset_job("t55_registered_flow_only_retry",
+                                 selection=AssetSelection.assets(flow_key))
+    resources = build_resources()
+    resources["postgres"] = postgres
+    definitions = Definitions(assets=ALL_ASSETS, asset_checks=ALL_CHECKS, resources=resources,
+                              jobs=[first_job, retry_job])
     config = {"ops": {"horizon_projects__project_run": {"config": {
         "season_type": "FALL", "season_year": 2199, "as_of": at.isoformat()}}}}
     with DagsterInstance.ephemeral() as instance:
-        result = materialize(assets, resources={"postgres": postgres}, run_config=config,
-                             instance=instance, raise_on_error=False)
-    assert result.success, result.all_events
-    run_id = result.run_id
-    assert result.output_for_node("horizon_projects__project_flow_metrics") == 14
+        first = definitions.resolve_job_def("t55_registered_parent").execute_in_process(
+            instance=instance, run_config=config, raise_on_error=False)
+        retry = definitions.resolve_job_def("t55_registered_flow_only_retry").execute_in_process(
+            instance=instance, raise_on_error=False)
+    assert first.success
+    assert retry.success
+    run_id = first.output_for_node("horizon_projects__project_run").run_id
+    assert first.output_for_node("horizon_projects__project_flow_metrics") == 14
+    assert retry.output_for_node("horizon_projects__project_flow_metrics") == 14
+    first_checks = first.get_asset_check_evaluations()
+    retry_checks = retry.get_asset_check_evaluations()
+    assert first_checks and all(check.passed for check in first_checks)
+    assert retry_checks and all(check.passed for check in retry_checks)
+    assert retry.run_id != run_id
     with psycopg.connect(url) as conn:
         rows = conn.execute("""SELECT project_pk,week_start,metric_key,value,missing_reason,evidence
           FROM horizon_projects.project_metrics WHERE run_id=%s AND metric_key=ANY(%s)
@@ -106,6 +126,8 @@ def test_registered_project_run_and_flow_asset_reconcile_retry_scope_and_rollbac
         missing = by_project[missing_project]
         assert all(row[3] is None and row[4] == "source_unavailable" for row in missing)
         assert conn.execute("SELECT status FROM horizon_projects.project_runs WHERE run_id=%s",(run_id,)).fetchone()[0] == "running"
+        assert conn.execute("SELECT count(*) FROM horizon_projects.project_runs WHERE run_id=%s",(retry.run_id,)).fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM horizon_projects.project_metrics WHERE run_id=%s",(retry.run_id,)).fetchone()[0] == 0
         conn.execute("""INSERT INTO horizon_projects.project_metrics
           (run_id,project_pk,week_start,metric_key,value,missing_reason,evidence)
           VALUES (%s,%s,%s,'review_quality_sentinel',9,NULL,'{}')""",(run_id,project,week_start))
@@ -115,22 +137,34 @@ def test_registered_project_run_and_flow_asset_reconcile_retry_scope_and_rollbac
         season, year, as_of, source_map, status = conn.execute(
             "SELECT season_type,season_year,as_of,source_runs,status FROM horizon_projects.project_runs WHERE run_id=%s",
             (run_id,)).fetchone()
-    from pipeline.projects.assets import ProjectRun
     record = ProjectRun(run_id, season, year, as_of, dict(source_map), status)
-    ctx = SimpleNamespace(run=SimpleNamespace(run_id=run_id), add_output_metadata=lambda _metadata: None)
+    ctx = SimpleNamespace(run=SimpleNamespace(run_id=retry.run_id), add_output_metadata=lambda _metadata: None)
     replay_count = project_flow_metrics.op.compute_fn.decorated_fn(ctx, record, postgres)
     assert replay_count == 14
-    check = project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, postgres)
+    check = project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, 14, record, postgres)
     assert check.passed
+    assert check.metadata["execution_run_id"].value == retry.run_id
+    assert check.metadata["project_run_id"].value == run_id
+    mismatched_scope = replace(record, season_type="SPRING")
+    assert not project_flow_metric_integrity.op.compute_fn.decorated_fn(
+        ctx, 14, mismatched_scope, postgres).passed
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE horizon_projects.project_runs SET status='computed' WHERE run_id=%s", (run_id,))
+    with pytest.raises(Exception, match="computed"):
+        project_flow_metrics.op.compute_fn.decorated_fn(ctx, record, postgres)
+    assert project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, 14, record, postgres).passed
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE horizon_projects.project_runs SET status='running' WHERE run_id=%s", (run_id,))
     with psycopg.connect(url) as conn:
         conn.execute("""DELETE FROM horizon_projects.project_metrics WHERE run_id=%s
           AND project_pk=%s AND metric_key='prs_opened'""", (run_id, project))
-    corrupt = project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, postgres)
+    corrupt = project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, 14, record, postgres)
     assert not corrupt.passed
     project_flow_metrics.op.compute_fn.decorated_fn(ctx, record, postgres)
-    assert project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, postgres).passed
+    assert project_flow_metric_integrity.op.compute_fn.decorated_fn(ctx, 14, record, postgres).passed
     missing_context = SimpleNamespace(run=SimpleNamespace(run_id=f"missing-{uuid4()}"))
-    assert not project_flow_metric_integrity.op.compute_fn.decorated_fn(missing_context, postgres).passed
+    missing_record = ProjectRun(missing_context.run.run_id, season, year, as_of, dict(source_map), status)
+    assert not project_flow_metric_integrity.op.compute_fn.decorated_fn(missing_context, 14, missing_record, postgres).passed
     with psycopg.connect(url) as conn:
         assert conn.execute("SELECT value FROM horizon_projects.project_metrics WHERE run_id=%s AND metric_key='review_quality_sentinel'",
                             (run_id,)).fetchone() == (9.0,)
@@ -162,11 +196,9 @@ def test_registered_project_run_and_flow_asset_reconcile_retry_scope_and_rollbac
     empty_config = {"ops": {"horizon_projects__project_run": {"config": {
         "season_type": "SPRING", "season_year": 2199, "as_of": at.isoformat()}}}}
     with DagsterInstance.ephemeral() as instance:
-        empty_result = materialize(assets, resources={"postgres": postgres}, run_config=empty_config,
-                                   instance=instance, raise_on_error=False)
-    assert empty_result.success, empty_result.all_events
+        empty_result = definitions.resolve_job_def("t55_registered_parent").execute_in_process(
+            instance=instance, run_config=empty_config, raise_on_error=False)
+    assert empty_result.success
     assert empty_result.output_for_node("horizon_projects__project_flow_metrics") == 0
-    empty_context = SimpleNamespace(run=SimpleNamespace(run_id=empty_result.run_id))
-    empty_check = project_flow_metric_integrity.op.compute_fn.decorated_fn(empty_context, postgres)
-    assert empty_check.passed
-    assert empty_check.metadata["expected_rows"].value == 0
+    empty_checks = empty_result.get_asset_check_evaluations()
+    assert empty_checks and all(check.passed for check in empty_checks)

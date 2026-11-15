@@ -41,6 +41,20 @@
   feature-owned 55501 suite DB and registered 55504 T4.5 fixture DB. Actual Dagster run:
   `409a8ec7-3c9b-4cd9-af61-bf1f2acf00d2`; it remains `running`, as T5.8 owns later
   project-run publication transitions. No live/external source was used.
+- Boss's registered subset-retry reproduction found that a new Dagster execution ID is not the
+  T5.3 project-run business ID. The integrity check now consumes the real `ProjectRun` asset
+  input, compares its immutable season/year/as_of/source-run scope with the persisted row, and
+  reports execution and business IDs separately. It accepts verifiable running/computed/
+  published history and rejects missing, failed or mismatched business scope. This keeps valid
+  child execution retries independent of their business snapshot ID.
+- Regression now runs the registered parent job then a real flow-only child job in the same
+  Dagster instance. Both automatic checks pass, the child emits 14 rows against the parent's
+  run ID, and SQL proves the child execution ID has neither a project-run nor metric rows.
+  Parent execution/business ID `ba20285f-6717-4592-9735-e96ef40b9ebc`; child execution ID
+  `c671313f-f28d-4e3b-9405-635b6ae67ade`. The same suite retains the corrupted-row rejection,
+  row repair, terminal-writer refusal, missing-run rejection, empty-season success and
+  transaction rollback regressions. Final `./nx run horizon-dag:check`: 361 passed, zero skips;
+  build and Ruff pass. Captured log: `/tmp/t5-5-retry-check-final.log`.
 
 ## T4.2 — 2026-11-14
 

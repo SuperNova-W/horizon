@@ -525,8 +525,13 @@ re-evaluation uses the current roster and fails visibly if it differs.
 `./nx run horizon-dag:check` passed build, Ruff and 361 tests with zero skips using own feature
 database `127.0.0.1:55501/horizon_t55_feature` and own fixture
 `127.0.0.1:55504/horizon_t55_feature_fixture`. The real registered Dagster fixture run
-`409a8ec7-3c9b-4cd9-af61-bf1f2acf00d2` persisted 14 rows for two projects across one week,
-passed independent SQL reconciliation/checks and stayed `running`. Regression coverage
+`ba20285f-6717-4592-9735-e96ef40b9ebc` persisted 14 rows for two projects across one week,
+passed independent SQL reconciliation/checks and stayed `running`. The required actual
+flow-only child retry `c671313f-f28d-4e3b-9405-635b6ae67ade` reused that parent business
+run through Dagster IO; the automatically evaluated check passed for both execution IDs, and
+SQL confirms the child execution ID has no project-run or metric rows. The check validates
+the loaded immutable project-run scope and now distinguishes its business run ID from the
+child execution ID. Regression coverage
 deliberately deleted a metric (integrity check failed), retried (row restored and peer sentinel
 preserved), verified whole-asset rollback, rejected a missing project run and accepted a valid
 empty season. No CUA review, live database, external source or publish/hosting action is claimed.
