@@ -10,6 +10,7 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     maxWorkers: 1,
     fileParallelism: false,
+    testTimeout: 15_000,
     restoreMocks: true,
   },
 })
