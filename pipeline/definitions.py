@@ -47,6 +47,8 @@ from .assets import (
     review_and_rating_metrics,
     review_rating_metric_integrity,
     member_scores,
+    member_explanations,
+    member_explanation_integrity,
     member_score_integrity,
     publish_ranking,
     ranking_publication_integrity,
@@ -146,6 +148,7 @@ _ORIGINAL_ASSETS = [
         delivery_metrics,
         review_and_rating_metrics,
         member_scores,
+        member_explanations,
         publish_ranking,
         sow_documents,
         project_run,
@@ -200,6 +203,7 @@ _ORIGINAL_ASSETS = [
     delivery_metrics,
     review_and_rating_metrics,
     member_scores,
+    member_explanations,
     publish_ranking,
     sow_documents,
     project_run,
@@ -254,6 +258,7 @@ ALL_ASSETS = [
     delivery_metrics,
     review_and_rating_metrics,
     member_scores,
+    member_explanations,
     publish_ranking,
     sow_documents,
     project_run,
@@ -298,6 +303,7 @@ ALL_CHECKS = normalize_checks([
         delivery_metric_integrity,
         review_rating_metric_integrity,
         member_score_integrity,
+        member_explanation_integrity,
         ranking_publication_integrity,
     ], _ORIGINAL_ASSETS)
 
@@ -322,8 +328,8 @@ ingest_project_sources = define_asset_job(
 
 weekly_ranking = define_asset_job(
     "weekly_ranking",
-    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics, delivery_metrics, member_scores, publish_ranking),
-    description="T4.1–T4.5: Open a ranking run, snapshot the roster, calculate metrics and publish atomically.",
+    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics, delivery_metrics, member_scores, member_explanations, publish_ranking),
+    description="T4.1–T4.6: Open a ranking run, calculate metrics and scores, explain them, then publish atomically.",
 )
 weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
@@ -367,7 +373,7 @@ blame_ownership = define_asset_job(
     selection=AssetSelection.assets(*ALL_ASSETS)
     - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS, *PROJECT_CALCULATION_ASSETS,
                             ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics,
-                            delivery_metrics, member_scores, publish_ranking),
+                            delivery_metrics, member_scores, member_explanations, publish_ranking),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 

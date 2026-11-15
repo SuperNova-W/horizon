@@ -57,6 +57,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_ranking", "delivery_metrics"]),
     AssetKey(["horizon_ranking", "review_and_rating_metrics"]),
     AssetKey(["horizon_ranking", "member_scores"]),
+    AssetKey(["horizon_ranking", "member_explanations"]),
     AssetKey(["horizon_api", "publish_ranking"]),
     AssetKey(["horizon_projects", "sow_documents"]),
     AssetKey(["horizon_projects", "project_run"]),
@@ -102,21 +103,25 @@ def test_the_layers_depend_on_each_other_in_order():
     assert AssetKey(["horizon_gt_features", "pipeline_run_completed"]) in ranking_deps
 
 
-def test_t45_assets_follow_real_metrics_and_stay_out_of_blame_only_job():
+def test_t45_t46_assets_follow_scores_and_stay_out_of_blame_only_job():
     repository = defs.get_repository_def()
     assets = repository.assets_defs_by_key
     scores = AssetKey(["horizon_ranking", "member_scores"])
+    explanations = AssetKey(["horizon_ranking", "member_explanations"])
     publisher = AssetKey(["horizon_api", "publish_ranking"])
     score_deps = assets[scores].asset_deps[scores]
+    explanation_deps = assets[explanations].asset_deps[explanations]
     publish_deps = assets[publisher].asset_deps[publisher]
     assert AssetKey(["horizon_ranking", "ranked_members"]) in score_deps
     assert AssetKey(["horizon_ranking", "code_and_tenure_metrics"]) in score_deps
     assert AssetKey(["horizon_ranking", "review_and_rating_metrics"]) in score_deps
+    assert scores in explanation_deps
     assert scores in publish_deps
+    assert explanations in publish_deps
     blame_keys = set(repository.get_job("blame_ownership").asset_layer.selected_asset_keys)
-    assert scores not in blame_keys and publisher not in blame_keys
+    assert scores not in blame_keys and explanations not in blame_keys and publisher not in blame_keys
     ranking_keys = set(repository.get_job("weekly_ranking").asset_layer.selected_asset_keys)
-    assert scores in ranking_keys and publisher in ranking_keys
+    assert scores in ranking_keys and explanations in ranking_keys and publisher in ranking_keys
 
 
 def test_t43_asset_consumes_real_pinned_sources_and_follows_member_snapshot():
@@ -175,6 +180,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
+    assert groups["member_explanations"] == "23_ranking_explanations"
     assert groups["publish_ranking"] == "24_ranking_publish"
     assert groups["sow_documents"] == "02_optional_sources"
     assert groups["project_run"] == groups["sow_tasks"] == "10_project_calculation"
@@ -210,6 +216,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_ranking", "delivery_metrics"]), "delivery_metric_integrity"),
         (AssetKey(["horizon_ranking", "review_and_rating_metrics"]), "review_rating_metric_integrity"),
         (AssetKey(["horizon_ranking", "member_scores"]), "member_score_integrity"),
+        (AssetKey(["horizon_ranking", "member_explanations"]), "member_explanation_integrity"),
         (AssetKey(["horizon_api", "publish_ranking"]), "ranking_publication_integrity"),
         (AssetKey(["horizon_gt_features", "persist_survey_responses"]), "survey_source_contract_freshness"),
         (AssetKey(["horizon_gt_features", "persist_project_sources"]), "sow_source_contract_freshness"),

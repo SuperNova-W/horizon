@@ -10,6 +10,7 @@ from dagster import (
 from psycopg.types.json import Jsonb
 
 from ..ranking import store
+from ..ranking.explanations import is_valid_stored
 from ..ranking.metrics_code import MetricValue
 from ..ranking.read_models import RankingDocument, public_explanation, public_metric_evidence
 from ..ranking.rubric import Rubric
@@ -315,6 +316,9 @@ def _document_rows(connection, run, rubric: Rubric):
     for row in member_rows:
         (user,project,role,name,title,project_name,group,tenure,buckets,overall,coverage,status,rank,ranked_count,explanation) = row
         spec = rubric.roles[role]
+        expected_bucket_keys = {bucket.key for bucket in spec.buckets}
+        if not is_valid_stored(explanation, bucket_keys=expected_bucket_keys):
+            raise ValueError("T4.6 explanation is missing or fails its private validation contract.")
         group_label = f"Engineers on {project_name}" if role == "engineer" else "All tech leads"
         explanation_model, notes = public_explanation(explanation)
         bucket_documents = []
@@ -351,14 +355,24 @@ def _document_rows(connection, run, rubric: Rubric):
 
 @asset(
     key=AssetKey(["horizon_api", "publish_ranking"]),
-    ins={"member_scores": AssetIn(key=AssetKey(["horizon_ranking", "member_scores"]))},
+    ins={
+        "member_scores": AssetIn(key=AssetKey(["horizon_ranking", "member_scores"])),
+        "member_explanations": AssetIn(key=AssetKey(["horizon_ranking", "member_explanations"])),
+    },
     group_name="24_ranking_publish", kinds={"python", "postgres"},
     owners=["team:MichaelHiddenMB"], tags={"spec":"T4.5"},
     description="T4.5: Validates and publishes ranking read models, immutable run history and current pointer atomically.",
     metadata={"table":"horizon_api.ranking_leaderboard,horizon_api.ranking_member_detail,horizon_api.publication_runs",
               "track_owner":"team:MichaelHiddenMB","feature":"T4.5"},
 )
-def publish_ranking(context: AssetExecutionContext, member_scores: int, postgres: PostgresResource) -> int:
+def publish_ranking(
+    context: AssetExecutionContext,
+    member_scores: int,
+    member_explanations: int,
+    postgres: PostgresResource,
+) -> int:
+    if member_scores != member_explanations:
+        raise Failure(description="T4.6 explanation count does not match the scored-member count.")
     run_id = None
     try:
         with postgres.connect() as connection:

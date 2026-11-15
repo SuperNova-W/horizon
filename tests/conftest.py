@@ -19,7 +19,7 @@ _LOCAL_TEST_DATABASE_URL = os.environ.get("HORIZON_TEST_DATABASE_URL")
 
 # Unprefixed aliases accepted by pipeline.config.PipelineSettings. The
 # PHI_/HORIZON_ forms are covered by the prefix sweep below.
-_UNPREFIXED_SETTING_NAMES = frozenset()
+_UNPREFIXED_SETTING_NAMES = frozenset({"ANTHROPIC_API_KEY"})
 
 for _name in [
     key

@@ -58,6 +58,7 @@ from .ranking_scores import (
     publish_ranking,
     ranking_publication_integrity,
 )
+from .ranking_explanations import member_explanation_integrity, member_explanations
 from .project_sources import (
     ProjectSourcesConfig,
     blame_run_requests,
@@ -101,6 +102,8 @@ __all__ = [
     "review_and_rating_metrics",
     "review_rating_metric_integrity",
     "member_scores",
+    "member_explanations",
+    "member_explanation_integrity",
     "member_score_integrity",
     "publish_ranking",
     "ranking_publication_integrity",

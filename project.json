@@ -115,6 +115,14 @@
         "command": "mkdir -p .dagster && DAGSTER_HOME=\"$PWD/.dagster\" .venv/bin/python scripts/run_t7_3_fixture.py",
         "cwd": "{projectRoot}"
       }
+    },
+    "ranking-admin": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install-deps"],
+      "options": {
+        "command": "HORIZON_ENV_FILE='' .venv/bin/python -m pipeline.ranking.admin",
+        "cwd": "{projectRoot}"
+      }
     }
   }
 }
