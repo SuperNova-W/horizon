@@ -112,4 +112,4 @@ def test_scope_lock_rejects_out_of_order_first_fetch_and_allows_newer_scope():
         proof = lock_source_fetch_scope(connection, **replay)
         assert proof.dagster_run_id == newer["dagster_run_id"]
         assert proof.retrieved_at == newer["retrieved_at"]
-        assert lock_source_fetch_scope(connection, **{**older, "season_year": 2027}) is None
+        assert lock_source_fetch_scope(connection, **{**older, "season_year": 2098}) is None

@@ -85,14 +85,15 @@ def test_empty_a_nonempty_b_replay_a_does_not_rewind_current_survey_rows():
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds WHERE last_seen_fetch_run_id=%s", (b["dagster_run_id"],)).fetchone()[0] == 1
 
 
-@pytest.mark.parametrize("old_status", ["open", "closed"])
-def test_overlapping_asset_fetch_uses_start_watermark_and_rejects_stale_result(old_status):
+@pytest.mark.parametrize("old_is_empty", [True, False])
+def test_overlapping_asset_fetch_uses_start_watermark_and_rejects_stale_result(old_is_empty):
     """Exercise real fetch/persist asset functions across a delayed HTTP response."""
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
     postgres = PostgresResource(database_url=url)
     postgres.ensure_schema()
-    started, release = Event(), Event()
+    old_started, new_started, release_old = Event(), Event(), Event()
     round_id = f"overlap-{uuid4()}"
+    season_year = 2098 if old_is_empty else 2099
 
     class Context:
         def __init__(self, run_id):
@@ -100,29 +101,37 @@ def test_overlapping_asset_fetch_uses_start_watermark_and_rejects_stale_result(o
         def add_output_metadata(self, _metadata):
             pass
 
+    def payload(status):
+        return {"surveyVersion": "2026-11-v1", "rounds": [{
+            "roundId": round_id, "month": f"{season_year}-11", "opensAt": f"{season_year}-11-01T00:00:00Z",
+            "closesAt": f"{season_year}-12-01T00:00:00Z", "status": status}], "responses": []}
+
     class SlowPortal:
         def get_survey_responses(self, season_type, season_year):
-            started.set()
-            assert release.wait(10)
-            return {"surveyVersion": "2026-11-v1", "rounds": [{
-                "roundId": round_id, "month": "2026-11", "opensAt": "2026-11-01T00:00:00Z",
-                "closesAt": "2026-12-01T00:00:00Z", "status": old_status}], "responses": []}
+            old_started.set()
+            assert release_old.wait(10)
+            return {"surveyVersion": "2026-11-v1", "rounds": [] if old_is_empty else payload("open")["rounds"], "responses": []}
+
+    class FastPortal:
+        def get_survey_responses(self, season_type, season_year):
+            new_started.set()
+            return payload("closed")
 
     slow_context = Context(str(uuid4()))
     with ThreadPoolExecutor(max_workers=1) as pool:
         pending = pool.submit(survey_responses.op.compute_fn.decorated_fn, slow_context,
-                              ProjectSourcesConfig(season_type="FALL", season_year=2026), SlowPortal())
-        assert started.wait(10)
-        stale_placeholder = datetime.now(timezone.utc)
+                              ProjectSourcesConfig(season_type="SPRING", season_year=season_year), SlowPortal())
+        assert old_started.wait(10)
         newer_run_id = str(uuid4())
-        newer = SurveyExport("FALL", 2026, "2026-11-v1", stale_placeholder + timedelta(seconds=2),
-            ({"roundId": round_id, "month": "2026-11", "opensAt": "2026-11-01T00:00:00Z",
-              "closesAt": "2026-12-01T00:00:00Z", "status": "closed"},), ())
-        persist_survey_responses.op.compute_fn.decorated_fn(Context(newer_run_id), "horizon_gt_features", newer, postgres)
-        release.set()
+        newer_context = Context(newer_run_id)
+        newer = survey_responses.op.compute_fn.decorated_fn(
+            newer_context, ProjectSourcesConfig(season_type="SPRING", season_year=season_year), FastPortal())
+        assert new_started.is_set()
+        persist_survey_responses.op.compute_fn.decorated_fn(newer_context, "horizon_gt_features", newer, postgres)
+        release_old.set()
         older = pending.result(timeout=10)
         assert older.retrieved_at < newer.retrieved_at
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError, match="Stale optional-source retrieval cannot replace newer completed data"):
             persist_survey_responses.op.compute_fn.decorated_fn(slow_context, "horizon_gt_features", older, postgres)
 
     with psycopg.connect(url) as connection:
@@ -132,3 +141,4 @@ def test_overlapping_asset_fetch_uses_start_watermark_and_rejects_stale_result(o
         ).fetchone()
         assert status == "closed"
         assert latest_run == newer_run_id
+        assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='survey'", (slow_context.run_id,)).fetchone()[0] == 0

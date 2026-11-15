@@ -13,6 +13,9 @@ Canonical ce7eac9 provides private horizon_gt_features.source_fetch_runs plus pi
 
 The helper neither opens a separate connection nor commits. Source writes and evidence use the same caller-owned transaction and exceptions escape the transaction context. Local Nx check passed 97 tests with zero skips (evidence/shared-source-fetches-check.log). No live schema application yet.
 
+### T3.4 current survey snapshot for T4.3
+Survey history is retained; `last_seen_fetch_run_id` marks rows observed by a completed export but does not delete rows omitted by later exports. T4.3 must select the latest complete `source_fetch_runs` row for `source_key='survey'` and the requested season, ordered by `retrieved_at DESC, completed_at DESC, dagster_run_id DESC`. A valid empty export is still the latest proof and yields no current rounds or answers. Filter `survey_rounds` and `survey_answers` by that proof's `dagster_run_id` marker (answers join rounds for season); never aggregate historical rows merely by season. This keeps current aggregates accurate while preserving audit history.
+
 ## SOW replacement preserves history
 Initial T5.3 sow_documents DDL should use is_current and a partial unique index on (project, season) WHERE is_current, rather than a global uniqueness constraint that prevents a corrected upload with a new sourceSowId after an executive deletion. Keep inactive historical document rows, breakdowns and task foreign keys. Reconcile disappearing source documents non-destructively. This is a deliberate initial-DDL drift. Root must inspect live state before applying; never drop an unexpected live constraint.
 
