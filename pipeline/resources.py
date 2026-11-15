@@ -1380,6 +1380,23 @@ def _path_safe(value: str) -> str:
     return "".join(char if char.isalnum() or char in "._-" else "_" for char in value)
 
 
+def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
+    """People Portal's T3.1 API by default; Authentik directly when HORIZON_ROSTER_SOURCE=authentik."""
+    source = (resolved.roster_source or "peopleportal").strip().lower()
+    if source == "authentik":
+        from .authentik_roster import AuthentikRosterClient  # local import: it subclasses PeoplePortalClient
+
+        return AuthentikRosterClient(authentik_url=resolved.authentik_url,
+                                     authentik_token=resolved.authentik_api_token)
+    if source != "peopleportal":
+        raise PipelineConfigError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
+    return PeoplePortalClient(
+        base_url=resolved.peopleportal_base_url,
+        service_token=resolved.peopleportal_service_token,
+        sow_download_hosts=resolved.peopleportal_sow_download_hosts,
+    )
+
+
 def build_resources(
     settings: PipelineSettings | None = None,
 ) -> dict[str, ConfigurableResource]:
@@ -1400,11 +1417,7 @@ def build_resources(
             base_url=resolved.authentik_url,
             api_token=resolved.authentik_api_token,
         ),
-        "peopleportal": PeoplePortalClient(
-            base_url=resolved.peopleportal_base_url,
-            service_token=resolved.peopleportal_service_token,
-            sow_download_hosts=resolved.peopleportal_sow_download_hosts,
-        ),
+        "peopleportal": _roster_resource(resolved),
         "breakdown_client": SowBreakdownClient(
             api_key=resolved.anthropic_api_key,
             model_name=resolved.anthropic_model,

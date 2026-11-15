@@ -95,6 +95,12 @@ class PipelineSettings(BaseSettings):
         description="Number of newest complete blame line runs retained per repository.",
     )
 
+    roster_source: str = Field(
+        default="peopleportal",
+        validation_alias=AliasChoices("HORIZON_ROSTER_SOURCE"),
+        description=("Where project rosters come from: 'peopleportal' (the T3.1 service API) or "
+                     "'authentik' (read the same groups from Authentik until T3.1 is deployed)."),
+    )
     peopleportal_base_url: str | None = Field(
         default=None,
         validation_alias=AliasChoices("HORIZON_PEOPLEPORTAL_BASE_URL"),
