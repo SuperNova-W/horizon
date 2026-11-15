@@ -110,7 +110,7 @@ checks. `weekly_projects` depends on both assets and checks. Deterministic postp
 matches across 150-PR batches, derives completion/evidence/timeline/owners, preserves T5.3 SOW
 assignees on unfinished tasks, and applies only the latest override at or before `as_of`.
 
-The full pipeline check passed build, Ruff and 294 tests with zero skips. The existing T4.5 fixture
+The full pipeline check passed build, Ruff and 303 tests with zero skips. The existing T4.5 fixture
 test guard now accepts the three exact T5.4 actor fixture pairs in addition to its original T4.5
 pairs; this approved test-infrastructure-only extension let the T4.5 actual fixture test run
 against this worker's own 55482 fixture DB. No production guard or schema behavior changed. The
@@ -137,6 +137,13 @@ tasks, 1 matching row and 2 status rows; both blocking SQL integrity checks pass
 `horizon-dag:check` output is captured at `horizon-land/t5-4-review1-full-gates.log` (294 passed,
 zero skips, build/Ruff clean); the focused acceptance output is at
 `horizon-land/t5-4-review1-acceptance.log`.
+
+Review 2 removed the pending-view DB test's hardcoded feature-fixture URI. It now requires the
+caller-injected `T45_FIXTURE_DATABASE_URL`, validates one exact registered T5.4 fixture pair
+before connecting, and has no actor fallback. The no-connect routing tests cover all three
+registered fixtures, missing input, invalid/cross-pair actor URLs and rerouted hosts. The targeted
+view suite passed 10 tests on own fixture target 55482. Final full-check output is
+`horizon-land/t5-4-review2-full-gates.log`: 303 passed, zero skipped, build/Ruff clean.
 
 Approved test-infrastructure drift: extend only the T4.5 test fixture allowlist with the exact
 T5.4 fixture pairs (55482/`horizon_t54_feature_fixture`, 55483/`horizon_t54_boss_fixture`,

@@ -5,23 +5,40 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from pipeline.database_target_guard import validate_t54_acceptance_database
 from pipeline.storage import PostgresResource
 
-FIXTURE_URL = "postgresql://postgres:postgres@127.0.0.1:55482/horizon_t54_feature_fixture"
+_T54_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55482", "horizon_t54_feature_fixture"),
+    ("127.0.0.1", "55483", "horizon_t54_boss_fixture"),
+    ("127.0.0.1", "55484", "horizon_t54_master_fixture"),
+}
+
+
+def _fixture_database_url(value: str | None) -> str:
+    """Use only the caller-injected T5.4 fixture pair; never choose an actor DB."""
+    if not value:
+        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; pending-view DB test requires an injected T5.4 fixture pair.")
+    validate_t54_acceptance_database(value)
+    params = conninfo_to_dict(value)
+    target = (params.get("host"), params.get("port"), params.get("dbname"))
+    if target not in _T54_FIXTURE_TARGETS:
+        raise ValueError("Pending-override view test requires an exact registered T5.4 fixture pair.")
+    return value
 
 
 def test_actual_pending_override_projection_is_select_only_and_private_sources_are_denied():
-    validate_t54_acceptance_database(FIXTURE_URL)
-    PostgresResource(database_url=FIXTURE_URL).ensure_schema()
-    with psycopg.connect(FIXTURE_URL) as conn:
+    url = _fixture_database_url(os.getenv("T45_FIXTURE_DATABASE_URL"))
+    PostgresResource(database_url=url).ensure_schema()
+    with psycopg.connect(url) as conn:
         conn.execute("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; END $$")
-    PostgresResource(database_url=FIXTURE_URL).ensure_schema()
+    PostgresResource(database_url=url).ensure_schema()
     task_id, breakdown_id = uuid4(), uuid4()
     run_id, sow_id, project_pk = f"view-run-{uuid4()}", f"view-sow-{uuid4()}", f"view-project-{uuid4()}"
     at = datetime(2026, 11, 14, tzinfo=timezone.utc)
-    with psycopg.connect(FIXTURE_URL) as conn:
+    with psycopg.connect(url) as conn:
         conn.execute("INSERT INTO horizon_projects.project_runs(run_id,season_type,season_year,as_of,status) VALUES (%s,'FALL',2026,%s,'running')",(run_id,at))
         conn.execute("""INSERT INTO horizon_projects.sow_documents(sow_id,project_pk,season_type,season_year,file_name,
           content_type,sha256,uploaded_by_pk,uploaded_at,retrieved_at,is_current) VALUES
@@ -38,18 +55,52 @@ def test_actual_pending_override_projection_is_select_only_and_private_sources_a
         assert cols==["override_id","task_id","project_pk","season_type","season_year","completion","owner_pks","reason","set_at"]
         assert conn.execute("SELECT has_table_privilege('anon','horizon_api.pending_sow_task_overrides','SELECT')").fetchone()[0]
         assert not conn.execute("SELECT has_table_privilege('anon','horizon_projects.sow_task_overrides','SELECT')").fetchone()[0]
-    with psycopg.connect(FIXTURE_URL) as conn:
+    with psycopg.connect(url) as conn:
         conn.execute("SET TRANSACTION READ ONLY")
         conn.execute("SET ROLE anon")
         row=conn.execute("SELECT override_id,task_id,project_pk,season_type,season_year,completion,owner_pks,reason,set_at FROM horizon_api.pending_sow_task_overrides WHERE task_id=%s",(task_id,)).fetchone()
         assert row[1:8]==(task_id,project_pk,"FALL",2026,"partial",[],"Intentional public reason")
     for query in ("SELECT * FROM horizon_projects.sow_task_overrides",
                   "SELECT * FROM horizon_projects.sow_tasks"):
-        with psycopg.connect(FIXTURE_URL) as conn:
+        with psycopg.connect(url) as conn:
             conn.execute("SET ROLE anon")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(query)
-    with psycopg.connect(FIXTURE_URL) as conn:
+    with psycopg.connect(url) as conn:
         conn.execute("SET ROLE anon")
         with pytest.raises((psycopg.errors.InsufficientPrivilege, psycopg.errors.ObjectNotInPrerequisiteState)):
             conn.execute("INSERT INTO horizon_api.pending_sow_task_overrides(override_id) VALUES (gen_random_uuid())")
+
+
+@pytest.mark.parametrize("port,database", [
+    ("55482", "horizon_t54_feature_fixture"),
+    ("55483", "horizon_t54_boss_fixture"),
+    ("55484", "horizon_t54_master_fixture"),
+])
+def test_pending_view_fixture_uses_injected_exact_pair_without_connecting(monkeypatch, port, database):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Fixture validation must not connect."))
+    url = f"postgresql://postgres@127.0.0.1:{port}/{database}"
+    assert _fixture_database_url(url) == url
+
+
+def test_pending_view_fixture_missing_input_skips_without_connecting(monkeypatch):
+    calls = []
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: calls.append((a, kw)))
+    with pytest.raises(pytest.skip.Exception, match="injected T5.4 fixture pair"):
+        _fixture_database_url(None)
+    assert calls == []
+
+
+@pytest.mark.parametrize("url", [
+    "postgresql://postgres@127.0.0.1:55479/horizon_t54_feature",
+    "postgresql://postgres@127.0.0.1:55482/horizon_t54_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55483/horizon_t54_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55482/horizon_t54_feature_fixture?host=remote.example",
+    "postgresql://postgres@127.0.0.1:55464/horizon_t45_feature_fixture",
+])
+def test_pending_view_fixture_rejects_actor_or_rerouted_input_without_connecting(monkeypatch, url):
+    calls = []
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: calls.append((a, kw)))
+    with pytest.raises(ValueError):
+        _fixture_database_url(url)
+    assert calls == []

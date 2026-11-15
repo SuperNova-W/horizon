@@ -621,6 +621,14 @@ Final source codea610b399 approved by SolBoss3 and Master. Root208pipeline/0skip
   rollback assertions. Logs: `horizon-land/t5-4-review1-full-gates.log` and
   `horizon-land/t5-4-review1-acceptance.log`. T5.4 awaits re-review; no push, PR, merge or upstream
   status update was performed.
+- Review 2 found the serving-view DB test ignored injected fixture routing. It now requires
+  `T45_FIXTURE_DATABASE_URL`, validates the exact T5.4 fixture allowlist before any connection,
+  and has no hardcoded feature-actor fallback. No-connect tests cover all three injected actor
+  fixture pairs, missing input (skip without a connection), ordinary actor DBs, cross-pair DBs,
+  non-T5.4 fixtures and host rerouting. The complete view suite passed 10 tests against this
+  worker's injected 55482 fixture. Final qualified `horizon-dag:check`: 303 passed, zero skips,
+  build/Ruff clean; log `horizon-land/t5-4-review2-full-gates.log`. This test isolation fix does
+  not alter product schema or serving behavior. T5.4 awaits final independent re-review.
 - Approved spec drift: carry validated T5.3 SOW assignees into status owners even without matched
   PR delivery evidence, then union canonical merged PR/commit contributors. Approved Root serving
   boundary drift: add the curated pending-override view and its anon SELECT grant. T6.7 remains
