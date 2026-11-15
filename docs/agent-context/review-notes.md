@@ -903,3 +903,12 @@ wait and then its5-second whole-test collision. Test-only6ffd833/9e220f9 introdu
 query waits within15-second overall tests, retaining all assertions/count/mocks/serial workers and
 production behavior. After task-owned resource cleanup, independent final164/0skip checks passed.
 The public API backend also receives a separately reviewed T6.2 resolver repair; no API rewrite inT6.5.
+
+## T6.6 owned local fixtures and timeline policy — 2026-11-15
+
+Root registered three exact disposable fixture pairs55528/29/30, each with its feature/boss/master
+name; both pipeline schema and API fixture guards reject crossed pairs before connection. No live
+or existing retained publication data may be reset. Taran's existing project pages/timeline are reused.
+Today uses UTC date-only boundaries; keep publisher order, put marker before first dated today/future
+task or after last dated task if all past, omit when all undated. Duplicate task keys retain one stable
+first-match anchor and distinct task-ID React keys. Actual T5.8 publisher integration remains open.

@@ -1,6 +1,6 @@
 import pytest
 import psycopg
-from conftest import seed_test_database
+from conftest import seed_test_database, validate_test_database_target
 
 from app.db import ReadDatabase
 
@@ -9,6 +9,7 @@ from app.db import ReadDatabase
     "dsn",
     [
         "postgresql://u:p@remote.example:55449/horizon_debug",
+        "postgresql://postgres@127.0.0.1:55528/horizon_t66_boss_fixture",
         "postgresql://u:p@db.supabase.co:5432/postgres",
         "postgresql://u:p@127.0.0.1:5432/postgres",
         "postgresql://u:p@localhost:55452/horizon_api_verify",
@@ -80,3 +81,13 @@ def test_real_transaction_sets_read_only_and_anon(database_url):
             await database.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("port,database", [
+    ("55528", "horizon_t66_feature_fixture"),
+    ("55529", "horizon_t66_boss_fixture"),
+    ("55530", "horizon_t66_master_fixture"),
+])
+def test_t66_reserved_fixture_targets_validate_without_connecting(monkeypatch, port, database):
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Must not connect"))
+    validate_test_database_target(f"postgresql://postgres@127.0.0.1:{port}/{database}")

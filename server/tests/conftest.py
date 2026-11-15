@@ -12,6 +12,14 @@ from app.config import Settings
 from app.main import create_app
 
 _ALLOWED_DATABASE_TARGETS = {
+    (host, port, database)
+    for host in ("127.0.0.1", "localhost")
+    for port, database in (
+        ("55528", "horizon_t66_feature_fixture"),
+        ("55529", "horizon_t66_boss_fixture"),
+        ("55530", "horizon_t66_master_fixture"),
+    )
+} | {
     (host, "55449", "horizon_debug") for host in ("127.0.0.1", "localhost")
 } | {
     (host, port, "horizon_api_verify")
