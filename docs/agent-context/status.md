@@ -267,7 +267,7 @@ backfilled runs without a pointer change.
 
 `horizonserver:test` passed 58 tests, zero failures and zero skips on the reserved Luna PostgreSQL
 fixture; its reset reapplies the real `feature_store_schema` Dagster asset before view tests.
-`horizonserver:lint`, `horizon-dag:lint`, and OpenAPI export passed. The eight project SQL cases
+`horizonserver:lint`, `horizon-dag:lint`, and OpenAPI export passed. The nine project SQL cases
 cover the former skipped peer scenarios plus current-pointer, stale-age, and older-history
 backfill regressions. OpenAPI adds the four project routes and makes no semantic changes to existing
 paths/components. Detailed source/query/privacy evidence is in
@@ -583,3 +583,7 @@ This is UI/T6.4 approval only. The isolated peer import still contains existing 
 ## 2026-11-14 — T5.5 final Master/Sol approval
 
 Approved code64122223985095a8c1fdadfbc01903ebcd20333a. Master/Sol separately361tests/zero skips plus Ruff/build on owned55503/55506 and55502/55505. The actual registered parent→subset counter failed original9ded because check queried child execution ID instead of persisted business ID. Same Luna fixed the check to consume/verify exact ProjectRun scope, and original independent retry now succeeds: Solparentbb5dc2e9-63ae-4da3-bdc9-38050a4f1929→subset4450acea-14c5-4424-a0d8-b260583a17f8, both automatic checksTRUE,14rows underparent/no childbusinessrows. Seven real SQL metric values and seven source_unavailableNULL rows reconcile. Six independent native CUA views verified horizontal lineage/group/job/detail/subsetSUCCESS; all reviewer services stopped/browser released. Table/key-preservation/rollback/empty/source-boundary rules passed; latest-state source and current-roster limitation remains explicit. Real full project publisher/weekly gate still open. No live/hosting/remote writes.
+
+## 2026-11-14 — T6.3 final Master/Sol approval
+
+Approved codef82aa91e72c90b2ad634b24beaf3c9b2ef2cc4eb (source54c77c8). Master/Sol independently full58APItests/zero skips, all nine separately authored Master counterexamples, lint and structural OpenAPI compatibility pass on distinct owned55450/55451. Original9a failed omitted-season pending/history defaults, runlatest policy, explicit ledger without pointers, detail/timeline asOf conditional validation and exact health/finding enums; same Luna closed all cases and strict date/NULL/risk-count/numeric contracts. Actual feature_store_schema and real T5.4 security-barrier nine-field view/anon grants/private+write denial are exercised; T5.8 summary/detail/timeline documents remain clearly labeled contract fixtures. Dynamic history includes late published backfills without stale cache. Canonical source stack preserves all14 original Taran commits/UI/cache and real survey/SOW/ranking/flow code. Actual real T5.8 publisher output still required at final gate; no UI redesign, live data/schema, hosting or remote writes.

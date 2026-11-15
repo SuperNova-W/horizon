@@ -786,3 +786,7 @@ All six original counterexamples and ambiguous DST fold/earliest response are cl
 ## 2026-11-14 — T5.5 independent acceptance
 
 Original actual registered child retry recomputed correct data under parent ProjectRun but check failed on child execution ID. Same-agent6412222 binds the check to business snapshot and validates scope, reports both IDs and preserves all completeness/corruption guards. Master/Sol361/0skip/Ruff/build and Sol original retry/SQL/native six-view review pass. Source limits and all failed evidence retained; no final whole-pipeline claim.
+
+## 2026-11-14 — T6.3 counterexample closure
+
+Master nine independent tests failed original9a and pass54c77c8: resolved default season applies to pending/history; no legacy latest alias; valid pinned ledger is independent of current pointers; document asOf matches immutable selected ledger before conditional304; live health/finding enums accept valid context/unavailable/warning and reject invalid healthy. Same-agent strict date/numeric/severity-count and nullable ownership contracts preserve exact futurepublisher data. Master/Sol full58/0skip/lint and all9counters plus unchanged old OpenAPI paths/schemas pass. Actual pending view privacy/query-budget proof retained; true T5.8 producer retest remains open.
