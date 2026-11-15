@@ -243,6 +243,17 @@ does not establish that real T4.5/T5.8 publishers or published production rows e
 API with those publishers' actual rows when available. No live schema application, hosting, or
 deployment was performed.
 
+2026-11-14: Taran's existing `PublicationCache` was adapted in place on isolated branch
+`t6-2-peer-cache-reuse` from frozen base `9d6947a`. It now uses bounded async single-flight
+producers and stores validated immutable JSON payloads per selected ranking run; every request,
+including warm hits and 304s, still resolves its publication through SQL before cache access.
+Cold/warm query budgets are ranking 3/1 and member detail 2/1. Cache lifecycle is per app and
+closes before the async database pool. The exact T6.2 scoped Nx gate passed 46 tests, zero skips;
+server lint passed. The full imported server suite reported 46 passed and 8 skipped because the
+existing T6.3 project SQL tests require a non-root process with `initdb`/`pg_ctl`. Those project
+adapters and their publisher-backed acceptance remain open; this cache check does not claim T6.3
+acceptance or real T4.5/T5.8 publisher rows. No external or live service was used.
+
 ## T6.4 rankings page — feature branch `t6-4-rankings-page`
 
 2026-11-14: Implemented URL-backed semester, role, engineer project, run and offset filters;

@@ -718,3 +718,18 @@ Replayed all14new peer commits through32f424f, preserving original Taran author/
 Root reproduced current-query self-eviction and immutable-UUID eviction during pointer refresh; source repair9d6947a excludes the originating query and classifies mutable resources by actual URI. Separate Root counter tests and permanent active-observer/pinned/scope tests pass. Source156 and Master158tests, full lint/build and uncached default/API/mock production isolation pass, plus independent Sol/browser/native evidence against actual local T6.2 DTO responses. Labels/selectors were adapted to Taran presentation while canonical URL/filter/pinning/project-choice/pagination/race/NULL/metadata behaviors remained tested.
 
 The imported T6.3 project API still needs async/current-document/projection adaptation, and member/project pages need exact T4.5/T5.8 input adapters. UI acceptance is not full API or remaining-page acceptance. These are required subsequent fixes to existing peer code; only missing shortlist/lead matching are new Track6 features. Backend cache will adapt Taran's existing class to bounded async immutable payloads, always resolving SQL publication metadata first, rather than restoring pointer caching or blocking Future waits. No live data, hosting, push/PR/merge/tracker/team write was performed.
+
+
+## 2026-11-14 — T6.2 async publication payload cache reuse
+
+Adapted Taran's existing `PublicationCache` in place and wired it to the canonical T6.2 ranking
+and member handlers. A per-app lifecycle owns bounded async single-flight loaders and validated
+JSON-byte entries; cancellation of a caller does not cancel a shared loader, and shutdown drains
+cache-owned producers before closing the read pool. Payload keys use the normalized season,
+resolved immutable run and all operation/filter/page/member inputs. Publication selection,
+fresh `isFinal`/stale metadata and 304 checks are always resolved from SQL per request. Cold and
+warm query counts are 3/1 for ranking pages and 2/1 for member detail, with matching 304s doing
+the resolver query only. `horizonserver:test-t62` passed 46 tests with zero skips; server lint
+passed. The broader imported server test command reported 8 skips in the unadapted T6.3 project
+SQL suite because the fixture requires a non-root process and `initdb`/`pg_ctl`; no T6.3 acceptance
+claim is made. This is still fixture-contract evidence: real T4.5 publisher rows must be retested.

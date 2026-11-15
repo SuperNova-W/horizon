@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from pydantic import ValidationError
 
+from .cache import CacheUnavailable, PublicationCache, get_cache
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
 from .models import (
@@ -16,6 +18,7 @@ from .models import (
     Envelope,
     MemberResponse,
     RankingResponse,
+    RankingRow,
     RunOption,
     Semester,
 )
@@ -96,13 +99,14 @@ def metadata(run):
 def cache(response, etag, if_none_match):
     response.headers["Cache-Control"] = "public, max-age=300"
     response.headers["ETag"] = etag
-    return bool(
-        if_none_match
-        and (
-            "*" in if_none_match.split(",")
-            or etag in [item.strip() for item in if_none_match.split(",")]
-        )
-    )
+    if not if_none_match:
+        return False
+    normalized = etag.removeprefix("W/")
+    for item in if_none_match.split(","):
+        candidate = item.strip()
+        if candidate == "*" or candidate.removeprefix("W/") == normalized:
+            return True
+    return False
 
 
 def not_modified(etag):
@@ -184,6 +188,7 @@ async def ranking_runs(
 async def rankings(
     response: Response,
     db: Annotated[ReadDatabase, Depends(get_db)],
+    publication_cache: Annotated[PublicationCache, Depends(get_cache)],
     season: str | None = None,
     run: str = "current",
     role: str | None = Query(None, pattern="^(engineer|tech_lead)$"),
@@ -212,6 +217,24 @@ async def rankings(
                 "run": publication["run_id"],
             }
         )
+    meta = metadata(publication)
+    key["stale"] = meta["stale"]
+    key["isFinal"] = publication["is_final"]
+    etag = etag_for(publication["run_id"], key)
+    if cache(response, etag, if_none_match):
+        return not_modified(etag)
+    cache_key = (
+        "ranking",
+        key["season"],
+        str(publication["run_id"]),
+        role,
+        project_pk,
+        status,
+        limit,
+        offset,
+    )
+
+    async def load_page():
         args = (
             publication["run_id"],
             role,
@@ -221,17 +244,31 @@ async def rankings(
             status,
             status,
         )
-        count = (await db.fetch(conn, "rankings_count", args))[0]["total"]
-        data = await db.fetch(conn, "rankings", args + (limit, offset))
-    key["stale"] = metadata(publication)["stale"]
-    key["isFinal"] = publication["is_final"]
-    etag = etag_for(publication["run_id"], key)
-    if cache(response, etag, if_none_match):
-        return not_modified(etag)
+        async with db.snapshot() as conn:
+            count = (await db.fetch(conn, "rankings_count", args))[0]["total"]
+            rows = await db.fetch(conn, "rankings", args + (limit, offset))
+        validated = [RankingRow.model_validate(row) for row in rows]
+        return {
+            "data": [row.model_dump(mode="json", by_alias=True) for row in validated],
+            "total": count,
+        }
+
+    def validate_page(payload):
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ValueError("invalid ranking page")
+        for row in payload["data"]:
+            RankingRow.model_validate(row)
+        if not isinstance(payload.get("total"), int) or payload["total"] < 0:
+            raise ValueError("invalid ranking total")
+
+    try:
+        page = await publication_cache.get(cache_key, load_page, validate_page)
+    except (CacheUnavailable, ValidationError, ValueError, TypeError):
+        raise ReadUnavailable() from None
     return {
-        "data": data,
-        "meta": metadata(publication),
-        "page": {"limit": limit, "offset": offset, "total": count},
+        "data": page["data"],
+        "meta": meta,
+        "page": {"limit": limit, "offset": offset, "total": page["total"]},
     }
 
 
@@ -240,32 +277,52 @@ async def member(
     userPk: str,
     response: Response,
     db: Annotated[ReadDatabase, Depends(get_db)],
+    publication_cache: Annotated[PublicationCache, Depends(get_cache)],
     season: str | None = None,
     run: str = "current",
     if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ):
     async with db.snapshot() as conn:
         publication = await resolve(db, conn, season, run)
-        rows = await db.fetch(conn, "member_documents", (publication["run_id"], userPk))
-    if not rows:
-        raise PublicationNotFound()
-    try:
-        for row in rows:
-            RankingDocument.model_validate(row["document"])
-    except Exception:
-        # Invalid published contracts fail closed without exposing document contents.
-        raise ReadUnavailable() from None
     normalized_season = f"{publication['season_type']}-{publication['season_year']}"
+    meta = metadata(publication)
     etag = etag_for(
         publication["run_id"],
         {
             "userPk": userPk,
             "season": normalized_season,
             "run": publication["run_id"],
-            "stale": metadata(publication)["stale"],
+            "stale": meta["stale"],
             "isFinal": publication["is_final"],
         },
     )
     if cache(response, etag, if_none_match):
         return not_modified(etag)
-    return {"data": [r["document"] for r in rows], "meta": metadata(publication)}
+    cache_key = ("member", normalized_season, str(publication["run_id"]), userPk)
+
+    async def load_member():
+        async with db.snapshot() as conn:
+            rows = await db.fetch(
+                conn, "member_documents", (publication["run_id"], userPk)
+            )
+        if not rows:
+            raise PublicationNotFound()
+        documents = [row["document"] for row in rows]
+        for document in documents:
+            RankingDocument.model_validate(document)
+        return documents
+
+    def validate_member(documents):
+        if not isinstance(documents, list):
+            raise ValueError("invalid member documents")
+        for document in documents:
+            RankingDocument.model_validate(document)
+
+    try:
+        documents = await publication_cache.get(cache_key, load_member, validate_member)
+    except PublicationNotFound:
+        raise
+    except (CacheUnavailable, ValidationError, ValueError, TypeError):
+        # Invalid published contracts fail closed without exposing document contents.
+        raise ReadUnavailable() from None
+    return {"data": documents, "meta": meta}

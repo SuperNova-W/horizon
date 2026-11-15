@@ -56,9 +56,10 @@ def test_run_current_final_and_historical_published_run(api, database_url):
         ).status_code
         == 404
     )
-    historical = client.get(
+    historical_response = client.get(
         "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
-    ).json()
+    )
+    historical = historical_response.json()
     assert historical["meta"]["runId"] == "00000000-0000-0000-0000-000000000001"
     assert historical["meta"]["asOf"] != historical["meta"]["publishedAt"]
     assert historical["meta"]["stale"] is True
@@ -66,17 +67,25 @@ def test_run_current_final_and_historical_published_run(api, database_url):
         conn.execute(
             "UPDATE horizon_api.publication_runs SET published_at=now()-interval '8 days'+interval '1 second' WHERE run_id='00000000-0000-0000-0000-000000000001'"
         )
-    boundary = client.get(
-        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
-    ).json()
+    boundary_response = client.get(
+        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001",
+        headers={"If-None-Match": historical_response.headers["etag"]},
+    )
+    assert boundary_response.status_code == 200
+    assert boundary_response.headers["etag"] != historical_response.headers["etag"]
+    boundary = boundary_response.json()
     assert boundary["meta"]["stale"] is False
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute(
             "UPDATE horizon_api.publication_runs SET published_at=now()-interval '8 days'-interval '1 second' WHERE run_id='00000000-0000-0000-0000-000000000001'"
         )
-    beyond = client.get(
-        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001"
-    ).json()
+    beyond_response = client.get(
+        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000001",
+        headers={"If-None-Match": boundary_response.headers["etag"]},
+    )
+    assert beyond_response.status_code == 200
+    assert beyond_response.headers["etag"] != boundary_response.headers["etag"]
+    beyond = beyond_response.json()
     assert beyond["meta"]["stale"] is True
     runs = client.get("/api/v1/rankings/runs?season=FALL-2026").json()["data"]
     assert [r["runId"] for r in runs] == [
@@ -162,6 +171,12 @@ def test_etag_304_and_normalized_filters(api):
         headers={"If-None-Match": first.headers["etag"]},
     )
     assert cached.status_code == 304 and cached.content == b""
+
+    weak = client.get(
+        "/api/v1/rankings?season=FALL-2026&limit=2",
+        headers={"If-None-Match": f'W/{first.headers["etag"]}, "other"'},
+    )
+    assert weak.status_code == 304
     changed = client.get(
         "/api/v1/rankings?season=FALL-2026&limit=3",
         headers={"If-None-Match": first.headers["etag"]},
@@ -236,6 +251,60 @@ def test_rank_and_member_etags_track_final_metadata(api, database_url):
         )
 
 
+def test_warm_cache_follows_pointer_and_rechecks_removed_ledger(api, database_url):
+    client, _ = api
+    url = "/api/v1/rankings?season=FALL-2026&run=current&limit=1"
+    warm = client.get(url)
+    assert warm.status_code == 200
+    assert warm.json()["meta"]["runId"].endswith("0002")
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publications SET run_id='00000000-0000-0000-0000-000000000001' WHERE domain='ranking'"
+        )
+    advanced = client.get(url, headers={"If-None-Match": warm.headers["etag"]})
+    assert advanced.status_code == 200
+    assert advanced.headers["etag"] != warm.headers["etag"]
+    assert advanced.json()["meta"]["runId"].endswith("0001")
+    assert advanced.json()["data"][0]["overallScore"] == 77
+    # Restore the normal pointer before testing another request selector.
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.publications SET run_id='00000000-0000-0000-0000-000000000002' WHERE domain='ranking'"
+        )
+        ledger = conn.execute(
+            "DELETE FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id='00000000-0000-0000-0000-000000000002' RETURNING domain,run_id,season_type,season_year,as_of,published_at"
+        ).fetchone()
+    vanished = client.get(
+        "/api/v1/rankings?season=FALL-2026&run=00000000-0000-0000-0000-000000000002",
+        headers={"If-None-Match": warm.headers["etag"]},
+    )
+    assert vanished.status_code == 404
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO horizon_api.publication_runs (domain,run_id,season_type,season_year,as_of,published_at) VALUES (%s,%s,%s,%s,%s,%s)",
+            ledger,
+        )
+
+
+def test_invalid_member_payload_is_not_cached_and_recovery_works(api, database_url):
+    client, _ = api
+    url = "/api/v1/rankings/members/person-001?season=FALL-2026"
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        original = conn.execute(
+            "UPDATE horizon_api.ranking_member_detail SET document=document || '{\"privateContact\":\"hidden\"}'::jsonb WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND project_pk='project-a' RETURNING document - 'privateContact'"
+        ).fetchone()[0]
+    invalid = client.get(url)
+    assert invalid.status_code == 503
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE horizon_api.ranking_member_detail SET document=%s WHERE ranking_run_id='00000000-0000-0000-0000-000000000002' AND project_pk='project-a'",
+            (psycopg.types.json.Jsonb(original),),
+        )
+    recovered = client.get(url)
+    assert recovered.status_code == 200
+    assert "privateContact" not in recovered.text
+
+
 def test_bad_requests_and_missing_publication_use_typed_envelopes(api):
     client, _ = api
     bad = client.get("/api/v1/rankings?season=SUMMER-2026")
@@ -268,11 +337,29 @@ def test_read_only_anon_boundary_and_three_data_query_budget(api, database_url):
     response = client.get("/api/v1/rankings?season=FALL-2026&limit=2")
     assert response.status_code == 200 and len(calls) == 3
     calls.clear()
+    warm = client.get("/api/v1/rankings?season=FALL-2026&limit=2")
+    assert warm.status_code == 200 and len(calls) == 1 and calls == ["publications"]
+    calls.clear()
+    not_modified = client.get(
+        "/api/v1/rankings?season=FALL-2026&limit=2",
+        headers={"If-None-Match": warm.headers["etag"]},
+    )
+    assert not_modified.status_code == 304 and calls == ["publications"]
+    calls.clear()
     assert (
         client.get("/api/v1/rankings/members/person-001?season=FALL-2026").status_code
         == 200
     )
     assert len(calls) == 2
+    calls.clear()
+    member = client.get("/api/v1/rankings/members/person-001?season=FALL-2026")
+    assert member.status_code == 200 and calls == ["publications"]
+    calls.clear()
+    member_304 = client.get(
+        "/api/v1/rankings/members/person-001?season=FALL-2026",
+        headers={"If-None-Match": member.headers["etag"]},
+    )
+    assert member_304.status_code == 304 and calls == ["publications"]
     with psycopg.connect(database_url) as conn:
         conn.execute("SET ROLE anon")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
