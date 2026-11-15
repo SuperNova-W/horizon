@@ -33,6 +33,12 @@ from pipeline.database_target_guard import validate_local_test_database
     "postgresql://postgres@127.0.0.1:55476/horizon_t34_feature_fixture",
     "postgresql://postgres@127.0.0.1:55477/horizon_t34_boss_fixture",
     "postgresql://postgres@127.0.0.1:55478/horizon_t34_master_fixture",
+    "postgresql://postgres@127.0.0.1:55479/horizon_t54_feature",
+    "postgresql://postgres@127.0.0.1:55480/horizon_t54_boss",
+    "postgresql://postgres@127.0.0.1:55481/horizon_t54_master",
+    "postgresql://postgres@127.0.0.1:55482/horizon_t54_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55483/horizon_t54_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55484/horizon_t54_master_fixture",
 ])
 def test_reserved_disposable_pipeline_targets_are_accepted_without_connecting(monkeypatch, dsn):
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: pytest.fail("Validation must not connect."))

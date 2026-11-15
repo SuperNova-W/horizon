@@ -27,6 +27,12 @@ DISPOSABLE_TARGETS = {
     ("55473", "horizon_t34_feature"), ("55474", "horizon_t34_boss"),
     ("55475", "horizon_t34_master"), ("55476", "horizon_t34_feature_fixture"),
     ("55477", "horizon_t34_boss_fixture"), ("55478", "horizon_t34_master_fixture"),
+    ("55479", "horizon_t54_feature"),
+    ("55480", "horizon_t54_boss"),
+    ("55481", "horizon_t54_master"),
+    ("55482", "horizon_t54_feature_fixture"),
+    ("55483", "horizon_t54_boss_fixture"),
+    ("55484", "horizon_t54_master_fixture"),
 }
 T53_ACCEPTANCE_TARGETS = frozenset({
     ("55467", "horizon_t53_feature"), ("55468", "horizon_t53_boss"),
