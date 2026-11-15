@@ -502,3 +502,31 @@ The feature-local full fixture materialized40/40 assets and passed survey freshn
 T5.4 code082bd99d138fa8f9d4639dfd25fc64144c39d223 approved. Same-agent fixes bind matching output to the exact running project scope/task fingerprint and authoritative current-run SQL, reject foreign/missing/tampered provenance before writes, and keep winning completion rationales coherent. Final fixture test requires an injected guarded exact actor fixture; no hardcoded fallback. Master and Sol separately ran303 pipeline tests/zero skips plus Ruff/build on their own suite/fixture pairs. Master actual registered parsed PDF→T5.3→T5.4 runa740a2f5-cfd4-44d3-92eb-2fa0f3361a06 succeeded with two tasks/one match/two statuses; SQL confirms done1/uncertain vs unfinished0/none, explicit SOW owner retained and security-barrier view. Final test transitions the disposable project run to computed to exercise immutability; T5.8 still owns real publication lifecycle. Sol persistent run6c194d6b-09d5-4430-81bc-1ff15d87c31d, six assets/four checks and native horizontal CUA approved. No project publisher or whole weekly completion claim.
 
 Earlier294-review gate touched the feature fixture in one hardcoded test and was not accepted as all-own proof. Same Luna repaired it; independent final303 checks use only assigned actor pairs. No cross-actor cleanup was attempted. Master local canonical replays d88f43a/6fcd2c2/0c3b987 preserve survey registrations and other guards. Full-project integration remains open; all external boundaries synthetic and no live changes, hosting or remote writes.
+
+## T5.5 Engineering flow metrics — implementation complete, Root review pending (2026-11-14)
+
+Branch `t5-5-project-flow` is based on `77ae4041bcff196ca2b9d6d148e34adb7acc2cec`.
+It adds the seven live T5.5 PR-flow metrics to the shared `horizon_projects.project_metrics`
+schema and registers one real project calculation asset/check in group
+`12_project_metrics`. The writer follows the real T5.3 project run, validates all pinned source
+runs before replacing only its own keys, records per-row provenance and limitations, and commits
+all project/week rows atomically. It preserves peer-feature metric keys and leaves the project
+run `running`.
+
+Root policy is applied: complete source pins establish repository eligibility, but T1.1's
+latest-state PR/review rows cannot be historically pinned; exact event-time cutoffs and this
+limitation appear in private evidence. Full first calendar week, New York/DST elapsed time,
+current partial week, missing-source NULLs, true empty-source zeros and fail-closed malformed
+chronology are covered. The completeness check validates the project-run row, every current
+exact-season nonarchived project/week pair, all seven keys, finite nonnegative values and
+key-specific missing reasons. T1.1 project-roster history is not versioned, so subsequent check
+re-evaluation uses the current roster and fails visibly if it differs.
+
+`./nx run horizon-dag:check` passed build, Ruff and 361 tests with zero skips using own feature
+database `127.0.0.1:55501/horizon_t55_feature` and own fixture
+`127.0.0.1:55504/horizon_t55_feature_fixture`. The real registered Dagster fixture run
+`409a8ec7-3c9b-4cd9-af61-bf1f2acf00d2` persisted 14 rows for two projects across one week,
+passed independent SQL reconciliation/checks and stayed `running`. Regression coverage
+deliberately deleted a metric (integrity check failed), retried (row restored and peer sentinel
+preserved), verified whole-asset rollback, rejected a missing project run and accepted a valid
+empty season. No CUA review, live database, external source or publish/hosting action is claimed.

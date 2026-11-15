@@ -69,6 +69,7 @@ from .source import RepositoryConfig, authentik_users, gitea_repository
 from .ranking import RankingRun, RankingRunConfig, ranked_members, ranking_run
 from ..projects.assets import (ProjectRun, ProjectRunConfig, SowRunConfig, project_run,
                                sow_documents, sow_tasks, sow_task_matches, sow_task_status)
+from ..projects.metrics_flow_asset import project_flow_metrics, project_flow_metric_integrity
 from .survey import persist_survey_responses, survey_responses
 
 __all__ = [
@@ -135,4 +136,6 @@ __all__ = [
     "persist_survey_responses",
     "sow_task_matches",
     "sow_task_status",
+    "project_flow_metrics",
+    "project_flow_metric_integrity",
 ]

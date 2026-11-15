@@ -808,6 +808,23 @@ CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
 CREATE INDEX IF NOT EXISTS project_runs_season_idx
     ON horizon_projects.project_runs (season_type, season_year, as_of DESC);
 
+-- T5.5/T5.6/T5.7 share a long-format, feature-key-scoped metric table.
+-- Retrying one feature must preserve every other feature's keys for this run.
+CREATE TABLE IF NOT EXISTS horizon_projects.project_metrics (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    project_pk TEXT NOT NULL,
+    week_start DATE NOT NULL,
+    metric_key TEXT NOT NULL,
+    value DOUBLE PRECISION,
+    missing_reason TEXT,
+    evidence JSONB NOT NULL DEFAULT '{}',
+    PRIMARY KEY (run_id,project_pk,week_start,metric_key),
+    CHECK ((value IS NULL) = (missing_reason IS NOT NULL)),
+    CHECK (value IS NULL OR (value >= 0 AND value NOT IN ('NaN'::float8,'Infinity'::float8,'-Infinity'::float8)))
+);
+CREATE INDEX IF NOT EXISTS project_metrics_project_week_idx
+    ON horizon_projects.project_metrics (project_pk,week_start,metric_key,run_id);
+
 CREATE TABLE IF NOT EXISTS horizon_projects.sow_documents (
     sow_id TEXT PRIMARY KEY,
     project_pk TEXT NOT NULL,

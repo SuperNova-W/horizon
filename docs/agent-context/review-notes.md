@@ -1,5 +1,47 @@
 # Review notes: what was tested, what was found, what drifted from the spec
 
+## T5.5 — engineering flow metrics (2026-11-14)
+
+- Added seven exact live-scope keys to the shared, additive
+  `horizon_projects.project_metrics` table. The real registered
+  `horizon_projects/project_flow_metrics` asset follows T5.3's running project run and uses
+  T1.1's persisted PR/review tables. It replaces only its seven keys in one transaction, refuses
+  non-running retries, validates every pin before the delete, and leaves other feature keys and
+  history untouched.
+- New York Monday weeks are generated from the full calendar week containing `window_start`
+  through the week containing `as_of`. The current week ends at `as_of`; event counts use
+  `[week_start,end)`, while first-review observation uses `submitted_at <= as_of`. Durations
+  use UTC elapsed time across DST. If `as_of` is earlier in the same calendar week than a
+  midweek `window_start`, that containing partial week is still emitted; if `as_of` is in an
+  earlier calendar week, the project emits no weeks.
+- A complete pinned repository with no PRs is observed empty and produces count zeros plus the
+  key-specific median reasons. Any required repository with no pin makes all seven rows NULL
+  with `source_unavailable`. Malformed/wrong-repository/future pins and pre-creation review,
+  merge or close timestamps fail before feature replacement. Review qualification is limited to
+  APPROVED, REQUEST_CHANGES and COMMENT with a submitted timestamp and a different
+  case-folded login; self-review and uncounted states do not become observations.
+- T1.1 PR/review rows are latest-state and carry no historical source `run_id`. The project run
+  pins repository eligibility/provenance only; event times are cut off at `as_of`. Every
+  evidence row records this limitation. The source project roster and its `window_start` also
+  have no versioned project-run snapshot. Consequently, later re-evaluation of the completeness
+  check reconciles against the current exact-season nonarchived project roster; if that roster
+  changes, a missing/extra project-week will fail the check instead of claiming historical
+  roster reconstruction.
+- The SQL-backed integrity check verifies the project-run exists, exact project/week coverage,
+  exactly seven keys per pair, key-specific NULL reasons, finite/nonnegative values, and
+  source-pin provenance. A registered Dagster fixture materialized 14 rows for two projects and
+  one week; SQL reconciled 7 observed values and 7 NULL/source-unavailable values, the
+  independent check passed, a deliberately deleted metric failed the check, and retry restored
+  it while preserving a T5.6-like sentinel key. A separate valid empty season returned zero
+  rows; a missing project-run failed the check. A synthetic insert fault proved rollback.
+- The three-week fixture covers full-week behavior, boundary merge/close, unioned touched PRs,
+  late first review, self-review, excluded reviews and 169-hour DST. The worked Nov 2 example
+  independently asserts all seven requested values and reviewed/waiting/excluded denominators.
+  `./nx run horizon-dag:check` passed build, Ruff and 361 tests with zero skips on the
+  feature-owned 55501 suite DB and registered 55504 T4.5 fixture DB. Actual Dagster run:
+  `409a8ec7-3c9b-4cd9-af61-bf1f2acf00d2`; it remains `running`, as T5.8 owns later
+  project-run publication transitions. No live/external source was used.
+
 ## T4.2 — 2026-11-14
 
 - Added a reusable `MetricValue` dataclass and a shared metric-row replacement helper. The
