@@ -101,6 +101,12 @@ class PipelineSettings(BaseSettings):
         description=("Past-season backfill only: treat the season's archived projects and archived "
                      "Gitea repositories as active. Leave unset for the weekly run."),
     )
+    sow_dir: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("HORIZON_SOW_DIR"),
+        description=("With HORIZON_ROSTER_SOURCE=authentik: a folder of finalized SOW files plus "
+                     "sow_map.json (Gitea org -> file name), used until SOW upload (T5.2) is deployed."),
+    )
     roster_source: str = Field(
         default="peopleportal",
         validation_alias=AliasChoices("HORIZON_ROSTER_SOURCE"),

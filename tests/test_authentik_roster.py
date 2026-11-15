@@ -128,3 +128,20 @@ def test_include_archived_reports_a_past_seasons_repositories_as_active(monkeypa
         finally:
             monkeypatch.setattr(httpx, "Client", real)
     assert listed(weekly) is True and listed(backfill) is False
+
+
+def test_sow_folder_serves_mapped_files_in_the_t52_export_shape(tmp_path, monkeypatch):
+    import json
+    from pipeline import authentik_roster
+    from pipeline.project_sources import ProjectRow, ProjectSources
+    (tmp_path / "IonQ SOW.docx").write_bytes(b"PK fake docx bytes")
+    (tmp_path / "sow_map.json").write_text(json.dumps({"IonQFALL2026": "IonQ SOW.docx", "OldSPRING2026": "x.pdf"}))
+    project = ProjectRow("p1", "FALL", 2026, "IonQFALL2026", "IonQFALL2026", "IonQ", None, None, False)
+    monkeypatch.setitem(authentik_roster._PROJECTS_BY_SEASON, ("FALL", 2026),
+                        ProjectSources("FALL", 2026, "v", [project], [], datetime.now(timezone.utc)))
+    client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="t", sow_dir=str(tmp_path))
+    [row] = client.get_sows("FALL", 2026)
+    assert (row["project_pk"], row["file_name"], row["size_bytes"]) == ("p1", "IonQ SOW.docx", 18)
+    assert client.download_sow(row["download_url"]) == b"PK fake docx bytes"
+    with pytest.raises(Exception, match="not one of the mapped files"):
+        client.download_sow("https://sow-folder.invalid/secret.pdf")

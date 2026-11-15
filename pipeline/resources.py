@@ -1435,7 +1435,8 @@ def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
 
         return AuthentikRosterClient(authentik_url=resolved.authentik_url,
                                      authentik_token=resolved.authentik_api_token,
-                                     include_archived=resolved.include_archived)
+                                     include_archived=resolved.include_archived,
+                                     sow_dir=resolved.sow_dir)
     if source != "peopleportal":
         raise PipelineConfigError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
     return PeoplePortalClient(

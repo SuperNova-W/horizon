@@ -22,8 +22,11 @@ missing, never zero.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 
@@ -31,6 +34,9 @@ from .config import PipelineConfigError
 from .project_sources import PeoplePortalPayloadError, ProjectSources, parse_project_sources
 from .resources import PeoplePortalClient, PeoplePortalError
 
+SOW_CONTENT_TYPES = {".pdf": "application/pdf",
+                     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+_PROJECTS_BY_SEASON: dict[tuple[str, int], ProjectSources] = {}
 ROLE_MAPPING_VERSION = "authentik-direct-2026-11-v1"  # T3.1 rules 2026-11-v1, read without People Portal
 ROLE_ORDER = ["project_lead", "tech_lead", "engineer", "pm", "designer", "unknown"]
 
@@ -150,6 +156,10 @@ class AuthentikRosterClient(PeoplePortalClient):
     # Past-season backfill (HORIZON_INCLUDE_ARCHIVED): a finished season's teams
     # are archived afterwards but were active during that season.
     include_archived: bool = False
+    # SOW upload (T5.2) is not deployed. Until it is, finalized SOW files can be
+    # served from a folder: sow_dir holds the files and sow_map.json maps each
+    # project's Gitea org (Authentik group name) to its file name.
+    sow_dir: str | None = None
 
     def _client(self) -> httpx.Client:
         base = (self.authentik_url or "").strip().rstrip("/")
@@ -216,15 +226,60 @@ class AuthentikRosterClient(PeoplePortalClient):
                    "projects": [{**p, "archived": p["archived"] and not self.include_archived}
                                 for p in build_roster(details) if p["projectPk"] in selected]}
         try:
-            return parse_project_sources(payload, season_type, season_year, datetime.now(timezone.utc))
+            sources = parse_project_sources(payload, season_type, season_year, datetime.now(timezone.utc))
         except PeoplePortalPayloadError as exc:
             raise PeoplePortalError(str(exc)) from exc
+        _PROJECTS_BY_SEASON[(season_type, season_year)] = sources
+        return sources
+
+    def _sow_files(self) -> tuple[Path, dict[str, str]]:
+        folder = Path(self.sow_dir or "")
+        mapping = json.loads((folder / "sow_map.json").read_text(encoding="utf-8"))
+        if not isinstance(mapping, dict) or not all(isinstance(v, str) for v in mapping.values()):
+            raise PeoplePortalError("sow_map.json must map Gitea org names to SOW file names.")
+        return folder, mapping
 
     def get_sows(self, season_type: str, season_year: int) -> list[dict]:
-        return []  # SOW upload (T5.2) is not deployed: no project has a SOW yet.
+        """The season's SOWs from sow_dir, in People Portal's T5.2 export shape."""
+        if not self.sow_dir:
+            return []  # SOW upload (T5.2) is not deployed and no SOW folder is configured.
+        folder, mapping = self._sow_files()
+        projects = _PROJECTS_BY_SEASON.get((season_type, season_year)) or self.get_projects(season_type, season_year)
+        by_org = {p.gitea_org: p.project_pk for p in projects.projects}
+        rows = []
+        for org, file_name in sorted(mapping.items()):
+            if org not in by_org:
+                continue  # another semester's project
+            path = folder / file_name
+            content = path.read_bytes()
+            content_type = SOW_CONTENT_TYPES.get(path.suffix.lower())
+            if content_type is None:
+                raise PeoplePortalError(f"SOW {file_name} must be a PDF or DOCX.")
+            digest = hashlib.sha256(content).hexdigest()
+            rows.append({"sowId": f"sow-folder-{digest[:16]}", "projectPk": by_org[org],
+                         "seasonType": season_type, "seasonYear": season_year, "fileName": path.name,
+                         "contentType": content_type, "sha256": digest, "sizeBytes": len(content),
+                         "uploadedBy": "sow-folder-import",
+                         "uploadedAt": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
+                         "downloadUrl": f"https://sow-folder.invalid/{path.name}"})
+        from .projects.sow_breakdown import parse_sow_export
+
+        try:
+            return parse_sow_export(rows, season_type, season_year)
+        except ValueError as exc:
+            raise PeoplePortalError(str(exc)) from exc
 
     def download_sow(self, download_url: str, *, max_bytes: int = 15 * 1024 * 1024) -> bytes:
-        raise PeoplePortalError("No SOW downloads exist while the roster is read from Authentik.")
+        if not self.sow_dir:
+            raise PeoplePortalError("No SOW folder is configured.")
+        folder, mapping = self._sow_files()
+        name = download_url.rsplit("/", 1)[-1]
+        if name not in set(mapping.values()):
+            raise PeoplePortalError("SOW download is not one of the mapped files.")
+        data = (folder / name).read_bytes()
+        if len(data) > max_bytes:
+            raise PeoplePortalError("SOW file exceeds the configured size limit.")
+        return data
 
     def get_survey_responses(self, season_type: str, season_year: int) -> dict:
         # The survey (T3.2–T3.4) is not deployed: a valid, empty export.
