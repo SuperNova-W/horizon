@@ -3,14 +3,54 @@
 Importing this module does not load Dagster, source clients, or pipeline resources.
 """
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True, allow_inf_nan=False)
+
+
+FILE_TYPE_EVIDENCE_SCHEMA_VERSION = "language-extensions-v1"
+FILE_TYPE_EVIDENCE_CATEGORIES = {
+    ".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".java", ".sql", ".html", ".css",
+    "unknown", "extensionless",
+}
+
+
+class FileTypeEvidence(Contract):
+    schema_version: Literal["language-extensions-v1"] = Field(alias="schemaVersion")
+    status: Literal["available", "unavailable"]
+    missing_reason: str | None = Field(alias="missingReason")
+    extension_counts: dict[str, Annotated[int, Field(ge=0, strict=True)]] = Field(alias="extensionCounts")
+    total_eligible_source_lines: Annotated[int, Field(ge=0, strict=True)] | None = Field(alias="totalEligibleSourceLines")
+
+    @field_validator("extension_counts")
+    @classmethod
+    def validate_extension_counts(cls, counts):
+        if any(
+            key not in FILE_TYPE_EVIDENCE_CATEGORIES or isinstance(value, bool)
+            or not isinstance(value, int) or value < 0
+            for key, value in counts.items()
+        ):
+            raise ValueError("Invalid file type evidence counts.")
+        return counts
+
+    @model_validator(mode="after")
+    def validate_availability(self):
+        total = self.total_eligible_source_lines
+        if self.status == "available":
+            if total is None or total < 0 or self.missing_reason is not None or sum(self.extension_counts.values()) != total:
+                raise ValueError("Available file type evidence has inconsistent counts.")
+        elif total is not None or not self.missing_reason:
+            raise ValueError("Unavailable file type evidence must have a safe reason and null total.")
+        return self
+
+
+def validate_file_type_evidence(value: Any) -> dict[str, Any]:
+    return FileTypeEvidence.model_validate(value).model_dump(mode="json", by_alias=True)
 
 
 class RankingMember(Contract):

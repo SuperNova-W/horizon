@@ -13,6 +13,7 @@ from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
 from .projects import router as project_router
 from .routers import router
+from .lead_matching import router as lead_matching_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/api/v1/docs",
         openapi_url="/api/v1/openapi.json",
     )
+    application.state.settings = settings
 
     # Starlette's HTTPException also covers unknown routes and wrong methods,
     # so every error uses the same {"error": {...}} envelope.
@@ -106,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(router)
     application.include_router(project_router)
+    application.include_router(lead_matching_router)
 
     @application.get("/")
     def read_root():

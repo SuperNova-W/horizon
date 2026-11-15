@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
+from .read_models import validate_file_type_evidence
 
 from ..config import PipelineConfigError, get_pipeline_settings
 
@@ -75,6 +76,22 @@ def _published_ledger_matches(connection, run_id: str, run_row: tuple) -> None:
     ).fetchone()[0]
     if mismatch:
         raise AdminError("Published member identities do not match the frozen score rows.")
+    private = {(user, project): evidence for user, project, evidence in connection.execute(
+        "SELECT authentik_user_pk,project_pk,file_type_evidence FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s",
+        (run_id,),
+    ).fetchall()}
+    serving = {(user, project): evidence for user, project, evidence in connection.execute(
+        "SELECT authentik_user_pk,project_pk,file_type_evidence FROM horizon_api.ranking_leaderboard WHERE ranking_run_id=%s",
+        (run_id,),
+    ).fetchall()}
+    try:
+        if private.keys() != serving.keys() or any(
+            validate_file_type_evidence(private[key]) != validate_file_type_evidence(serving[key])
+            for key in private
+        ):
+            raise AdminError("Published file-type evidence does not match its frozen snapshot.")
+    except (TypeError, ValueError) as error:
+        raise AdminError("Published file-type evidence is malformed.") from error
 
 
 def finalize_ranking(connection: psycopg.Connection, ranking_run_id: str, by: str, *, replace: bool = False) -> FinalizeResult:

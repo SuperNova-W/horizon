@@ -20,6 +20,7 @@ import type {
   ProvisionalProjectHealthPeriods,
   ProvisionalProjectHealthResult,
 } from './provisional/project-health'
+import { extractLeadRequirements, matchLeads } from './lead-matching'
 
 export interface PublishedRankingsCapability {
   semesters: () => ReadOperation<DraftT62Semester[]>
@@ -64,6 +65,7 @@ export interface HorizonReadContractRegistry {
     options: ProvisionalProjectHealthOptions,
   ) => ReadOperation<ProvisionalProjectHealthList>
   project?: (projectId: string, periodId: string) => ReadOperation<ProvisionalProjectHealthResult>
+  leadMatching?: { extract: (sowText: string) => ReadOperation<{ skills: string[]; domains: string[] }>; candidates: (skills: string[], domains: string[], season?: string) => ReadOperation<import('./lead-matching').LeadMatchResponse> }
   healthHistory?: (
     projectId: string,
     cursor: string | null,
@@ -82,6 +84,7 @@ export const horizonReadContracts: HorizonReadContractRegistry = Object.freeze({
     shortlistCandidates: shortlistCandidatesOperation,
     member: publishedMemberOperation,
   }),
+  leadMatching: Object.freeze({ extract: extractLeadRequirements, candidates: matchLeads }),
 })
 
 /** Fictional contracts are never approved production contracts. */

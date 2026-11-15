@@ -13,6 +13,7 @@ from ..ranking import store
 from ..ranking.explanations import is_valid_stored
 from ..ranking.metrics_code import MetricValue
 from ..ranking.read_models import RankingDocument, public_explanation, public_metric_evidence
+from ..ranking.read_models import validate_file_type_evidence
 from ..ranking.rubric import Rubric
 from ..ranking.scoring import MemberScore, score_group
 from .ranking_explanations import validated_member_inputs
@@ -198,7 +199,17 @@ def _published_read_models_match(connection, run_id: str) -> tuple[bool, int, in
             continue
         valid_documents = valid_documents and parsed.ranking_run_id == run_id
         valid_documents = valid_documents and parsed.member.user_pk == user_pk and parsed.member.project_pk == project_pk
-    return leaders == expected and document_ids == expected and valid_documents, len(leaders), len(docs)
+    private_evidence = {(user, project): evidence for user, project, evidence in connection.execute("SELECT authentik_user_pk,project_pk,file_type_evidence FROM horizon_ranking.ranked_members WHERE ranking_run_id=%s",(run_id,)).fetchall()}
+    serving_evidence = {(user, project): evidence for user, project, evidence in connection.execute("SELECT authentik_user_pk,project_pk,file_type_evidence FROM horizon_api.ranking_leaderboard WHERE ranking_run_id=%s",(run_id,)).fetchall()}
+    capability_matches = private_evidence.keys() == serving_evidence.keys()
+    if capability_matches:
+        for key, value in private_evidence.items():
+            try:
+                capability_matches = capability_matches and validate_file_type_evidence(value) == validate_file_type_evidence(serving_evidence[key])
+            except (TypeError, ValueError):
+                capability_matches = False
+                break
+    return leaders == expected and document_ids == expected and valid_documents and capability_matches, len(leaders), len(docs)
 
 
 def _pointer_preserves_published_run(connection, run_id: str, pointer_id: str | None) -> bool:
@@ -292,7 +303,7 @@ def _document_rows(connection, run, rubric: Rubric):
         for item in validated_member_inputs(connection, run.ranking_run_id, rubric)
     }
     member_rows = connection.execute("""SELECT r.authentik_user_pk,r.project_pk,r.role,r.display_name,
-              r.role_title,r.project_name,r.comparison_group,r.tenure_semesters,
+              r.role_title,r.project_name,r.comparison_group,r.tenure_semesters,r.file_type_evidence,
               s.buckets,s.overall_score,s.coverage,s.status,s.rank_in_group,s.ranked_in_group,s.explanation
            FROM horizon_ranking.ranked_members r JOIN horizon_ranking.member_scores s
              USING (ranking_run_id,authentik_user_pk,project_pk)
@@ -322,7 +333,8 @@ def _document_rows(connection, run, rubric: Rubric):
         metrics_by_member[(user,project)][key] = (raw, percentile, group_size, reason, dict(evidence or {}))
     docs, leaders = [], []
     for row in member_rows:
-        (user,project,role,name,title,project_name,group,tenure,buckets,overall,coverage,status,rank,ranked_count,explanation) = row
+        (user,project,role,name,title,project_name,group,tenure,file_type_evidence,buckets,overall,coverage,status,rank,ranked_count,explanation) = row
+        file_type_evidence = validate_file_type_evidence(file_type_evidence)
         spec = rubric.roles[role]
         expected_bucket_keys = {bucket.key for bucket in spec.buckets}
         expected_input = explanation_inputs.get((user, project))
@@ -362,7 +374,7 @@ def _document_rows(connection, run, rubric: Rubric):
         docs.append((run.ranking_run_id,user,project,Jsonb(document)))
         bucket_scores = {key:(value or {}).get("score") for key,value in (buckets or {}).items()}
         leaders.append((run.ranking_run_id,run.season_type,run.season_year,run.as_of,user,project,name,
-            project_name,role,group,group_label,status,overall,coverage,rank,ranked_count,tenure,Jsonb(bucket_scores)))
+            project_name,role,group,group_label,status,overall,coverage,rank,ranked_count,tenure,Jsonb(bucket_scores),Jsonb(file_type_evidence)))
     return leaders, docs
 
 
@@ -435,7 +447,7 @@ def publish_ranking(
                     cursor.executemany("""INSERT INTO horizon_api.ranking_leaderboard
                       (ranking_run_id,season_type,season_year,as_of,authentik_user_pk,project_pk,display_name,project_name,
                        role,comparison_group,comparison_group_label,status,overall_score,coverage,rank_in_group,ranked_in_group,
-                       tenure_semesters,bucket_scores) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       tenure_semesters,bucket_scores,file_type_evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                        leaders[offset:offset+500])
                 for offset in range(0,len(docs),500):
                     cursor.executemany("""INSERT INTO horizon_api.ranking_member_detail

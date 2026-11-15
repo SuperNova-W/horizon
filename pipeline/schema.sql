@@ -632,6 +632,7 @@ CREATE TABLE IF NOT EXISTS horizon_api.ranking_leaderboard (
     ranked_in_group INT,
     tenure_semesters INT NOT NULL,
     bucket_scores JSONB NOT NULL,
+    file_type_evidence JSONB NOT NULL DEFAULT '{"schemaVersion":"language-extensions-v1","status":"unavailable","missingReason":"legacy_snapshot","extensionCounts":{},"totalEligibleSourceLines":null}'::jsonb,
     PRIMARY KEY (ranking_run_id, authentik_user_pk, project_pk)
 );
 CREATE INDEX IF NOT EXISTS ranking_leaderboard_list
@@ -639,6 +640,7 @@ CREATE INDEX IF NOT EXISTS ranking_leaderboard_list
        (ranking_run_id, role, comparison_group, status, rank_in_group);
 CREATE INDEX IF NOT EXISTS ranking_leaderboard_member
     ON horizon_api.ranking_leaderboard (authentik_user_pk, as_of DESC);
+ALTER TABLE horizon_api.ranking_leaderboard ADD COLUMN IF NOT EXISTS file_type_evidence JSONB NOT NULL DEFAULT '{"schemaVersion":"language-extensions-v1","status":"unavailable","missingReason":"legacy_snapshot","extensionCounts":{},"totalEligibleSourceLines":null}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS horizon_api.ranking_member_detail (
     ranking_run_id UUID NOT NULL,
@@ -714,8 +716,10 @@ CREATE TABLE IF NOT EXISTS horizon_ranking.ranked_members (
     tenure_semesters INT NOT NULL,
     window_start DATE NOT NULL,
     window_end DATE NOT NULL,
+    file_type_evidence JSONB NOT NULL DEFAULT '{"schemaVersion":"language-extensions-v1","status":"unavailable","missingReason":"legacy_snapshot","extensionCounts":{},"totalEligibleSourceLines":null}'::jsonb,
     PRIMARY KEY (ranking_run_id, authentik_user_pk, project_pk)
 );
+ALTER TABLE horizon_ranking.ranked_members ADD COLUMN IF NOT EXISTS file_type_evidence JSONB NOT NULL DEFAULT '{"schemaVersion":"language-extensions-v1","status":"unavailable","missingReason":"legacy_snapshot","extensionCounts":{},"totalEligibleSourceLines":null}'::jsonb;
 
 -- Long format, one row per member per metric per run, so a new metric needs
 -- no migration. A missing value is NULL with a reason, never 0. percentile is

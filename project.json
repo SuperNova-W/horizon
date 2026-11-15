@@ -48,6 +48,14 @@
         "cwd": "{projectRoot}"
       }
     },
+    "test-t69": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install-deps"],
+      "options": {
+        "command": ".venv/bin/python -m pytest -q tests/test_t69_file_type_snapshot_db.py",
+        "cwd": "{projectRoot}"
+      }
+    },
     "check": {
       "executor": "nx:run-commands",
       "dependsOn": [

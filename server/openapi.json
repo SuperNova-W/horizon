@@ -1076,6 +1076,160 @@
         }
       }
     },
+    "/api/v1/lead-matching": {
+      "post": {
+        "tags": [
+          "lead-matching"
+        ],
+        "summary": "Extract",
+        "operationId": "extract_api_v1_lead_matching_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lead-matching/candidates": {
+      "post": {
+        "tags": [
+          "lead-matching"
+        ],
+        "summary": "Candidates",
+        "operationId": "candidates_api_v1_lead_matching_candidates_post",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Read Root",
@@ -1171,6 +1325,223 @@
         ],
         "title": "AppliedOverride"
       },
+      "CandidateContext": {
+        "properties": {
+          "season": {
+            "type": "string",
+            "title": "Season"
+          },
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          },
+          "projectPk": {
+            "type": "string",
+            "title": "Projectpk"
+          },
+          "projectName": {
+            "type": "string",
+            "title": "Projectname"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "engineer",
+              "tech_lead"
+            ],
+            "title": "Role"
+          },
+          "comparisonGroup": {
+            "type": "string",
+            "title": "Comparisongroup"
+          },
+          "comparisonGroupLabel": {
+            "type": "string",
+            "title": "Comparisongrouplabel"
+          },
+          "eligibility": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "engineer",
+                  "tech_lead"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligibility"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "rankInGroup": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingroup"
+          },
+          "rankedInGroup": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankedingroup"
+          },
+          "fileTypeEvidence": {
+            "$ref": "#/components/schemas/FileTypeEvidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "season",
+          "runId",
+          "asOf",
+          "publishedAt",
+          "projectPk",
+          "projectName",
+          "role",
+          "comparisonGroup",
+          "comparisonGroupLabel",
+          "eligibility",
+          "score",
+          "rankInGroup",
+          "rankedInGroup",
+          "fileTypeEvidence"
+        ],
+        "title": "CandidateContext"
+      },
+      "CandidateRequest": {
+        "properties": {
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Skills"
+          },
+          "domains": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "skills",
+          "domains"
+        ],
+        "title": "CandidateRequest"
+      },
+      "CandidateResponse": {
+        "properties": {
+          "currentPublication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentPublication"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/LeadCandidate"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currentPublication",
+          "data",
+          "skills",
+          "domains"
+        ],
+        "title": "CandidateResponse"
+      },
+      "CurrentPublication": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "publishedAt"
+        ],
+        "title": "CurrentPublication"
+      },
       "Envelope_list_RunOption__": {
         "properties": {
           "data": {
@@ -1223,6 +1594,110 @@
           "message"
         ],
         "title": "ErrorDetail"
+      },
+      "ExtractionRequest": {
+        "properties": {
+          "sowText": {
+            "type": "string",
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Sowtext"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sowText"
+        ],
+        "title": "ExtractionRequest"
+      },
+      "ExtractionResponse": {
+        "properties": {
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Skills"
+          },
+          "domains": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "skills",
+          "domains"
+        ],
+        "title": "ExtractionResponse"
+      },
+      "FileTypeEvidence": {
+        "properties": {
+          "schemaVersion": {
+            "type": "string",
+            "title": "Schemaversion"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "extensionCounts": {
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "object",
+            "title": "Extensioncounts"
+          },
+          "totalEligibleSourceLines": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totaleligiblesourcelines"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "status",
+          "missingReason",
+          "extensionCounts",
+          "totalEligibleSourceLines"
+        ],
+        "title": "FileTypeEvidence"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1396,6 +1871,122 @@
           "page"
         ],
         "title": "HistoryList"
+      },
+      "LeadCandidate": {
+        "properties": {
+          "userPk": {
+            "type": "string",
+            "title": "Userpk"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "eligibilityContexts": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateContext"
+            },
+            "type": "array",
+            "title": "Eligibilitycontexts"
+          },
+          "scoreContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latestMissingScoreContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidenceContext": {
+            "$ref": "#/components/schemas/CandidateContext"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "matchedSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matchedskills"
+          },
+          "noObservedSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Noobservedskills"
+          },
+          "unverifiedSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unverifiedskills"
+          },
+          "domainsUnverified": {
+            "type": "boolean",
+            "title": "Domainsunverified"
+          },
+          "canonicalSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Canonicalskills"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Domains"
+          },
+          "domainEvidence": {
+            "type": "string",
+            "const": "unverified",
+            "title": "Domainevidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userPk",
+          "name",
+          "eligibilityContexts",
+          "scoreContext",
+          "latestMissingScoreContext",
+          "evidenceContext",
+          "fit",
+          "matchedSkills",
+          "noObservedSkills",
+          "unverifiedSkills",
+          "domainsUnverified",
+          "canonicalSkills",
+          "domains",
+          "domainEvidence"
+        ],
+        "title": "LeadCandidate"
       },
       "MatchedPr": {
         "properties": {

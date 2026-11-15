@@ -19,6 +19,7 @@ from .members import ProjectMemberRow, ProjectRow, RankedMember
 from .rubric import LoadedRubric
 from .sources import CompleteRun
 from .metrics_code import CODE_TENURE_METRIC_KEYS, MetricValue
+from .file_type_evidence import collect_members_file_type_evidence
 
 
 class RubricChangedError(RuntimeError):
@@ -421,6 +422,10 @@ def replace_ranked_members(
             f"Cannot snapshot members for ranking run {ranking_run_id!r}: "
             "the run is missing or no longer running."
         )
+    run = read_ranking_run_by_id(connection, ranking_run_id)
+    if run is None:
+        raise RuntimeError("Ranking run disappeared before capability snapshot.")
+    evidence = collect_members_file_type_evidence(connection, run, members)
     connection.execute(
         "DELETE FROM horizon_ranking.ranked_members WHERE ranking_run_id = %s",
         (ranking_run_id,),
@@ -442,8 +447,8 @@ def replace_ranked_members(
             INSERT INTO horizon_ranking.ranked_members (
                 ranking_run_id, authentik_user_pk, project_pk, role, display_name,
                 role_title, project_name, comparison_group, tenure_semesters,
-                window_start, window_end
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                window_start, window_end, file_type_evidence
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             [
                 (
@@ -451,8 +456,9 @@ def replace_ranked_members(
                     member.role, member.display_name, member.role_title,
                     member.project_name, member.comparison_group,
                     member.tenure_semesters, member.window_start, member.window_end,
+                    Jsonb(evidence[index]),
                 )
-                for member in members
+                for index, member in enumerate(members)
             ],
         )
     return len(members)

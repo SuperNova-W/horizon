@@ -8,11 +8,12 @@ import {
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { loadMember, loadProject, loadProjects, loadRankings, loadShortlist } from './route-loaders'
+import { loadLeadMatching, loadMember, loadProject, loadProjects, loadRankings, loadShortlist } from './route-loaders'
 
 const RankingsPage = lazy(() => loadRankings().then((module) => ({ default: module.RankingsPage })))
 const ShortlistPage = lazy(() => loadShortlist().then((module) => ({ default: module.ShortlistPage })))
 const ProjectPage = lazy(() => loadProject().then((module) => ({ default: module.ProjectPage })))
+const LeadMatchingPage = lazy(() => loadLeadMatching().then((module) => ({ default: module.LeadMatchingPage })))
 const ProjectsPage = lazy(() => loadProjects().then((module) => ({ default: module.ProjectsPage })))
 
 export interface HorizonRoute {
@@ -56,6 +57,7 @@ export const horizonRoutes: readonly HorizonRoute[] = [
     navigation: { icon: ChartNoAxesCombined, description: 'Projects & progress' },
   },
   { path: '/project-health', title: 'Projects', element: <PortfolioProjects /> },
+  { path: '/projects/lead-matching', preload: loadLeadMatching, title: 'Tech lead matching', element: <LeadMatchingPage /> },
   {
     path: '/insights',
     title: 'Insights',
