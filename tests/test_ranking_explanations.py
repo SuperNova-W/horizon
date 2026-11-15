@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from types import SimpleNamespace
@@ -100,6 +101,29 @@ def test_input_hash_is_canonical_and_shape_excludes_identity_and_source_evidence
     assert not any(key in repr(first) for key in ("userPk", "projectPk", "Alice", "respondent", "email", "evidence"))
 
 
+def test_numeric_inputs_reject_booleans_without_rejecting_integer_or_float_scores():
+    raw = _input()
+    parsed = ExplanationInput.model_validate(raw)
+    assert parsed.buckets["delivery"].weight == 40.0
+    assert parsed.buckets["delivery"].score == 70.0
+    assert parsed.buckets["delivery"].metrics[0].raw_value == 0.75
+
+    invalid_paths = (
+        ("overall_score",), ("coverage",), ("comparison_group_size",),
+        ("buckets", "delivery", "weight"), ("buckets", "delivery", "score"),
+        ("buckets", "delivery", "metrics", 0, "raw_value"),
+        ("buckets", "delivery", "metrics", 0, "percentile"),
+    )
+    for path in invalid_paths:
+        candidate = copy.deepcopy(raw)
+        target = candidate
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = True
+        with pytest.raises(ValidationError):
+            ExplanationInput.model_validate(candidate)
+
+
 def test_tool_output_is_strict_and_enforces_word_and_bucket_limits():
     output = _valid_output()
     assert ExplanationToolOutput.model_validate(output).for_buckets({"delivery", "collaboration"})
@@ -138,6 +162,31 @@ def test_invalid_response_retries_once_then_uses_deterministic_fallback():
     assert result["data_gaps"] == ["no_sow"]
     assert set(result["bucket_notes"]) == {"delivery", "collaboration"}
     assert is_valid_stored(result, bucket_keys={"delivery", "collaboration"}, input_sha256="b" * 64)
+
+
+@pytest.mark.parametrize("provider_failures", [False, True])
+def test_long_valid_comparison_label_never_breaks_deterministic_fallback(provider_failures):
+    raw = _input()
+    raw["comparison_group_label"] = "Engineers on " + " ".join(["LongProjectName"] * 150)
+    input_data, digest = canonical_input(raw, set(raw["buckets"]))
+    client = _Client([{"summary": "malformed"}, {"summary": "still malformed"}])
+    result = explain_one(
+        input_data,
+        digest,
+        set(input_data["buckets"]),
+        requested_model="requested-model",
+        api_key="recorded-test-key" if provider_failures else None,
+        client_factory=lambda _key: client,
+        sleep=lambda _: None,
+    )
+    assert result["generated"] is False
+    assert result["model"] == "deterministic-fallback"
+    assert result["input_sha256"] == digest
+    assert len(result["summary"].split()) <= 120
+    assert all(len(note.split()) <= 40 for note in result["bucket_notes"].values())
+    assert len(result["data_gaps"]) <= 32
+    assert all(len(gap.split()) <= 40 for gap in result["data_gaps"])
+    assert client.call_count == (2 if provider_failures else 0)
 
 
 def test_client_initialization_failure_falls_back_without_a_provider_request():

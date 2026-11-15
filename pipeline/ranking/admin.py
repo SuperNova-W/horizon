@@ -89,6 +89,18 @@ def finalize_ranking(connection: psycopg.Connection, ranking_run_id: str, by: st
     except (ValueError, TypeError, AttributeError) as error:
         raise AdminError("--ranking-run-id must be a ranking run UUID.") from error
 
+    # A non-locking scope read lets every finalization path acquire the same
+    # semester advisory lock before taking any ranking_runs row lock.  Taking
+    # the target row first deadlocks when a retry holds it while a replacement
+    # holds the advisory lock and then tries to clear that target as current.
+    scope = connection.execute(
+        "SELECT season_type,season_year FROM horizon_ranking.ranking_runs WHERE ranking_run_id=%s",
+        (run_id,),
+    ).fetchone()
+    if scope is None:
+        raise AdminError("Ranking run does not exist.")
+    _lock_season(connection, scope[0], scope[1])
+
     run = connection.execute(
         """SELECT season_type,season_year,as_of,published_at,status,is_final,finalized_at,finalized_by
            FROM horizon_ranking.ranking_runs WHERE ranking_run_id=%s FOR UPDATE""",
@@ -97,9 +109,10 @@ def finalize_ranking(connection: psycopg.Connection, ranking_run_id: str, by: st
     if run is None:
         raise AdminError("Ranking run does not exist.")
     season_type, season_year, as_of, published_at, status, is_final, finalized_at, finalized_by = run
+    if (season_type, season_year) != scope:
+        raise AdminError("Ranking run semester changed while finalization was starting; retry the operation.")
     if status != "published":
         raise AdminError("Only an actually published ranking run can be finalized.")
-    _lock_season(connection, season_type, season_year)
     _published_ledger_matches(connection, run_id, run[:4])
     pointer = connection.execute(
         """SELECT run_id,as_of,published_at FROM horizon_api.publications

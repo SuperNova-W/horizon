@@ -11,9 +11,10 @@ from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
+from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from ..anthropic_factory import create_anthropic_client
 
@@ -28,11 +29,22 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
 
 
+def _strict_number(value: Any) -> float:
+    # JSON booleans are Python ints, but never valid numeric score inputs.
+    # Decimal is included because psycopg returns NUMERIC columns as Decimal.
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise ValueError("numeric explanation input must be an integer or float")
+    return float(value)
+
+
+StrictNumber = Annotated[float, BeforeValidator(_strict_number)]
+
+
 class ExplanationMetricInput(StrictModel):
     label: str = Field(min_length=1)
     unit: str = Field(min_length=1)
-    raw_value: float | None
-    percentile: float | None = Field(ge=0, le=100)
+    raw_value: StrictNumber | None
+    percentile: StrictNumber | None = Field(ge=0, le=100)
     missing_reason: str | None
 
     @field_validator("missing_reason")
@@ -45,18 +57,18 @@ class ExplanationMetricInput(StrictModel):
 
 class ExplanationBucketInput(StrictModel):
     label: str = Field(min_length=1)
-    weight: float = Field(ge=0, le=100)
-    score: float | None = Field(ge=0, le=100)
+    weight: StrictNumber = Field(ge=0, le=100)
+    score: StrictNumber | None = Field(ge=0, le=100)
     metrics: list[ExplanationMetricInput]
 
 
 class ExplanationInput(StrictModel):
     role: Literal["engineer", "tech_lead"]
     comparison_group_label: str = Field(min_length=1)
-    comparison_group_size: int = Field(ge=1)
+    comparison_group_size: int = Field(strict=True, ge=1)
     status: Literal["ranked", "insufficient_data", "group_too_small"]
-    overall_score: float | None = Field(ge=0, le=100)
-    coverage: float = Field(ge=0, le=1)
+    overall_score: StrictNumber | None = Field(ge=0, le=100)
+    coverage: StrictNumber = Field(ge=0, le=1)
     buckets: dict[str, ExplanationBucketInput]
 
     @model_validator(mode="after")
@@ -122,7 +134,10 @@ def word_count(value: str) -> int:
 def _fallback(input_data: dict, input_sha256: str, requested_model: str) -> dict:
     score = input_data["overall_score"]
     score_text = "no overall score was calculated" if score is None else f"an overall score of {score:.2f}"
-    group = input_data["comparison_group_label"]
+    group_words = input_data["comparison_group_label"].split()
+    group = " ".join(group_words[:24])
+    if len(group_words) > 24:
+        group += " …"
     summary = (
         f"This member has {score_text} in the {group} comparison group. "
         f"Coverage is {input_data['coverage']:.0%}. "

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -230,3 +231,86 @@ def test_finalization_is_idempotent_and_replace_preserves_weekly_and_immutable_h
                                    ([run for run in (run_a, run_b, run_unpublished) if run],))
                 connection.execute("DELETE FROM horizon_ranking.ranking_runs WHERE ranking_run_id=ANY(%s::uuid[])",
                                    ([run for run in (run_a, run_b, run_unpublished) if run],))
+
+
+def test_concurrent_same_season_retry_and_replace_use_one_lock_order(monkeypatch):
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    PostgresResource(database_url=url).ensure_schema()
+    year = 82000 + uuid4().int % 1000
+    run_a = run_b = None
+    barrier = threading.Barrier(2)
+    original_lock = admin_module._lock_season
+    outcomes = []
+    try:
+        with psycopg.connect(url) as connection:
+            run_a, as_of_a, published_a = _seed_published(
+                connection, dagster_id=str(uuid4()), season_year=year, rows=[]
+            )
+            run_b, _as_of_b, _published_b = _seed_published(
+                connection, dagster_id=str(uuid4()), season_year=year, rows=[]
+            )
+            connection.execute(
+                """INSERT INTO horizon_api.publications
+                     (domain,season_type,season_year,run_id,as_of,published_at)
+                   VALUES ('ranking','FALL',%s,%s,%s,%s)""",
+                (year, run_a, as_of_a, published_a),
+            )
+            weekly_before = (run_a, as_of_a, published_a)
+            first = finalize_ranking(connection, run_a, "first-actor")
+
+        def synchronized_lock(connection, season_type, season_year):
+            barrier.wait(timeout=5)
+            return original_lock(connection, season_type, season_year)
+
+        monkeypatch.setattr(admin_module, "_lock_season", synchronized_lock)
+
+        def run_operation(label, target, replace):
+            try:
+                with psycopg.connect(url) as connection:
+                    connection.execute("SET statement_timeout='8000ms'")
+                    result = finalize_ranking(connection, target, label, replace=replace)
+                outcomes.append((label, result, None))
+            except Exception as error:  # captured and asserted on the parent thread
+                outcomes.append((label, None, error))
+
+        retry = threading.Thread(target=run_operation, args=("retry-actor", run_a, False))
+        replacement = threading.Thread(target=run_operation, args=("replacement-actor", run_b, True))
+        retry.start()
+        replacement.start()
+        retry.join(timeout=12)
+        replacement.join(timeout=12)
+        assert not retry.is_alive() and not replacement.is_alive(), "finalization workers did not finish before timeout"
+        assert len(outcomes) == 2
+        assert not any(isinstance(error, psycopg.errors.DeadlockDetected) for _, _, error in outcomes)
+        assert all(error is None or isinstance(error, AdminError) for _, _, error in outcomes)
+
+        with psycopg.connect(url) as connection:
+            finals = connection.execute(
+                "SELECT ranking_run_id::text FROM horizon_ranking.ranking_runs WHERE season_type='FALL' AND season_year=%s AND is_final",
+                (year,),
+            ).fetchall()
+            assert len(finals) == 1
+            pointer = connection.execute(
+                "SELECT run_id,as_of,published_at,previous_run_id FROM horizon_api.publications WHERE domain='ranking_final' AND season_type='FALL' AND season_year=%s",
+                (year,),
+            ).fetchone()
+            assert pointer is not None and pointer[0] == finals[0][0]
+            old_metadata = connection.execute(
+                "SELECT finalized_by,finalized_at FROM horizon_ranking.ranking_runs WHERE ranking_run_id=%s",
+                (run_a,),
+            ).fetchone()
+            assert old_metadata == ("first-actor", first.finalized_at)
+            weekly = connection.execute(
+                "SELECT run_id,as_of,published_at FROM horizon_api.publications WHERE domain='ranking' AND season_type='FALL' AND season_year=%s",
+                (year,),
+            ).fetchone()
+            assert weekly == weekly_before
+    finally:
+        monkeypatch.setattr(admin_module, "_lock_season", original_lock)
+        if run_a or run_b:
+            with psycopg.connect(url) as connection:
+                connection.execute("DELETE FROM horizon_api.publications WHERE season_type='FALL' AND season_year=%s AND domain IN ('ranking','ranking_final')", (year,))
+                connection.execute("DELETE FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=ANY(%s::text[])", ([run for run in (run_a, run_b) if run],))
+                connection.execute("DELETE FROM horizon_ranking.member_scores WHERE ranking_run_id=ANY(%s::uuid[])", ([run for run in (run_a, run_b) if run],))
+                connection.execute("DELETE FROM horizon_ranking.ranked_members WHERE ranking_run_id=ANY(%s::uuid[])", ([run for run in (run_a, run_b) if run],))
+                connection.execute("DELETE FROM horizon_ranking.ranking_runs WHERE ranking_run_id=ANY(%s::uuid[])", ([run for run in (run_a, run_b) if run],))

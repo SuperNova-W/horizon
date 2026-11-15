@@ -32,7 +32,18 @@ column, the existing Anthropic factory and `public_explanation` allowlist.
   target run's final metadata, the old run's `is_final` on `--replace`, and the single
   `ranking_final` pointer. Same-target retries preserve the original actor/time. Ranking
   publication timestamps, documents, ledger rows, weekly current pointer, and replaced-run
-  provenance remain unchanged.
+  provenance remain unchanged. Every path reads the immutable semester scope without a row
+  lock, takes the semester advisory lock, and only then locks/revalidates candidate rows so
+  retries and replacements share one lock order.
+- Numeric explanation inputs accept integer, float, and database `Decimal` values, normalize
+  them to floats, and reject booleans or string coercion before provider work or explanation
+  writes. The deterministic fallback shortens only the prose reference to long comparison
+  labels; the canonical input and hash keep the full original label.
+- Both the blocking explanation integrity check and the publisher call the same canonical
+  member-input builder. The publisher rebuilds and verifies every explanation hash and exact
+  role bucket set inside its publication transaction before writing serving rows, the immutable
+  ledger, or pointer. A direct publisher subset therefore retains this guard even when its
+  upstream check is not selected.
 - `compare` aligns rows by full Authentik user PK and project PK. NULL scores/ranks remain
   unavailable; added and removed identities are explicit. CSV uses `csv.writer` with formula
   guarding; Markdown escapes table-sensitive text. Output names default to a concrete

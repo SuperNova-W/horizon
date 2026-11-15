@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from pipeline.assets.ranking_scores import (_published_read_models_match, _score_integrity_report,
     member_score_integrity, member_scores, publish_ranking, ranking_publication_integrity)
 from pipeline.assets.persistence import feature_store_schema
+from pipeline.assets import ranking_explanations as explanation_assets
 from pipeline.assets.ranking_explanations import member_explanation_integrity, member_explanations
 from pipeline.ranking.explanations import is_valid_stored
 from pipeline.ranking.rubric import load_rubric
@@ -376,6 +377,112 @@ def test_real_dagster_scores_and_publishes_immutable_history_atomically():
         assert connection.execute("SELECT count(*) FROM horizon_api.ranking_member_detail WHERE ranking_run_id=%s",(run_c,)).fetchone()[0] == 0
         assert connection.execute("SELECT count(*) FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s",(run_c,)).fetchone()[0] == 0
         assert connection.execute("SELECT status FROM horizon_ranking.ranking_runs WHERE ranking_run_id=%s",(run_c,)).fetchone()[0] == "failed"
+
+
+def test_boolean_bucket_score_stops_before_explanation_provider_or_write(monkeypatch):
+    url = _database()
+    PostgresResource(database_url=url).ensure_schema()
+    dagster_id = str(uuid4())
+    season_year = 2200 + uuid4().int % 100_000
+    with psycopg.connect(url) as connection:
+        run_id, _, _ = _seed_run(connection, dagster_id, suffix=f"bool-{uuid4().hex[:6]}", season_year=season_year)
+    scored = _run_score_asset(dagster_id, url)
+    assert scored.success
+    with psycopg.connect(url) as connection:
+        row = connection.execute(
+            "SELECT buckets,overall_score,coverage FROM horizon_ranking.member_scores WHERE ranking_run_id=%s ORDER BY authentik_user_pk LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        bucket_key = next(iter(row[0]))
+        connection.execute(
+            "UPDATE horizon_ranking.member_scores SET buckets=jsonb_set(buckets,ARRAY[%s,'score'],'true'::jsonb) WHERE ranking_run_id=%s AND authentik_user_pk=(SELECT authentik_user_pk FROM horizon_ranking.member_scores WHERE ranking_run_id=%s ORDER BY authentik_user_pk LIMIT 1)",
+            (bucket_key, run_id, run_id),
+        )
+        before = connection.execute(
+            "SELECT overall_score,coverage,status,explanation FROM horizon_ranking.member_scores WHERE ranking_run_id=%s ORDER BY authentik_user_pk",
+            (run_id,),
+        ).fetchall()
+
+    calls = []
+    monkeypatch.setattr(explanation_assets, "explain_many", lambda *args, **kwargs: calls.append(1))
+    explained = _run_explanations_only(dagster_id, url)
+    assert not explained.success
+    assert calls == []
+    with psycopg.connect(url) as connection:
+        after = connection.execute(
+            "SELECT overall_score,coverage,status,explanation FROM horizon_ranking.member_scores WHERE ranking_run_id=%s ORDER BY authentik_user_pk",
+            (run_id,),
+        ).fetchall()
+    assert after == before
+
+
+def test_corrupt_explanation_hash_blocks_job_and_direct_publisher_atomically():
+    url = _database()
+    PostgresResource(database_url=url).ensure_schema()
+    dagster_id = str(uuid4())
+    season_year = 2200 + uuid4().int % 100_000
+    prior_pointer = f"preserved-{uuid4()}"
+    prior_as_of = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    prior_published = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    with psycopg.connect(url) as connection:
+        run_id, _, _ = _seed_run(connection, dagster_id, suffix=f"hash-{uuid4().hex[:6]}", season_year=season_year)
+        connection.execute(
+            """INSERT INTO horizon_api.publications
+                 (domain,season_type,season_year,run_id,as_of,published_at)
+               VALUES ('ranking','FALL',%s,%s,%s,%s)""",
+            (season_year, prior_pointer, prior_as_of, prior_published),
+        )
+        connection.execute("DROP TRIGGER IF EXISTS corrupt_t46_explanation_hash ON horizon_ranking.member_scores")
+        connection.execute("DROP FUNCTION IF EXISTS horizon_ranking.corrupt_t46_explanation_hash()")
+        connection.execute(
+            """CREATE FUNCTION horizon_ranking.corrupt_t46_explanation_hash() RETURNS trigger
+               LANGUAGE plpgsql AS $$ BEGIN
+                 NEW.explanation := jsonb_set(NEW.explanation, '{input_sha256}', to_jsonb(repeat('0',64)));
+                 RETURN NEW;
+               END; $$"""
+        )
+        connection.execute(
+            """CREATE TRIGGER corrupt_t46_explanation_hash BEFORE UPDATE OF explanation
+               ON horizon_ranking.member_scores FOR EACH ROW
+               EXECUTE FUNCTION horizon_ranking.corrupt_t46_explanation_hash()"""
+        )
+    try:
+        complete_job = _run_actual_assets(dagster_id, url)
+        assert not complete_job.success
+        materialized_keys = {
+            event.asset_key.to_user_string()
+            for event in complete_job.get_asset_materialization_events()
+        }
+        assert "horizon_api/publish_ranking" not in materialized_keys
+        with psycopg.connect(url) as connection:
+            connection.execute("DROP TRIGGER corrupt_t46_explanation_hash ON horizon_ranking.member_scores")
+            connection.execute("DROP FUNCTION horizon_ranking.corrupt_t46_explanation_hash()")
+            assert connection.execute(
+                "SELECT run_id,as_of,published_at FROM horizon_api.publications WHERE domain='ranking' AND season_type='FALL' AND season_year=%s",
+                (season_year,),
+            ).fetchone() == (prior_pointer, prior_as_of, prior_published)
+            assert connection.execute("SELECT count(*) FROM horizon_api.ranking_leaderboard WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == 0
+            assert connection.execute("SELECT count(*) FROM horizon_api.ranking_member_detail WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == 0
+            assert connection.execute("SELECT count(*) FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s", (run_id,)).fetchone()[0] == 0
+            assert connection.execute("SELECT status FROM horizon_ranking.ranking_runs WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == "scored"
+
+        # A direct publisher subset does not depend on the asset check; its
+        # transaction must independently reject the same corrupted provenance.
+        direct = _run_publish_asset(dagster_id, url)
+        assert not direct.success
+        with psycopg.connect(url) as connection:
+            assert connection.execute(
+                "SELECT run_id,as_of,published_at FROM horizon_api.publications WHERE domain='ranking' AND season_type='FALL' AND season_year=%s",
+                (season_year,),
+            ).fetchone() == (prior_pointer, prior_as_of, prior_published)
+            assert connection.execute("SELECT count(*) FROM horizon_api.ranking_leaderboard WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == 0
+            assert connection.execute("SELECT count(*) FROM horizon_api.ranking_member_detail WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == 0
+            assert connection.execute("SELECT count(*) FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s", (run_id,)).fetchone()[0] == 0
+    finally:
+        with psycopg.connect(url) as connection:
+            connection.execute("DROP TRIGGER IF EXISTS corrupt_t46_explanation_hash ON horizon_ranking.member_scores")
+            connection.execute("DROP FUNCTION IF EXISTS horizon_ranking.corrupt_t46_explanation_hash()")
+            connection.execute("DELETE FROM horizon_api.publications WHERE domain='ranking' AND season_type='FALL' AND season_year=%s", (season_year,))
 
 
 def test_empty_publish_and_unscored_publish_refusal():

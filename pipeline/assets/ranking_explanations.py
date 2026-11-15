@@ -114,6 +114,19 @@ def _build_member_inputs(connection, run_id: str, rubric: Rubric):
     return items
 
 
+def validated_member_inputs(connection, run_id: str, rubric: Rubric) -> list[dict]:
+    """Rebuild canonical allowlisted inputs and verify their stored explanations."""
+    items = _build_member_inputs(connection, run_id, rubric)
+    for item in items:
+        if not is_valid_stored(
+            item["existing"],
+            bucket_keys=item["bucket_keys"],
+            input_sha256=item["input_sha256"],
+        ):
+            raise ValueError("A member explanation does not match the current canonical scored input.")
+    return items
+
+
 def _find_compatible_cache(connection, item: dict, run_id: str, requested_model: str) -> dict | None:
     existing = item["existing"]
     if cache_compatible(existing, bucket_keys=item["bucket_keys"], input_sha256=item["input_sha256"],
@@ -242,6 +255,7 @@ def member_explanations(context: AssetExecutionContext, member_scores: int, post
 @asset_check(
     asset=member_explanations,
     name="member_explanation_integrity",
+    blocking=True,
     description="Every scored member has one bounded explanation with matching private provenance.",
 )
 def member_explanation_integrity(context: AssetCheckExecutionContext, postgres: PostgresResource) -> AssetCheckResult:
@@ -256,15 +270,9 @@ def member_explanation_integrity(context: AssetCheckExecutionContext, postgres: 
             ).fetchone()
             if definition is None:
                 raise ValueError("rubric missing")
-            items = _build_member_inputs(connection, run.ranking_run_id, Rubric.model_validate(definition[0]))
-            for item in items:
-                row = connection.execute(
-                    """SELECT explanation FROM horizon_ranking.member_scores
-                       WHERE ranking_run_id=%s AND authentik_user_pk=%s AND project_pk=%s""",
-                    (run.ranking_run_id, item["user_pk"], item["project_pk"]),
-                ).fetchone()
-                if row is None or not is_valid_stored(row[0], bucket_keys=item["bucket_keys"], input_sha256=item["input_sha256"]):
-                    raise ValueError("incomplete explanation")
+            items = validated_member_inputs(
+                connection, run.ranking_run_id, Rubric.model_validate(definition[0])
+            )
             fallback_count = connection.execute(
                 """SELECT count(*) FROM horizon_ranking.member_scores
                    WHERE ranking_run_id=%s AND explanation->>'generated'='false'""",

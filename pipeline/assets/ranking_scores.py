@@ -15,6 +15,7 @@ from ..ranking.metrics_code import MetricValue
 from ..ranking.read_models import RankingDocument, public_explanation, public_metric_evidence
 from ..ranking.rubric import Rubric
 from ..ranking.scoring import MemberScore, score_group
+from .ranking_explanations import validated_member_inputs
 from ..storage import PostgresResource
 
 
@@ -283,6 +284,13 @@ def member_score_integrity(context: AssetCheckExecutionContext, postgres: Postgr
 
 
 def _document_rows(connection, run, rubric: Rubric):
+    # Rebuild the exact explanation allowlist from the current scored rows while
+    # still inside the publisher's transaction. This protects direct publisher
+    # subsets as well as the blocking asset check in the complete job.
+    explanation_inputs = {
+        (item["user_pk"], item["project_pk"]): item
+        for item in validated_member_inputs(connection, run.ranking_run_id, rubric)
+    }
     member_rows = connection.execute("""SELECT r.authentik_user_pk,r.project_pk,r.role,r.display_name,
               r.role_title,r.project_name,r.comparison_group,r.tenure_semesters,
               s.buckets,s.overall_score,s.coverage,s.status,s.rank_in_group,s.ranked_in_group,s.explanation
@@ -317,7 +325,12 @@ def _document_rows(connection, run, rubric: Rubric):
         (user,project,role,name,title,project_name,group,tenure,buckets,overall,coverage,status,rank,ranked_count,explanation) = row
         spec = rubric.roles[role]
         expected_bucket_keys = {bucket.key for bucket in spec.buckets}
-        if not is_valid_stored(explanation, bucket_keys=expected_bucket_keys):
+        expected_input = explanation_inputs.get((user, project))
+        if expected_input is None or not is_valid_stored(
+            explanation,
+            bucket_keys=expected_bucket_keys,
+            input_sha256=expected_input["input_sha256"],
+        ):
             raise ValueError("T4.6 explanation is missing or fails its private validation contract.")
         group_label = f"Engineers on {project_name}" if role == "engineer" else "All tech leads"
         explanation_model, notes = public_explanation(explanation)
