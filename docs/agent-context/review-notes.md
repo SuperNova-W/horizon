@@ -646,3 +646,9 @@ Fresh live T5.5 spreadsheet A7:G7 contains seven metrics including prs_touched, 
 ## 2026-11-14 — T5.4 final independent acceptance
 
 Master own55481/55484 and Sol own55480/55483 qualified checks each303passed/0failed/0skipped with Ruff/build. Root actual runa740a2f5-cfd4-44d3-92eb-2fa0f3361a06 and separate SQL spot-check verify actual parsed tasks, status and security-barrier projection; source082bd99 independently approved. Both initial semantic counterexamples and the discovered hardcoded fixture routing are closed by the same feature agent. Prior failed and cross-actor evidence remains disclosed in external T5.4-BOSS-FINAL.md and Master logs. Final complete weekly publication/real downstream consumption still pending; no T6.7 correction writer or auth/role expansion.
+
+## 2026-11-14 — T4.3 feature verification
+
+The T4.3 implementation reuses T3.4 `semester_rating_means` and its distinct respondent count, T2.6 trailer parsing and `resolve_git_identities`, T4.1 ranked-member/source provenance, and T4.2's transactional `replace_metric_values`. It adds no tables or columns. Review/request matching is by full `(organization, repository, PR number)`; login case-folding exists only in the specified NULL-PK self-exclusion comparisons. Survey answer evidence contains aggregate counts and round IDs, never response IDs or respondent/contact fields. T4.5 public evidence accepts the same canonical full PR-reference shape.
+
+Feature-local final `./nx run horizon-dag:check` passed 300 tests, 0 skips, with build and Ruff clean using only assigned Postgres pairs 55485/55488. The direct T4.3 Dagster/SQL integration tests exercise current proof and metric persistence; they seed current T3.4 source rows/proof directly and do not claim the separate full source-ingestion or publication fixture. The shared real-source HTTP/People Portal integration and native browser review remain for the owning root/reviewer gate.

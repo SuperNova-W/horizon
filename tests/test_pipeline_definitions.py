@@ -54,6 +54,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_ranking", "ranking_run"]),
     AssetKey(["horizon_ranking", "ranked_members"]),
     AssetKey(["horizon_ranking", "code_and_tenure_metrics"]),
+    AssetKey(["horizon_ranking", "review_and_rating_metrics"]),
     AssetKey(["horizon_ranking", "member_scores"]),
     AssetKey(["horizon_api", "publish_ranking"]),
     AssetKey(["horizon_projects", "sow_documents"]),
@@ -106,11 +107,25 @@ def test_t45_assets_follow_real_metrics_and_stay_out_of_blame_only_job():
     publish_deps = assets[publisher].asset_deps[publisher]
     assert AssetKey(["horizon_ranking", "ranked_members"]) in score_deps
     assert AssetKey(["horizon_ranking", "code_and_tenure_metrics"]) in score_deps
+    assert AssetKey(["horizon_ranking", "review_and_rating_metrics"]) in score_deps
     assert scores in publish_deps
     blame_keys = set(repository.get_job("blame_ownership").asset_layer.selected_asset_keys)
     assert scores not in blame_keys and publisher not in blame_keys
     ranking_keys = set(repository.get_job("weekly_ranking").asset_layer.selected_asset_keys)
     assert scores in ranking_keys and publisher in ranking_keys
+
+
+def test_t43_asset_consumes_real_pinned_sources_and_follows_member_snapshot():
+    assets = defs.get_repository_def().assets_defs_by_key
+    key = AssetKey(["horizon_ranking", "review_and_rating_metrics"])
+    deps = assets[key].asset_deps[key]
+    assert {
+        AssetKey(["horizon_ranking", "ranked_members"]),
+        AssetKey(["horizon_gt_features", "persist_survey_responses"]),
+        AssetKey(["horizon_gt_features", "persist_project_sources"]),
+        AssetKey(["horizon_gt_features", "persist_pr_linked_commit_messages"]),
+        AssetKey(["horizon_gt_features", "persist_authentik_roster_snapshot"]),
+    } <= deps
 
 
 def test_each_layer_has_readable_schema_and_stage_metadata():
@@ -137,6 +152,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["feature_store_schema"] < groups["peopleportal_projects"]
     assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
+    assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
     assert groups["publish_ranking"] == "24_ranking_publish"
     assert groups["sow_documents"] == "02_optional_sources"
@@ -170,6 +186,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_ranking", "ranking_run"]), "ranking_source_provenance"),
         (AssetKey(["horizon_ranking", "ranked_members"]), "ranked_member_snapshot_integrity"),
         (AssetKey(["horizon_ranking", "code_and_tenure_metrics"]), "code_tenure_metric_integrity"),
+        (AssetKey(["horizon_ranking", "review_and_rating_metrics"]), "review_rating_metric_integrity"),
         (AssetKey(["horizon_ranking", "member_scores"]), "member_score_integrity"),
         (AssetKey(["horizon_api", "publish_ranking"]), "ranking_publication_integrity"),
         (AssetKey(["horizon_gt_features", "persist_survey_responses"]), "survey_source_contract_freshness"),

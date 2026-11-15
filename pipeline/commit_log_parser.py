@@ -39,6 +39,43 @@ class GitCommit:
 
 _TRAILER = re.compile(r"^\s*(.*?)\s*<([^<>\s]+)>\s*$")
 _SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+_COAUTHOR_MESSAGE_LINE = re.compile(r"^co-authored-by:\s*(.*?)\s*<([^>]+)>\s*$", re.IGNORECASE)
+
+
+def parse_coauthor_trailer(value: str) -> GitCommitCoauthor | None:
+    """Parse a co-author trailer value using the existing T2.6 rules."""
+    match = _TRAILER.fullmatch(value)
+    if not match or not match.group(1).strip() or "@" not in match.group(2):
+        return None
+    return GitCommitCoauthor(match.group(1).strip(), match.group(2))
+
+
+def parse_coauthor_trailers_from_message(message: str) -> tuple[GitCommitCoauthor, ...]:
+    """Extract valid message trailers, sharing T2.6's exact value parser."""
+    trailers, _malformed, _duplicates = parse_coauthor_trailers_with_counts(message)
+    return trailers
+
+
+def parse_coauthor_trailers_with_counts(message: str) -> tuple[tuple[GitCommitCoauthor, ...], int, int]:
+    """Return valid trailers plus private malformed and duplicate counts."""
+    output: list[GitCommitCoauthor] = []
+    seen_emails: set[str] = set()
+    malformed = duplicate = 0
+    for line in message.splitlines():
+        match = _COAUTHOR_MESSAGE_LINE.fullmatch(line)
+        if not match:
+            if line.casefold().startswith("co-authored-by:"):
+                malformed += 1
+            continue
+        trailer = parse_coauthor_trailer(f"{match.group(1)} <{match.group(2)}>")
+        if trailer is None:
+            malformed += 1
+        elif trailer.email in seen_emails:
+            duplicate += 1
+        else:
+            seen_emails.add(trailer.email)
+            output.append(trailer)
+    return tuple(output), malformed, duplicate
 
 
 def parse_commit_log(text: str) -> list[GitCommit]:
@@ -102,16 +139,16 @@ def parse_commit_log(text: str) -> list[GitCommit]:
         coauthor_emails: set[str] = set()
         duplicate_coauthors = 0
         for trailer in filter(None, trailers.split("\x1d")):
-            match = _TRAILER.fullmatch(trailer)
-            if not match or not match.group(1).strip() or "@" not in match.group(2):
+            coauthor = parse_coauthor_trailer(trailer)
+            if coauthor is None:
                 malformed += 1
                 continue
-            email = match.group(2)
+            email = coauthor.email
             if email in coauthor_emails:
                 duplicate_coauthors += 1
                 continue
             coauthor_emails.add(email)
-            coauthors.append(GitCommitCoauthor(match.group(1).strip(), email))
+            coauthors.append(coauthor)
         commits.append(GitCommit(
             sha, tuple(parents.split()), aname, aemail, authored, cname, cemail,
             committed, subject, files, added, deleted, eligible_added,

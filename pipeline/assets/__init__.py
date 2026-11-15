@@ -50,6 +50,7 @@ from .persistence import (
     persist_pr_linked_commit_messages,
 )
 from .ranking_metrics import code_and_tenure_metrics, code_tenure_metric_integrity
+from .ranking_review_metrics import review_and_rating_metrics, review_rating_metric_integrity
 from .ranking_scores import (
     member_score_integrity,
     member_scores,
@@ -91,6 +92,8 @@ __all__ = [
     "feature_store_schema",
     "code_and_tenure_metrics",
     "code_tenure_metric_integrity",
+    "review_and_rating_metrics",
+    "review_rating_metric_integrity",
     "member_scores",
     "member_score_integrity",
     "publish_ranking",

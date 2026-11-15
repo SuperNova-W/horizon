@@ -1,5 +1,11 @@
 # Horizon status (as of 2026-11-14, 04:00 ET)
 
+## T4.3 review and semester rating metrics — locally verified (2026-11-14)
+
+Feature branch `t4-3-review-survey-metrics`, based on `bd91eae1d83506fd22a03d9e5f262ec78ff165f3`, adds pure review/collaboration and survey adapters plus one `horizon_ranking/review_and_rating_metrics` asset. It writes exactly seven applicable values per ranked engineer or tech lead through the existing guarded T4.2 metric writer. Review calculations use New York window bounds, full repository/PR identities, pinned source-run commit messages and full directory snapshots. Trailer values reuse the T2.6 parser and exact-email identity resolver. Survey values import T3.4 `semester_rating_means`, use the latest complete current-source proof, reconcile its SQL markers, and bound responses by ranking `as_of`. Missing proof fails before writes; a valid empty proof produces NULL reasons. No schema DDL was added.
+
+The T4.5 score asset now has a real dependency on T4.3. Metric evidence contains canonical structured PR references or survey round IDs and aggregate counts only. Independent SQL integrity checks verify seven role-applicable keys, reasoned NULLs, finite values and current survey proof. The actual registered Dagster/Postgres regression verifies exact per-role keys, turnaround 2 hours, spread 0.5, two-respondent lead mean 2.5, pinned trailer resolution and ambiguous global-directory exclusion, valid-empty and missing proof behavior, replacement, terminal replay, peer-row preservation and privacy. `./nx run horizon-dag:check` passed 300 tests, 0 failures, 0 skips; build and Ruff passed on only feature database `127.0.0.1:55485/horizon_t43_feature` and fixture database `127.0.0.1:55488/horizon_t43_feature_fixture`. This does not claim a complete real external-source-to-publication weekly pipeline; independent visual review remains a separate handoff gate.
+
 ## T4.2 code, consistency and tenure metrics (2026-11-14)
 
 Feature branch `t4-2-code-consistency-tenure` (base `a9aa2aba3f64867cc8eaf723c25475f0fc2a0e12`)

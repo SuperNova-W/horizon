@@ -1,0 +1,144 @@
+"""Registered PostgreSQL integration checks for T4.3's real Dagster asset."""
+from __future__ import annotations
+
+import os
+from datetime import date, datetime, timezone
+from uuid import uuid4
+
+import psycopg
+import pytest
+from dagster import DagsterInstance
+from psycopg.types.json import Jsonb
+
+from pipeline.definitions import defs
+from pipeline.storage import PostgresResource
+
+
+def _url():
+    value = os.getenv("HORIZON_TEST_DATABASE_URL")
+    if not value:
+        pytest.skip("HORIZON_TEST_DATABASE_URL is not set")
+    return value
+
+
+def _fixture(url):
+    postgres = PostgresResource(database_url=url)
+    postgres.ensure_schema()
+    dagster_id = str(uuid4())
+    project = f"t43-{uuid4().hex}"
+    season_year = 2100 + uuid4().int % 100
+    source_id = str(uuid4())
+    proof_id = f"survey-{uuid4().hex}"
+    ranking_run_id = str(uuid4())
+    as_of = datetime(2026, 11, 8, 23, tzinfo=timezone.utc)
+    start, end = date(2026, 11, 1), date(2026, 11, 8)
+    with psycopg.connect(url) as db:
+        db.execute("INSERT INTO horizon_ranking.rubric_versions(rubric_version,definition,definition_sha256) VALUES ('t43-db-v1','{}','fixture') ON CONFLICT DO NOTHING")
+        db.execute("""INSERT INTO horizon_gt_features.projects(project_pk,season_type,season_year,name,gitea_org,friendly_name,window_start,window_end,archived,retrieved_at)
+            VALUES (%s,'FALL',%s,%s,%s,%s,%s,%s,false,now())""", (project, season_year, project, project, project, start, end))
+        members = [("a", "alice", ["engineer"]), ("b", "bee", ["engineer"]), ("tl", "lead", ["tech_lead"]), ("c", "cee", ["engineer"]), ("pl", "projectlead", ["project_lead"])]
+        for pk, username, roles in members:
+            db.execute("""INSERT INTO horizon_gt_features.project_members(project_pk,authentik_user_pk,username,email,display_name,roles,role_titles,tenure_semesters,role_mapping_version,retrieved_at)
+                VALUES (%s,%s,%s,%s,%s,%s,'{}',1,'fixture-v1',now())""", (project, pk, username, f"{username}@example.test", username, roles))
+        db.execute("INSERT INTO horizon_gt_features.project_repositories(project_pk,organization,repository,default_branch,retrieved_at) VALUES (%s,%s,'repo','main',now())", (project, project))
+        db.execute("""INSERT INTO horizon_gt_features.pipeline_runs(run_id,status,organization,repository,default_branch,source_commit_sha,source_retrieved_at,files_tracked,files_captured,files_skipped_binary,files_empty,files_failed,roster_source,roster_retrieved_at,completed_at)
+            VALUES (%s,'complete',%s,'repo','main','abc',now(),0,0,0,0,0,'fixture',now(),now())""", (source_id, project))
+        db.execute("INSERT INTO horizon_gt_features.member_roster_snapshot(run_id,authentik_user_pk,username,email,display_name,is_active,retrieved_at,source_name) VALUES (%s,'a','alice','alice@example.test','Alice',true,now(),'fixture'),(%s,'b','bee','bee@example.test','Bee',true,now(),'fixture'),(%s,'tl','lead','lead@example.test','Lead',true,now(),'fixture'),(%s,'outside','other','bee@example.test','Outside roster duplicate',true,now(),'fixture')", (source_id, source_id, source_id, source_id))
+        db.execute("""INSERT INTO horizon_ranking.ranking_runs(ranking_run_id,dagster_run_id,season_type,season_year,as_of,rubric_version,role_mapping_version,source_runs,status,snapshot_complete)
+            VALUES (%s,%s,'FALL',%s,%s,'t43-db-v1','fixture-v1',%s,'running',true)""", (ranking_run_id, dagster_id, season_year, as_of, Jsonb({f"{project}/repo": source_id})))
+        for user, role in (("b", "engineer"), ("tl", "tech_lead")):
+            db.execute("""INSERT INTO horizon_ranking.ranked_members(ranking_run_id,authentik_user_pk,project_pk,role,display_name,project_name,comparison_group,tenure_semesters,window_start,window_end)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,1,%s,%s)""", (ranking_run_id, user, project, role, user, project, "club:tech_lead" if role == "tech_lead" else f"project:{project}:engineer", start, end))
+        # Distinct full PR identities and event sources stay scoped to the pinned repository.
+        pr_rows = [(11, "a", False), (12, "c", False), (20, "a", True), (21, "a", True)]
+        for number, author, merged in pr_rows:
+            db.execute("""INSERT INTO horizon_gt_features.gitea_pull_requests(organization,repository,number,title,body,author_login,author_pk,state,merged,created_at,merged_at,html_url,retrieved_at)
+                VALUES (%s,'repo',%s,'fixture','',%s,%s,'closed',%s,%s,%s,%s,now())""", (project, number, author, author, merged, datetime(2026, 11, 3, 12, tzinfo=timezone.utc), datetime(2026, 11, 5, 12, tzinfo=timezone.utc) if merged else None, f"https://gitea.example/{project}/repo/pulls/{number}"))
+        for review_id, number, reviewer, state, submitted in [(1,11,"b","APPROVED",datetime(2026,11,4,12,tzinfo=timezone.utc)), (2,11,"tl","COMMENT",datetime(2026,11,4,13,tzinfo=timezone.utc)), (3,12,"tl","PENDING",datetime(2026,11,4,14,tzinfo=timezone.utc))]:
+            db.execute("INSERT INTO horizon_gt_features.gitea_pr_reviews(organization,repository,pr_number,review_id,reviewer_login,reviewer_pk,state,submitted_at,retrieved_at) VALUES (%s,'repo',%s,%s,%s,%s,%s,%s,now())", (project, number, review_id, reviewer, reviewer, state, submitted))
+        db.execute("INSERT INTO horizon_gt_features.gitea_pr_review_requests(organization,repository,pr_number,event_id,requested_login,requested_pk,requested_at,retrieved_at) VALUES (%s,'repo',11,1,'bee','b',%s,now()),(%s,'repo',12,2,'lead','tl',%s,now())", (project, datetime(2026,11,4,10,tzinfo=timezone.utc), project, datetime(2026,11,4,10,tzinfo=timezone.utc)))
+        db.execute("INSERT INTO horizon_gt_features.pr_linked_commit_messages(organization,repository,pull_request_number,commit_sha,author_name,author_email,authentik_user_pk,identity_resolution,candidate_count,committed_at,message,dagster_run_id) VALUES (%s,'repo',20,'commit1','Bee','bee@example.test','b','directory_email',1,%s,%s,%s),(%s,'repo',21,'commit2','Alice','alice@example.test','a','directory_email',1,%s,%s,%s)", (project, datetime(2026,11,5,10,tzinfo=timezone.utc), "Change\nCo-authored-by: Lead <lead@example.test>", source_id, project, datetime(2026,11,5,11,tzinfo=timezone.utc), "Change\nCo-authored-by: Bee <bee@example.test>", source_id))
+        db.execute("INSERT INTO horizon_gt_features.source_fetch_runs(dagster_run_id,source_key,season_type,season_year,retrieved_at,completed_at,status,row_counts,source_version) VALUES (%s,'survey','FALL',%s,now(),now(),'complete',%s,'fixture-v1')", (proof_id, season_year, Jsonb({"survey_rounds": 1, "survey_answers": 4})))
+        round_id = f"round-{proof_id}"
+        db.execute("INSERT INTO horizon_gt_features.survey_rounds(round_id,season_type,season_year,month,opens_at,closes_at,status,retrieved_at,last_seen_fetch_run_id) VALUES (%s,'FALL',%s,'November',%s,%s,'closed',now(),%s)", (round_id, season_year, datetime(2026,11,1,tzinfo=timezone.utc), datetime(2026,11,30,tzinfo=timezone.utc), proof_id))
+        answers = [("b", "eng_design", "a", 3), ("tl", "lead_design", "b", 3), ("tl", "lead_design", "c", 2), ("tl", "lead_guidance", "b", 2)]
+        for i, (ratee, key, respondent, value) in enumerate(answers):
+            db.execute("""INSERT INTO horizon_gt_features.survey_answers(response_id,question_key,round_id,project_pk,respondent_pk,respondent_role,ratee_pk,ratee_role,value,submitted_at,retrieved_at,last_seen_fetch_run_id)
+                VALUES (%s,%s,%s,%s,%s,'engineer',%s,'tech_lead',%s,%s,now(),%s)""", (f"resp-{i}-{uuid4().hex}", key, round_id, project, respondent, ratee, value, datetime(2026,11,7,tzinfo=timezone.utc), proof_id))
+    return dagster_id, ranking_run_id, project, proof_id, url
+
+
+def _run_asset(dagster_id, url):
+    job = defs.resolve_job_def("weekly_ranking")
+    return job.execute_in_process(
+        op_selection=["feature_store_schema", "horizon_ranking__review_and_rating_metrics", "horizon_ranking__review_and_rating_metrics_review_rating_metric_integrity"],
+        resources={"postgres": PostgresResource(database_url=url)},
+        instance=DagsterInstance.ephemeral(), run_id=dagster_id, raise_on_error=False)
+
+
+def test_t43_real_asset_writes_exact_role_rows_reconciles_latest_survey_and_preserves_peer_values():
+    url = _url()
+    dagster_id, run_id, project, proof_id, url = _fixture(url)
+    with psycopg.connect(url) as db:
+        db.execute("INSERT INTO horizon_ranking.metric_values(ranking_run_id,authentik_user_pk,project_pk,bucket_key,metric_key,raw_value,evidence) VALUES (%s,'b',%s,'code_ownership','files_majority_owned',4,'{}')", (run_id, project))
+    result = _run_asset(dagster_id, url)
+    assert result.success
+    check = {row.check_name: row.passed for row in result.get_asset_check_evaluations()}
+    assert check.get("review_rating_metric_integrity") is True
+    with psycopg.connect(url) as db:
+        rows = db.execute("SELECT authentik_user_pk,metric_key,bucket_key,raw_value,missing_reason,evidence FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)", (run_id, ["prs_reviewed","review_turnaround_hours","collaborative_prs","eng_timeliness","eng_proactiveness","eng_design","eng_collaboration","team_prs_reviewed","review_spread","lead_proactiveness","lead_design","lead_stakeholder","lead_guidance"])).fetchall()
+        assert len(rows) == 14
+        per_member = {}
+        for user, key, bucket, value, reason, evidence in rows:
+            per_member.setdefault(user, {})[key] = (value, reason, evidence)
+            assert bucket == ("review_collaboration" if user == "b" and key in {"prs_reviewed", "review_turnaround_hours", "collaborative_prs"} else "peer_ratings" if user == "b" else "review_unblocking" if key in {"team_prs_reviewed", "review_turnaround_hours", "review_spread"} else "leadership_ratings")
+        assert set(per_member["b"]) == {"prs_reviewed","review_turnaround_hours","collaborative_prs","eng_timeliness","eng_proactiveness","eng_design","eng_collaboration"}
+        assert set(per_member["tl"]) == {"team_prs_reviewed","review_turnaround_hours","review_spread","lead_proactiveness","lead_design","lead_stakeholder","lead_guidance"}
+        assert per_member["b"]["prs_reviewed"][0] == 1
+        assert per_member["b"]["review_turnaround_hours"][0] == 2
+        assert per_member["b"]["collaborative_prs"][0] == 1
+        assert per_member["tl"]["team_prs_reviewed"][0] == 1
+        assert per_member["tl"]["review_spread"][0] == 0.5
+        assert per_member["tl"]["lead_design"][0] == 2.5
+        assert per_member["tl"]["lead_guidance"][1] == "too_few_respondents"
+        assert db.execute("SELECT raw_value FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key='files_majority_owned'", (run_id,)).fetchone()[0] == 4
+        assert db.execute("SELECT count(*) FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)", (run_id, ["prs_reviewed","team_prs_reviewed"])).fetchone()[0] == 2
+        assert all(not {"respondent_pk", "answer", "raw_answer", "email"}.intersection(evidence) for *_prefix, evidence in rows)
+
+    # Same running run ID replaces only T4.3's keys; then a terminal replay is read-only.
+    assert _run_asset(dagster_id, url).success
+    with psycopg.connect(url) as db:
+        assert db.execute("SELECT count(*) FROM horizon_ranking.metric_values WHERE ranking_run_id=%s", (run_id,)).fetchone()[0] == 15
+        db.execute("UPDATE horizon_ranking.ranking_runs SET status='scored' WHERE ranking_run_id=%s", (run_id,))
+        before = db.execute("SELECT metric_key,raw_value,missing_reason,evidence FROM horizon_ranking.metric_values WHERE ranking_run_id=%s ORDER BY metric_key", (run_id,)).fetchall()
+    terminal = _run_asset(dagster_id, url)
+    assert terminal.success
+    with psycopg.connect(url) as db:
+        after = db.execute("SELECT metric_key,raw_value,missing_reason,evidence FROM horizon_ranking.metric_values WHERE ranking_run_id=%s ORDER BY metric_key", (run_id,)).fetchall()
+        assert before == after
+
+
+def test_t43_missing_survey_proof_fails_closed_before_metric_writes():
+    url = _url()
+    dagster_id, run_id, project, proof_id, _ = _fixture(url)
+    with psycopg.connect(url) as db:
+        db.execute("DELETE FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='survey'", (proof_id,))
+    result = _run_asset(dagster_id, url)
+    assert not result.success
+    with psycopg.connect(url) as db:
+        assert db.execute("SELECT count(*) FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s)", (run_id, ["prs_reviewed","team_prs_reviewed","eng_design","lead_design"])).fetchone()[0] == 0
+
+
+def test_t43_latest_valid_empty_proof_suppresses_historical_survey_markers():
+    url = _url()
+    dagster_id, run_id, project, _old_proof, _ = _fixture(url)
+    empty_proof = f"empty-{uuid4().hex}"
+    with psycopg.connect(url) as db:
+        db.execute("INSERT INTO horizon_gt_features.source_fetch_runs(dagster_run_id,source_key,season_type,season_year,retrieved_at,completed_at,status,row_counts,source_version) SELECT %s,'survey','FALL',season_year,now()+interval '1 day',now()+interval '1 day','complete',%s,'empty-fixture' FROM horizon_gt_features.projects WHERE project_pk=%s", (empty_proof, Jsonb({"survey_rounds": 0, "survey_answers": 0}), project))
+    result = _run_asset(dagster_id, url)
+    assert result.success
+    with psycopg.connect(url) as db:
+        values = {key: (value, reason) for key, value, reason in db.execute("SELECT metric_key,raw_value,missing_reason FROM horizon_ranking.metric_values WHERE ranking_run_id=%s AND metric_key=ANY(%s) AND authentik_user_pk='b'", (run_id, ["eng_design"])).fetchall()}
+        assert values["eng_design"] == (None, "no_ratings")
+        event = next(event for event in result.get_asset_materialization_events() if event.asset_key.to_user_string() == "horizon_ranking/review_and_rating_metrics")
+        assert event.event_specific_data.materialization.metadata["survey_source_proof_id"].value == empty_proof
