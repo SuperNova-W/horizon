@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 
 import httpx
 import pytest
+from dagster import AssetCheckSeverity
 
 from pipeline import resources as resources_module
 from pipeline.assets.project_sources import blame_run_requests
@@ -262,6 +263,8 @@ def test_active_org_without_members_still_fails_when_it_has_no_repositories():
     check = project_orgs_have_repositories([], sources)
     assert not check.passed
     assert check.metadata["orgs_without_repositories"].value == ["EmptyOrg"]
+    # Reported, but it must not stop the week for every other project.
+    assert check.severity == AssetCheckSeverity.WARN
 
 
 def test_zero_projects_fail_the_blocking_source_check():

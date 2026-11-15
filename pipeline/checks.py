@@ -597,13 +597,16 @@ def project_orgs_have_repositories(
         if not project.archived
         and project.project_pk not in with_repos
     )
+    # A team that has not created a repository yet is real data, not a broken
+    # source: report it (WARN) but let the week run, so the other projects still
+    # publish. Such projects simply get no code metrics.
     return AssetCheckResult(
         passed=not missing,
-        severity=AssetCheckSeverity.ERROR,
+        severity=AssetCheckSeverity.WARN,
         description=(
             "Every non-archived project organization has repositories."
             if not missing
-            else f"{len(missing)} non-archived project org(s) have zero usable repositories."
+            else f"{len(missing)} non-archived project org(s) have no usable repository yet."
         ),
         metadata={"orgs_without_repositories": missing, "repositories": len(project_repositories)},
     )
