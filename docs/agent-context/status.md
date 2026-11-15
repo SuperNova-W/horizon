@@ -1,3 +1,19 @@
+## T6.2 immutable publication resolver closure — 2026-11-15
+
+Master and required Sol approve `259e8ca27704c73912dae0347e20fe5692f3a6c6`, based on9af256e.
+Explicit season+published ranking UUID resolves even when no alias pointer exists. Current/final and
+omitted-season selection preserve their pointer-based policy; missing ledger still404 after warming.
+The resolver remains one mandatory SQL fetch before cached data/304. No cache, schema, DTO or
+OpenAPI contract changed. Same owner repaired the SQL CTE cardinality and corresponding parameter tuple.
+
+Master independently passed the full59-test server suite plus both original counterexamples:
+61passed/zero skips, lint/export clean. Sol independently passed59/zero skips, original2counterexamples
+and lint/export. Cold ranking/member query budgets remain3/2; warm and304 remain1resolver.
+Master's actual T4.5 publisher data was read through this backend with exact two-project documents,
+NULLs/privacy and200/304 verified; raw input metrics were fixtures. Full all-real source/publisher gate
+remains open. Evidence: t62-master-resolver-full-and-counter.log, t62-master-resolver-lint-openapi.log,
+T6-ranking-resolver-boss-final-review.md and t65-master-api-proof.log. No remote/live operation.
+
 ## T4.4 independent acceptance — 2026-11-14
 
 Master and required Sol reviewer approve final `fe3e421bc8a8d845d6974bc13132853b5bd83c14`.

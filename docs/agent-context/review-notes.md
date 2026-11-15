@@ -878,3 +878,12 @@ final-pointer timestamp/idempotence semantics in integration-contracts.md and th
 Registered six exact actor targets55522–55527 plus central/inherited no-connect test cases; no service
 or feature implementation started. These are implementation policies for omitted details, not numeric
 score changes. T5.8 real publication and all-real final source/ranking integration remain open.
+
+## T6.2 explicit immutable run lookup — 2026-11-15
+
+Root reproduced two404s after deleting only owned local alias pointers while published ranking ledger
+and member documents remained. requested_season selected FROM an empty latest-season CTE.
+The same owner now supplies an explicit season row independently; only omitted season consults the
+latest pointer. Mandatory SQL validation/cache/304 policy is preserved. Master61 and Sol59+2 tests
+pass with zero skips, lint/export unchanged, actual publisher/API data verified separately. All pointer/
+ledger fixture mutations are restored; no live data operation or public contract expansion occurred.
