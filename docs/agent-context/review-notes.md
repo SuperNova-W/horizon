@@ -861,3 +861,11 @@ rows. Only the unavailable T5.8 publisher remains a documented contract fixture.
 fe3e421 adds only persisted-own-row metadata and a registered unchanged-rows regression. Master/Sol
 both passed the affected1test/0skip; Sol lint and feature44focused tests pass. Numeric baseline and
 lineage unchanged, so no redundant full-suite/CUA repetition. Final shared all-real publisher gate stays open.
+
+## T4.6 preparatory contracts and actor guards — 2026-11-14
+
+Root froze explanation input/cache/version/model provenance, bounded validation/retry policy and
+final-pointer timestamp/idempotence semantics in integration-contracts.md and the T4.6 Sol guide.
+Registered six exact actor targets55522–55527 plus central/inherited no-connect test cases; no service
+or feature implementation started. These are implementation policies for omitted details, not numeric
+score changes. T5.8 real publication and all-real final source/ranking integration remain open.

@@ -83,3 +83,29 @@ Registered exact local test actor pairs after verifying free:55516/horizon_t57_f
 55517/horizon_t57_boss,55518/horizon_t57_master,55519/horizon_t57_feature_fixture,
 55520/horizon_t57_boss_fixture,55521/horizon_t57_master_fixture. Both inherited fixture allowlists
 accept these three fixture pairs. No API reset guard, live role or production routing changes.
+
+## T4.6 launch boundaries — 2026-11-14
+
+Explanations add a genuine scores→explanations→publish dependency using the existing score rows,
+publisher and bounded Anthropic client. They write text/provenance only and cannot change any score.
+Canonical input_sha256 hashes only the exact allowlisted own-member numeric input JSON. Cache reuse
+requires the same explain-v1 prompt and requested model, preserves actual original model/generated flag,
+and may reuse validated fallbacks. Private requested_model distinguishes deterministic fallback origin
+from the requested provider model; public explanation still uses the existing allowlist. Unknown keys
+are rejected, notes must match exact role bucket keys, summary<=120words and notes<=40words;
+data_gaps is bounded to32 nonempty entries of<=40words. At most4 active provider calls and2 total
+attempts per member (including invalid output/rate limits); one finite capped backoff, SDK retries
+must not multiply the bound. All unavailable-provider paths finish with deterministic fallbacks.
+No public generatedAt field; any private generation timestamp retains original UTC provenance on copy.
+
+Finalize preserves original weekly published_at/ledger; ranking_final points at the SAME publishedrun,
+as_of and original publication timestamp. finalized_at/by are separate, same-target retry idempotent,
+--replace atomically unsets only the old is_final flag and keeps old scores/docs/finalization provenance.
+Serialize by semester, validate published ledger before mutating, leave weekly current pointer unchanged.
+No new ranking_final immutable ledger row or serving-doc copy is needed: existing API derives final state
+from the pointer and immutable ranking ledger. CLI calibration notes remain authorized; T6.7 API/UI held.
+
+Registered exact local actors after free-port check:55522/horizon_t46_feature,55523/horizon_t46_boss,
+55524/horizon_t46_master,55525/horizon_t46_feature_fixture,55526/horizon_t46_boss_fixture,
+55527/horizon_t46_master_fixture. Both inherited fixture allowlists accept the three fixture pairs;
+API reset guard is unchanged. No service created by this preparation; no live role/routing/schema changes.

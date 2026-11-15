@@ -8,6 +8,12 @@ from psycopg.conninfo import conninfo_to_dict
 
 # Task-owned disposable clusters; API fixture clusters have a separate guard.
 DISPOSABLE_TARGETS = {
+    ("55522", "horizon_t46_feature"),
+    ("55523", "horizon_t46_boss"),
+    ("55524", "horizon_t46_master"),
+    ("55525", "horizon_t46_feature_fixture"),
+    ("55526", "horizon_t46_boss_fixture"),
+    ("55527", "horizon_t46_master_fixture"),
     ("55516", "horizon_t57_feature"),
     ("55517", "horizon_t57_boss"),
     ("55518", "horizon_t57_master"),
