@@ -23,6 +23,10 @@ from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
 
 _T45_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55564", "horizon_t73_feature_fixture"),
+    ("127.0.0.1", "55565", "horizon_t73_boss_fixture"),
+    ("127.0.0.1", "55566", "horizon_t73_master_fixture"),
+
     ("127.0.0.1", "55549", "horizon_t69_feature_fixture"),
     ("127.0.0.1", "55550", "horizon_t69_boss_fixture"),
     ("127.0.0.1", "55551", "horizon_t69_master_fixture"),

@@ -8,6 +8,13 @@ from psycopg.conninfo import conninfo_to_dict
 
 # Task-owned disposable clusters; API fixture clusters have a separate guard.
 DISPOSABLE_TARGETS = {
+    ("55561", "horizon_t73_feature"),
+    ("55562", "horizon_t73_boss"),
+    ("55563", "horizon_t73_master"),
+    ("55564", "horizon_t73_feature_fixture"),
+    ("55565", "horizon_t73_boss_fixture"),
+    ("55566", "horizon_t73_master_fixture"),
+
     ("55546", "horizon_t69_feature"),
     ("55547", "horizon_t69_boss"),
     ("55548", "horizon_t69_master"),
@@ -109,6 +116,7 @@ T54_ACCEPTANCE_TARGETS = frozenset({
     ("55481", "horizon_t54_master"), ("55482", "horizon_t54_feature_fixture"),
     ("55483", "horizon_t54_boss_fixture"), ("55484", "horizon_t54_master_fixture"),
 })
+T73_ACCEPTANCE_TARGETS = frozenset([('55561', 'horizon_t73_feature'), ('55562', 'horizon_t73_boss'), ('55563', 'horizon_t73_master'), ('55564', 'horizon_t73_feature_fixture'), ('55565', 'horizon_t73_boss_fixture'), ('55566', 'horizon_t73_master_fixture')])
 _ROUTING_ENV = {"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER",
                 "PGSERVICE", "PGSERVICEFILE"}
 
@@ -141,3 +149,8 @@ def validate_t53_acceptance_database(value: str) -> None:
 def validate_t54_acceptance_database(value: str) -> None:
     """Allow only the six exact, pre-registered T5.4 actor pairs."""
     validate_local_test_database(value, allowed_targets=T54_ACCEPTANCE_TARGETS)
+
+
+def validate_t73_acceptance_database(value: str) -> None:
+    """Allow only the six reserved final weekly-pipeline actor pairs."""
+    validate_local_test_database(value, allowed_targets=T73_ACCEPTANCE_TARGETS)

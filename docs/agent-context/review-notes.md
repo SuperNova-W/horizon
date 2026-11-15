@@ -1041,3 +1041,8 @@ Master and SAME Sol6 approved product c2d09906 after each full172/zero skips, se
 ## T6.9 isolated verification preparation — 2026-11-15
 
 Root registers only six exact disposable pipeline suite/fixture pairs55546–51 and three separate API fixture pairs55552–54, with matching horizon_t69 actor names. The inherited T45 and pending-view guards accept only pipeline fixture49/50/51; API seeding stays restricted to API52/53/54. No pipeline destructive-test registration for API clusters. No-connect tests cover every new exact pair and crossed/rerouted rejection. No database or feature implementation is created by this preparation.
+
+
+## Final T7.3 actor verification preparation — 2026-11-15
+
+Root registers six exact pipeline suite/retained-fixture pairs55561–66 with horizon_t73 actor names and inherited fixture64/65/66 guards. Shared strict acceptance validates these pairs and rejects crossed actors, API clusters, routing options and libpq environment overrides before connecting. SAME T7.3 owner must replace the runner's obsolete T3.4 private guard with this helper during implementation. Original proposed55555–60 was rejected before mutation because55555 was unavailable; no process or resource was touched. New DB and Dagster3083/84/85 ports checked free; no cluster/service created by preparation.
