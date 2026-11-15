@@ -1032,3 +1032,7 @@ Root registers only six exact loopback T58 suite/fixture pairs: feature55537/555
 ## T6.8 API fixture preparation — 2026-11-15
 
 Root reserves only three exact disposable API fixture pairs: feature55543/horizon_t68_feature_fixture, boss55544/horizon_t68_boss_fixture, Master55545/horizon_t68_master_fixture. The existing API seeding guard and six no-connect tests accept these exact pairs and reject crossed/rerouted names before a connection. No database is created or reset by the guard tests. Initial broad test_db invocation omitted fixture credentials and reported two fixture setup errors; the six affected no-connect tests subsequently passed. No product API or UI behavior changed in this preparation.
+
+## T6.6 independent acceptance — 2026-11-15
+
+Master and SAME Sol6 approved product c2d09906 after each full172/zero skips, seven unchanged negative UI probes, lint/typecheck/build/uncached production checks. Reused Taran project pages/client/cache/styles; fixed nullable/season/run selection and inherited mobile sidebar cascade. Independent fresh mobile/desktop original screenshots and exact geometry show hidden closed sidebar, drawer/Escape/focus, no overflow/stacked rail and preserved desktop256/64 sidebar/360rail. Actual anonymous API/SQL contract fixtures pass; these do not replace T5.8 publisher output. Final actual publisher, nullable activeContributors, generated TypeScript and complete weekly integration remain open. No hosting/live/remote operation; Yash authorship and redacted Gitleaks pass.
