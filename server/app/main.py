@@ -8,6 +8,7 @@ from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException
 
 from .config import Settings
+from .cache import PublicationCache
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
 from .projects import router as project_router
@@ -25,11 +26,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else None
         )
         application.state.database = database
-        if database:
-            await database.open()
+        publication_cache = PublicationCache(
+            size=settings.publication_cache_size,
+            ttl=settings.publication_cache_ttl_seconds,
+            max_inflight=settings.publication_cache_max_inflight,
+            max_waiters=settings.publication_cache_max_waiters,
+            loader_timeout=settings.publication_cache_loader_timeout_seconds,
+        )
+        application.state.publication_cache = publication_cache
         try:
+            if database:
+                await database.open()
             yield
         finally:
+            await publication_cache.close()
             if database:
                 await database.close()
 

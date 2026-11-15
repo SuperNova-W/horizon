@@ -24,6 +24,15 @@ persisted ranks with deterministic tie breakers. ETags include the selected run 
 query state; ranking-run-list ETags also include returned run and current/final state. Successful
 responses use `Cache-Control: public, max-age=300`.
 
+Ranking pages and member documents use a bounded per-app async TTL/LRU cache for validated,
+immutable payloads only. Each request still resolves its publication from SQL before checking
+the cache or honoring a 304, so current/final pointers and the published-time stale boundary
+remain fresh. Cold ranking pages use three indexed data queries (resolve, count, rows); warm
+pages and matching 304s use one resolver query. Cold member detail uses two queries; warm
+detail and matching 304s use one. Payload cache defaults are 256 entries, 60 seconds, 32
+in-flight loaders, 64 waiters per key, and a five-second loader timeout. These settings can
+be changed with `HORIZON_PUBLICATION_CACHE_*`; there is no cached publication-pointer TTL.
+
 ## Publication ledger contract
 
 `horizon/pipeline/schema.sql` additively creates `horizon_api.publication_runs` with
@@ -45,6 +54,7 @@ Use Python 3.11 and Nx from the workspace root:
 ```sh
 HORIZON_API_DATABASE_URL='<local read connection>' ./nx run horizonserver:serve
 PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:test
+PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:test-t62
 PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:lint
 PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:export-openapi
 ```

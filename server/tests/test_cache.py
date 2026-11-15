@@ -1,65 +1,139 @@
-from concurrent.futures import ThreadPoolExecutor
-from threading import Event
-from unittest.mock import Mock
+import asyncio
 
 import pytest
 
-from app import cache as cache_module
-from app.cache import PublicationCache
-from app.errors import PublicationNotFound
+from app.cache import CacheUnavailable, PublicationCache
 
 
-def test_ttl_lru_and_failed_load(monkeypatch):
-    clock = Mock(return_value=0)
-    monkeypatch.setattr(cache_module, "monotonic", clock)
-    cache = PublicationCache(2, 100)
-    load = Mock(return_value="one")
-    assert cache.get("one", load, ttl=45) == cache.get("one", load) == "one"
-    assert load.call_count == 1
-    clock.return_value = 45
-    cache.get("one", load, ttl=45)
-    assert load.call_count == 2
-    cache.get("two", lambda: 2)
-    cache.get("three", lambda: 3)
-    cache.get("one", load)
-    assert load.call_count == 3
-    missing = Mock(side_effect=PublicationNotFound)
-    for _ in range(2):
-        with pytest.raises(PublicationNotFound):
-            cache.get("absent", missing)
-    assert missing.call_count == 2
+def run(coro):
+    return asyncio.run(coro)
 
 
-def test_single_flight():
-    cache = PublicationCache(10, 100)
-    entered, release = Event(), Event()
+def test_ttl_lru_and_failure_retry_without_sleep():
+    async def scenario():
+        now = [0.0]
+        cache = PublicationCache(2, 10, clock=lambda: now[0])
+        calls = []
 
-    def slow_read():
-        entered.set()
-        assert release.wait(2)
-        return "read once"
+        async def value(name):
+            calls.append(name)
+            return {"name": name}
 
-    load = Mock(side_effect=slow_read)
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        futures = [executor.submit(cache.get, "document", load) for _ in range(4)]
-        try:
-            assert entered.wait(2)
-        finally:
-            release.set()
-        assert [future.result(timeout=2) for future in futures] == ["read once"] * 4
-    load.assert_called_once()
+        validate = lambda item: None
+        assert await cache.get("a", lambda: value("a"), validate) == {"name": "a"}
+        assert await cache.get("a", lambda: value("a"), validate) == {"name": "a"}
+        assert calls == ["a"]
+        now[0] = 10
+        await cache.get("a", lambda: value("a"), validate)
+        await cache.get("b", lambda: value("b"), validate)
+        await cache.get("c", lambda: value("c"), validate)
+        await cache.get("a", lambda: value("a"), validate)
+        assert calls == ["a", "a", "b", "c", "a"]
+
+        fail = True
+
+        async def flaky():
+            nonlocal fail
+            if fail:
+                raise ValueError("invalid")
+            return {"ready": True}
+
+        for _ in range(2):
+            with pytest.raises(CacheUnavailable):
+                await cache.get("retry", flaky, validate)
+        fail = False
+        assert await cache.get("retry", flaky, validate) == {"ready": True}
+        await cache.close()
+
+    run(scenario())
 
 
-def test_member_reuses_rows_and_keeps_auditing_on_hits(executive, monkeypatch):
-    client, _, store, audit = executive
-    rows = Mock(wraps=store.rows)
-    monkeypatch.setattr(store, "rows", rows)
-    route = "/api/v1/rankings/members/fiction-user-1?season=FALL-2026"
-    first = client.get(route)
-    calls = rows.call_count
-    assert calls == 3
-    assert client.get(route).json() == first.json()
-    assert rows.call_count == calls
-    assert [event[1] for event in audit.events] == ["member_detail", "member_detail"]
-    assert client.get(route.replace("fiction-user-1", "missing")).status_code == 404
-    assert client.get(route.replace("fiction-user-1", "missing")).status_code == 404
+def test_singleflight_is_async_bounded_and_isolates_mutation():
+    async def scenario():
+        cache = PublicationCache(4, 30, max_inflight=3, max_waiters=2)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls = 0
+
+        async def load():
+            nonlocal calls
+            calls += 1
+            started.set()
+            await release.wait()
+            return {"nested": [1]}
+
+        validate = lambda item: None
+        first = asyncio.create_task(cache.get("same", load, validate))
+        await started.wait()
+        second = asyncio.create_task(cache.get("same", load, validate))
+        await asyncio.sleep(0)
+        heartbeat = asyncio.Event()
+        asyncio.get_running_loop().call_soon(heartbeat.set)
+        await heartbeat.wait()
+        with pytest.raises(CacheUnavailable):
+            await cache.get("same", load, validate)
+        assert await cache.get(
+            "other", lambda: asyncio.sleep(0, result={"ok": True}), validate
+        ) == {"ok": True}
+        release.set()
+        one, two = await asyncio.gather(first, second)
+        assert one == two == {"nested": [1]}
+        one["nested"].append(2)
+        assert await cache.get("same", load, validate) == {"nested": [1]}
+        assert calls == 1
+        await cache.close()
+
+    run(scenario())
+
+
+def test_timeout_retry_and_leader_follower_cancellation_are_owned_by_cache():
+    async def scenario():
+        cache = PublicationCache(4, 30, loader_timeout=0.03)
+        entered = asyncio.Event()
+        calls = 0
+
+        async def slow():
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await asyncio.sleep(1)
+
+        first = asyncio.create_task(cache.get("slow", slow, lambda _: None))
+        await entered.wait()
+        follower = asyncio.create_task(cache.get("slow", slow, lambda _: None))
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        with pytest.raises(CacheUnavailable):
+            await follower
+        assert calls == 1
+        assert not cache.loading
+
+        async def ready():
+            return {"ready": True}
+
+        assert await cache.get("slow", ready, lambda _: None) == {"ready": True}
+        await cache.close()
+
+    run(scenario())
+
+
+def test_close_cancels_and_drains_producer():
+    async def scenario():
+        cache = PublicationCache(4, 30)
+        entered = asyncio.Event()
+
+        async def loader():
+            entered.set()
+            await asyncio.Event().wait()
+
+        caller = asyncio.create_task(cache.get("key", loader, lambda _: None))
+        await entered.wait()
+        await cache.close()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        assert not cache.loading
+        with pytest.raises(CacheUnavailable):
+            await cache.get("key", loader, lambda _: None)
+
+    run(scenario())
