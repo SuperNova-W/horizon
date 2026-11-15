@@ -819,3 +819,8 @@ semester-end undated tasks, NULL/no-SOW/empty-set reasons, status/proof failures
 preservation, terminal replay, and integrity rejection of nonfinite/out-of-range ratios or invalid
 missing reasons. The actual T5.8 publisher and final scoring integration remain open; no full
 Track4 score or whole-pipeline acceptance is claimed.
+
+
+## T5.3 real-document follow-up Master acceptance — 2026-11-15
+
+Master and SAME Sol5 independently accepted 4a6eec1 on 2026-11-15: each full537/zero skips/Ruff/build; Root23/Sol25 private corpus checks, all nine originals unchanged, four ordering failures repaired, v1 retained/v2 selected once then cached. No real Claude request/key; semantic quality, citation/date grounding and joint complete-pipeline acceptance remain explicitly unverified.
