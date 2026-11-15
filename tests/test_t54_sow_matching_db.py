@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 from reportlab.pdfgen import canvas
 
 from pipeline.assets.persistence import feature_store_schema
-from pipeline.database_target_guard import validate_t54_acceptance_database
+from pipeline.database_target_guard import validate_local_test_database
 from pipeline.projects.assets import (ProjectRun, _selected_tasks, project_run, sow_documents, sow_tasks,
                                       sow_task_matches, sow_task_status)
 from pipeline.storage import PostgresResource
@@ -134,7 +134,7 @@ def _context(run_id): return SimpleNamespace(run=SimpleNamespace(run_id=run_id),
 
 def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
-    validate_t54_acceptance_database(url)
+    validate_local_test_database(url)
     PostgresResource(database_url=url).ensure_schema()
     project_pk, repo, number = f"t54-{uuid4()}", f"repo-{uuid4().hex[:8]}", 83
     as_of = datetime(2026,11,14,17,tzinfo=timezone.utc)

@@ -7,10 +7,16 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
-from pipeline.database_target_guard import validate_t54_acceptance_database
+from pipeline.database_target_guard import validate_local_test_database
 from pipeline.storage import PostgresResource
 
-_T54_FIXTURE_TARGETS = {
+_PENDING_VIEW_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55488", "horizon_t43_feature_fixture"),
+    ("127.0.0.1", "55489", "horizon_t43_boss_fixture"),
+    ("127.0.0.1", "55490", "horizon_t43_master_fixture"),
+    ("127.0.0.1", "55504", "horizon_t55_feature_fixture"),
+    ("127.0.0.1", "55505", "horizon_t55_boss_fixture"),
+    ("127.0.0.1", "55506", "horizon_t55_master_fixture"),
     ("127.0.0.1", "55482", "horizon_t54_feature_fixture"),
     ("127.0.0.1", "55483", "horizon_t54_boss_fixture"),
     ("127.0.0.1", "55484", "horizon_t54_master_fixture"),
@@ -18,14 +24,14 @@ _T54_FIXTURE_TARGETS = {
 
 
 def _fixture_database_url(value: str | None) -> str:
-    """Use only the caller-injected T5.4 fixture pair; never choose an actor DB."""
+    """Use only the caller-injected actor fixture pair; never choose an actor DB."""
     if not value:
-        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; pending-view DB test requires an injected T5.4 fixture pair.")
-    validate_t54_acceptance_database(value)
+        pytest.skip("T45_FIXTURE_DATABASE_URL is unset; pending-view DB test requires an injected actor fixture pair.")
+    validate_local_test_database(value)
     params = conninfo_to_dict(value)
     target = (params.get("host"), params.get("port"), params.get("dbname"))
-    if target not in _T54_FIXTURE_TARGETS:
-        raise ValueError("Pending-override view test requires an exact registered T5.4 fixture pair.")
+    if target not in _PENDING_VIEW_FIXTURE_TARGETS:
+        raise ValueError("Pending-override view test requires an exact registered actor fixture pair.")
     return value
 
 
@@ -73,6 +79,12 @@ def test_actual_pending_override_projection_is_select_only_and_private_sources_a
 
 
 @pytest.mark.parametrize("port,database", [
+    ("55488", "horizon_t43_feature_fixture"),
+    ("55489", "horizon_t43_boss_fixture"),
+    ("55490", "horizon_t43_master_fixture"),
+    ("55504", "horizon_t55_feature_fixture"),
+    ("55505", "horizon_t55_boss_fixture"),
+    ("55506", "horizon_t55_master_fixture"),
     ("55482", "horizon_t54_feature_fixture"),
     ("55483", "horizon_t54_boss_fixture"),
     ("55484", "horizon_t54_master_fixture"),
@@ -86,7 +98,7 @@ def test_pending_view_fixture_uses_injected_exact_pair_without_connecting(monkey
 def test_pending_view_fixture_missing_input_skips_without_connecting(monkeypatch):
     calls = []
     monkeypatch.setattr(psycopg, "connect", lambda *a, **kw: calls.append((a, kw)))
-    with pytest.raises(pytest.skip.Exception, match="injected T5.4 fixture pair"):
+    with pytest.raises(pytest.skip.Exception, match="injected actor fixture pair"):
         _fixture_database_url(None)
     assert calls == []
 

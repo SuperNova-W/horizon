@@ -7,6 +7,12 @@ from pipeline.database_target_guard import validate_local_test_database
 
 
 @pytest.mark.parametrize("dsn", [
+    "postgresql://postgres@127.0.0.1:55501/horizon_t55_feature",
+    "postgresql://postgres@127.0.0.1:55502/horizon_t55_boss",
+    "postgresql://postgres@127.0.0.1:55503/horizon_t55_master",
+    "postgresql://postgres@127.0.0.1:55504/horizon_t55_feature_fixture",
+    "postgresql://postgres@127.0.0.1:55505/horizon_t55_boss_fixture",
+    "postgresql://postgres@127.0.0.1:55506/horizon_t55_master_fixture",
     "postgresql://postgres@127.0.0.1:55485/horizon_t43_feature",
     "postgresql://postgres@127.0.0.1:55486/horizon_t43_boss",
     "postgresql://postgres@127.0.0.1:55487/horizon_t43_master",
@@ -54,6 +60,8 @@ def test_reserved_disposable_pipeline_targets_are_accepted_without_connecting(mo
 
 @pytest.mark.parametrize("dsn", [
     "postgresql://postgres@db.example:55448/horizon_verify",
+    "postgresql://postgres@127.0.0.1:55501/horizon_t55_master",
+    "postgresql://postgres@127.0.0.1:55504/horizon_t55_boss_fixture",
     "postgresql://postgres@127.0.0.1:5432/postgres",
     "postgresql://postgres@127.0.0.1:55448/production",
     "postgresql://postgres@127.0.0.1:55448/horizon_verify?host=remote.example",

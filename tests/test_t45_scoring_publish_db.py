@@ -18,6 +18,9 @@ from pipeline.storage import PostgresResource
 from conftest import validate_local_test_database
 
 _T45_FIXTURE_TARGETS = {
+    ("127.0.0.1", "55504", "horizon_t55_feature_fixture"),
+    ("127.0.0.1", "55505", "horizon_t55_boss_fixture"),
+    ("127.0.0.1", "55506", "horizon_t55_master_fixture"),
     ("127.0.0.1", "55488", "horizon_t43_feature_fixture"),
     ("127.0.0.1", "55489", "horizon_t43_boss_fixture"),
     ("127.0.0.1", "55490", "horizon_t43_master_fixture"),
@@ -27,12 +30,6 @@ _T45_FIXTURE_TARGETS = {
     ("127.0.0.1", "55464", "horizon_t45_feature_fixture"),
     ("127.0.0.1", "55465", "horizon_t45_boss_fixture"),
     ("127.0.0.1", "55466", "horizon_t45_master_fixture"),
-    # Shared disposable fixture clusters approved for the parallel T5.4 actor
-    # suites. This validates fixture routing only; the production guard is
-    # unchanged and each actor still owns its own pair.
-    ("127.0.0.1", "55482", "horizon_t54_feature_fixture"),
-    ("127.0.0.1", "55483", "horizon_t54_boss_fixture"),
-    ("127.0.0.1", "55484", "horizon_t54_master_fixture"),
 }
 
 

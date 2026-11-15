@@ -1189,7 +1189,7 @@ horizon_projects.sow_task_overrides (      -- written by leads/exec through T6.7
 ### T5.5: Engineering flow metrics per project
 
 #### Task
-Compute weekly engineering-flow numbers for each project so the project page can show trends. These are raw metrics; no health score is combined until T5.1 is approved.
+Compute weekly engineering-flow numbers for each project so the project page can show trends. These are raw metrics; T5.8 combines them with the other Track 5 metrics into the project health score (rubric project-health-v1, T5.1).
 
 #### Schema (add to schema.sql)
 ```
@@ -1208,6 +1208,7 @@ T5.6 and T5.7 write to the same table with their own metric keys.
 - `median_open_pr_age_days`: median age of those open PRs at week end.
 - `median_time_to_first_review_hours`: for PRs opened that week, hours from creation to the first submitted review by someone other than the author (NULL with reason `no_reviews` if none).
 - `median_time_to_merge_hours`: for PRs merged that week, creation to merge.
+- `prs_touched`: distinct PRs opened or merged that week (the health score’s Flow dimension needs at least 3).
 
 #### Exact formulas
 Notation:
@@ -1230,6 +1231,7 @@ Metrics per week w:
   - No eligible PRs → NULL with reason `no_reviews`.
   - Store the counts of reviewed, waiting and excluded PRs in evidence.
 - median_time_to_merge_hours(w) = median over pr merged in w of (merged_at − created_at) in hours. None → NULL with reason `no_merged_prs`.
+- prs_touched(w) = |{pr : created_at in w, or merged and merged_at in w}|. A PR opened and merged in the same week counts once. This is a real 0 when nothing happened.
 Values are recomputed for every past week on every run, so late data such as a review added later can change earlier weeks; the page always shows the latest run.
 
 #### Worked example (fixture)
@@ -1242,7 +1244,8 @@ Results:
 - prs_opened = 3 and prs_merged = 2;
 - median_time_to_first_review_hours = median(6 for #30, 109.98 for #31, still waiting) = 57.99; #32 is excluded;
 - median_time_to_merge_hours = median(24, 1) = 12.5;
-- open_prs_end_of_week = 1 (#31), with median_open_pr_age_days = 4.58.
+- open_prs_end_of_week = 1 (#31), with median_open_pr_age_days = 4.58;
+- prs_touched = 3 (#30, #31 and #32; #30 and #32 were opened and merged that week but count once).
 
 #### Build
 Pure functions in `horizon/pipeline/projects/metrics_flow.py`; asset `project_flow_metrics`.

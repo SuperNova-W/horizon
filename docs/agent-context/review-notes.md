@@ -636,3 +636,9 @@ Final source codea610b399 approved by SolBoss3 and Master. Root208pipeline/0skip
   that lifecycle and publisher.
 - Approved test-only drift: the T4.5 fixture guard lists the exact 55482/83/84 T5.4 fixture pairs
   so the cross-feature DB suite can run without using another actor's database.
+
+## 2026-11-14 — integration-only test routing and live T5.5 mirror
+
+Approved T5.4 is now stacked with all four real Track3 features. Register six exact disposable T5.5 actor pairs55501–55506 after verifying ports free; add no-connect acceptance and cross-pair rejection. Prior T5.4 registered component tests now use the shared explicit caller-injected suite guard so they can run inside later approved feature/full integration suites; pending-view test still accepts only exact registered actor fixture pairs, with no fallback. Its fixtures and T4.5 fixtures union approved T4.3/T5.5 pairs. Production routing, live schemas and source-feature bundle remain unchanged. Duplicate T5.4 fixture entries from additive stacking were removed.
+
+Fresh live T5.5 spreadsheet A7:G7 contains seven metrics including prs_touched, its distinct opened-or-merged formula and worked example. The older repository mirror omitted it. User explicitly chooses spreadsheet/no questions; align only T5.5 mirror with that authoritative scope. Source snapshot/guide already carried seven. Root initially compared the stale mirror and incorrectly challenged the seventh key; corrected against live before implementation. All7 remain required and Flow health gating needs prs_touched. External guide records four explicit boundary/source policies. Combined canonical pipeline at this stage341passed/zero skips plus Ruff/build, before eight additional no-connect routing cases.
