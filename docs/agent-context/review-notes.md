@@ -498,3 +498,50 @@ harness guard accepts only the three approved effective T4.5 fixture tuples (fea
 master) and rejects suite databases and rerouted DSNs. All inputs are explicitly worked-example metric fixtures. This
 does not certify the complete Track 4 path: rerun against real T4.3/T4.4 outputs after those assets
 land. No live DB, external API, hosting or deployment operation was used.
+## 2026-11-14 — T5.3 SOW ingestion and task breakdown
+
+- Implemented on `t5-3-sow-ingestion` from base `d0cb94407fa7e37cce5d3b8d9722e7e633fbb538`.
+  Reused Arshia's T5.2 upload/list controller and generated SDK contract, then consumed it through
+  the real `PeoplePortalClient`; the PR141 audit at `1dca539` did not contain an ingestion
+  implementation. Local commit sequence: feature `b365f75`, shared ordered source-fetch helper
+  `6c76da5`, review corrections `4f84afe`, and six-target acceptance guard `5be3c58`.
+- Boss5 independent review found delayed stale source fetches could replace newer current rows,
+  explicit assignment evidence was lost when task and ownership citations came from different
+  document sections, cached task metadata underreported persisted rows and rollback counts, and
+  two required integrity checks/handoff records were absent. The fixes serialize source/season
+  commits with a shared advisory lock, reject stale first-time writes, make completed retries
+  immutable/read-only, retain separately cited explicit ownership evidence, reconcile counts from
+  committed SQL, and register source/task integrity checks. DB regressions exercise nonempty and
+  empty stale-export races, completed A→B→A replay, separate-section citations, cache metadata and
+  induced later-task failure rollback.
+- The acceptance harness now uses the exact parsed, shared local database target guard and the
+  six T5.3 feature/Boss/Master and fixture pairs on loopback ports 55467–55472. It rejects
+  unrelated targets, substring matches, keyword/query/hostaddr/multi-host routes and PG routing
+  environment overrides before database connections or source service work. Focused test coverage
+  accepts all six pairs and rejects unsafe examples without connecting.
+- Final Boss5 approval: `5be3c58`. Boss's independent pipeline suite passed 198 tests with zero
+  skips; Root's fresh combined suite passed 217 tests with zero skips. Root additionally ran the
+  HTTP/controller + task-owned Mongo + generated SDK + actual PeoplePortalClient + registered
+  Dagster acceptance twice, with successful Dagster runs
+  `27631470-94b3-46b3-9ce1-aa433bf251cc` and
+  `a92ae704-d855-4bc0-b3d9-a5883eab1028`. Both source/task checks passed and cached metadata
+  reconciled with SQL for one synthetic SOW: completed source proof/document count 1, current SOW
+  1, selected exact-SHA/prompt breakdown 1, cache hit 1, persisted task 1, newly inserted tasks 0,
+  missing breakdowns 0, and null/invalid due dates and invalid roster/evidence refs all 0. The
+  project run remained `running`, as T5.8 owns future computation and publication transitions.
+- Exact graph scope is three real assets: `sow_documents`, `project_run`, `sow_tasks`; the task
+  asset's true upstreams are `project_run` and `sow_documents`. The asset has owner `innovateshah`,
+  group `10_project_calculation`, and `spec: T5.3`. Source fetch history uses
+  `is_current` plus a partial current-row unique index, preserving inactive SOWs and their
+  breakdown/task history. Approved additive spec drift retains `assignee_pks TEXT[]` and private
+  `assignee_evidence JSONB`; supported explicit identifiers are resolved only through shared
+  identity and project roster membership. Source proof/current markers are written atomically;
+  the source fingerprint excludes volatile signed URLs; replacement history is not destructively
+  deleted.
+- The hand-checked sample task from valid synthetic PDF/DOCX fixtures is `API-1 — Deliver
+  dashboard — due 2026-11-20 — source ref Section API — assignees []`. No actual client/member SOW
+  was provided. The local acceptance used a deterministic Claude boundary and synthetic identity,
+  storage and service fixtures; it did not call real Anthropic, Authentik, Gitea, a People Portal
+  account, or S3. This approval covers T5.3 implementation, not downstream T5.4–T5.9 publishers
+  or a complete weekly product pipeline. Native Dagster evidence remains in the T5.3 external
+  handoff directory.

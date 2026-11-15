@@ -45,6 +45,59 @@ verification below is updated on each feature branch; older next-action lists ar
 
 Update this file whenever something below changes. Dates are absolute.
 
+## T5.3 SOW ingestion and Claude breakdown — locally verified (2026-11-14)
+
+Feature branch `t5-3-sow-ingestion`, based on `d0cb94407fa7e37cce5d3b8d9722e7e633fbb538`,
+is approved after Boss5 final review at `5be3c5814c76a28fd2741f8cae9a3be0ff18ac79`. The
+branch reuses Arshia's T5.2 SOW controller/SDK contract and the real `PeoplePortalClient`; the
+earlier PR141 head audit at `1dca539` contained no T5.3 ingestion implementation. No PR was
+created, pushed, or merged by this work.
+
+T5.3 adds exactly three assets: `horizon_projects/sow_documents`, `horizon_projects/project_run`,
+and `horizon_projects/sow_tasks`, with their real `weekly_sources` / `weekly_projects` consumers
+and dependency edges. `sow_documents` retains historical source rows and enforces one current
+document per project/semester using `is_current` and a partial unique index. It writes successful
+fetch proof in the same transaction as validated current-row reconciliation; valid empty exports
+have zero row counts and are successful. Shared `lock_source_fetch_scope` serializes source/season
+updates and rejects a delayed stale first fetch. Completed same-run replays are read-only and
+compare immutable proof, validated metadata fingerprint and persisted rows. Signed download URLs
+are excluded from the source fingerprint and never persisted.
+
+Breakdowns are keyed by exact `(sow_id, sha256, prompt_version)` and retain old history on source
+replacement. Uncached breakdowns fetch a fresh file at operation time, verify SHA and clean up the
+temporary file. PDF and DOCX use actual parsers. Structured tasks keep private raw output and
+private evidence; only explicit source-supported PKs/usernames resolved through the shared
+resolver and project roster become `assignee_pks`. T5.4 must preserve these explicit assignments
+when unioning PR-derived contributors, including for unfinished tasks. The additive
+`assignee_pks TEXT[]`, private `assignee_evidence JSONB`, and tool citation fields are approved
+spec drift. The task asset owner is `innovateshah`, spec tag is `T5.3`, and its real upstreams are
+`project_run` and `sow_documents`.
+
+The `sow_fetch_integrity` and `sow_task_integrity` checks are registered and passed on actual
+materializations. Boss review reran the complete local suite: 198 passed, 0 skipped; build and
+Ruff passed. Root's combined fresh suite passed 217 tests, 0 skipped. Root also ran the local
+People Portal HTTP/controller + Mongo + generated SDK + real `PeoplePortalClient` download/SHA
+consumer into the registered Dagster T5.3 assets twice; Dagster runs
+`27631470-94b3-46b3-9ce1-aa433bf251cc` and `a92ae704-d855-4bc0-b3d9-a5883eab1028` both
+  succeeded with both checks and SQL/cache counts reconciled for one synthetic SOW: completed
+  proof and document count 1, current SOW 1, selected exact-SHA/prompt breakdown 1, cache hit 1,
+  persisted task 1, newly inserted tasks 0, missing breakdowns 0, and null/invalid due dates and
+  invalid roster/evidence references all 0. Boss's final independent review approved `5be3c58`.
+
+The hand-checked synthetic parsed task is `API-1 — Deliver dashboard — due 2026-11-20 — source
+ref Section API — assignees []`. No member/client SOW was supplied; acceptance used generated
+synthetic PDF/DOCX bytes and local synthetic service boundaries. No real Anthropic, Authentik,
+Gitea, People Portal account, or S3 was used; this does not claim T5.4–T5.9 publishers or the
+complete weekly product pipeline. The T5.3 project-run asset creates truthful `running` state;
+it does not create computed or published state. Future T5.8 work owns the later calculation /
+publication transitions.
+
+The T5.3 acceptance harness now shares the parsed libpq test-target guard and accepts only the
+six registered loopback database pairs 55467–55472; keyword DSNs, query/hostaddr overrides,
+multi-host lookalikes, routing environment overrides and all other targets are rejected before
+connection or mutation. See `review-notes.md` for the review sequence and counters. Native UI
+evidence and per-feature commands/run metadata are in the external expanded-scope handoff.
+
 ## Track 3.1 local delivery (2026-11-14)
 
 Branch `t3-1-role-service-api` implements the People Portal Horizon project roster endpoint,
@@ -223,7 +276,7 @@ Both PRs target `master` and need Ian's approval (see `workflow.md`).
 |---|---|---|---|
 | #134 | mamidannaarshia (Arshia) | T5.2 SOW upload + `/api/horizon/sows` | **Approved by Yash 2026-11-14.** Tested end to end on staging (upload, confirm, S3 object, delete, 401s). Before merging: someone with access clicks "Approve workflows to run" so CI runs; Arshia runs prettier on 5 files (CI will fail otherwise) and stops swallowing S3 delete errors. Merging deploys People Portal to prod. Overlaps Mohammed's T3.1 service-token auth. |
 | #135 | MichaelHiddenMB (Michael) | T4.1 ranking schema and runs | Closed automatically; peer implementation replayed locally as `d39dce9`, iteration 1 fixes committed on `t4-1-ranking-schema-reuse`, ready for root review. No remote branch or PR changed. See `review-notes.md`. |
-| #141 | innovateshah | T5.3 SOW ingestion and Claude breakdown | Opened 2026-11-14. **Not reviewed yet.** 150 files / ~23k added lines, so it is probably based on an old branch rather than master; check the diff against master first. |
+| #141 | innovateshah | T5.3 SOW ingestion and Claude breakdown | Opened 2026-11-14. Its audited head `1dca539` had no T5.3 ingestion implementation. The separate local implementation on `t5-3-sow-ingestion` was approved by Boss5 at `5be3c58`; remote PR #141 was not changed by that work. |
 | #124 | mamidannaarshia (Arshia) | T5.1 project health rubric proposal | Waiting on Yash's rubric decision. Decide, then merge or request changes. |
 | #123 | tvworks22 (Taran) | T6.1 + partial T6.2 (original PR) | Superseded by #132/#133 and #140. Close it with a short thank-you comment pointing at those PRs. |
 
