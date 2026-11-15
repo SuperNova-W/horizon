@@ -461,6 +461,419 @@
         }
       }
     },
+    "/api/v1/projects": {
+      "get": {
+        "summary": "Projects",
+        "operationId": "projects_api_v1_projects_get",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectPk}": {
+      "get": {
+        "summary": "Project",
+        "operationId": "project_api_v1_projects__projectPk__get",
+        "parameters": [
+          {
+            "name": "projectPk",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Publication_ProjectDetail_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectPk}/sow-timeline": {
+      "get": {
+        "summary": "Sow Timeline",
+        "operationId": "sow_timeline_api_v1_projects__projectPk__sow_timeline_get",
+        "parameters": [
+          {
+            "name": "projectPk",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Publication_TimelineResponse_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectPk}/history": {
+      "get": {
+        "summary": "History",
+        "operationId": "history_api_v1_projects__projectPk__history_get",
+        "parameters": [
+          {
+            "name": "projectPk",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$",
+              "title": "Season"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Read Root",
@@ -492,6 +905,64 @@
           "error"
         ],
         "title": "ApiError"
+      },
+      "AppliedOverride": {
+        "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "setBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setby"
+          },
+          "setAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "completion",
+          "reason",
+          "setBy",
+          "setAt"
+        ],
+        "title": "AppliedOverride"
       },
       "Envelope_list_RunOption__": {
         "properties": {
@@ -558,6 +1029,222 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HealthDimension": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Weight"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/HealthMeasure"
+            },
+            "type": "array",
+            "title": "Measures"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "weight",
+          "score",
+          "missingReason",
+          "measures"
+        ],
+        "title": "HealthDimension"
+      },
+      "HealthMeasure": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "higher",
+              "lower"
+            ],
+            "title": "Direction"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Band"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "skippedReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skippedreason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "direction",
+          "value",
+          "band",
+          "score",
+          "skippedReason"
+        ],
+        "title": "HealthMeasure"
+      },
+      "HistoryList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectHistoryPoint"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data",
+          "meta",
+          "page"
+        ],
+        "title": "HistoryList"
+      },
+      "MatchedPr": {
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "merged": {
+            "type": "boolean",
+            "title": "Merged"
+          },
+          "mergedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mergedat"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repository",
+          "number",
+          "title",
+          "url",
+          "merged",
+          "mergedAt",
+          "confidence",
+          "reason"
+        ],
+        "title": "MatchedPr"
       },
       "MemberResponse": {
         "properties": {
@@ -639,6 +1326,732 @@
           "total"
         ],
         "title": "Page"
+      },
+      "PendingOverride": {
+        "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "ownerPks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ownerpks"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "setAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Setat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "completion",
+          "ownerPks",
+          "reason",
+          "setAt"
+        ],
+        "title": "PendingOverride"
+      },
+      "ProjectDetail": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ProjectSummary"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/ProjectDetailDocument"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "detail"
+        ],
+        "title": "ProjectDetail"
+      },
+      "ProjectDetailDocument": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "projectPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Projectpk"
+          },
+          "friendlyName": {
+            "type": "string",
+            "title": "Friendlyname"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ProjectMetricSeries"
+          },
+          "ownership": {
+            "$ref": "#/components/schemas/ProjectOwnership"
+          },
+          "health": {
+            "$ref": "#/components/schemas/ProjectHealth"
+          },
+          "riskFlags": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRiskFlag"
+            },
+            "type": "array",
+            "title": "Riskflags"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "projectPk",
+          "friendlyName",
+          "metrics",
+          "ownership",
+          "health",
+          "riskFlags",
+          "findings"
+        ],
+        "title": "ProjectDetailDocument"
+      },
+      "ProjectFinding": {
+        "properties": {
+          "findingId": {
+            "type": "string",
+            "title": "Findingid"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "taskKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Taskkeys"
+          },
+          "prRefs": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectPrRef"
+            },
+            "type": "array",
+            "title": "Prrefs"
+          },
+          "reviewStatus": {
+            "type": "string",
+            "title": "Reviewstatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "findingId",
+          "type",
+          "severity",
+          "summary",
+          "taskKeys",
+          "prRefs",
+          "reviewStatus"
+        ],
+        "title": "ProjectFinding"
+      },
+      "ProjectHealth": {
+        "properties": {
+          "rubricVersion": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rubricversion"
+          },
+          "reportingWeek": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Reportingweek"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "coverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Coverage"
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/HealthDimension"
+            },
+            "type": "array",
+            "title": "Dimensions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rubricVersion",
+          "reportingWeek",
+          "score",
+          "status",
+          "coverage",
+          "dimensions"
+        ],
+        "title": "ProjectHealth"
+      },
+      "ProjectHistoryPoint": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "percentComplete": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Percentcomplete"
+          },
+          "tasksOverdue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksoverdue"
+          },
+          "riskCounts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Riskcounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "percentComplete",
+          "tasksOverdue",
+          "riskCounts"
+        ],
+        "title": "ProjectHistoryPoint"
+      },
+      "ProjectList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data",
+          "meta",
+          "page"
+        ],
+        "title": "ProjectList"
+      },
+      "ProjectMeta": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          },
+          "isFinal": {
+            "type": "boolean",
+            "title": "Isfinal",
+            "default": false
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "publishedAt",
+          "stale"
+        ],
+        "title": "ProjectMeta"
+      },
+      "ProjectMetricSeries": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "series": {
+            "additionalProperties": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Series"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Labels"
+          },
+          "units": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "weeks",
+          "series",
+          "labels",
+          "units"
+        ],
+        "title": "ProjectMetricSeries"
+      },
+      "ProjectOwner": {
+        "properties": {
+          "userPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Userpk"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userPk",
+          "name"
+        ],
+        "title": "ProjectOwner"
+      },
+      "ProjectOwnership": {
+        "properties": {
+          "busFactor50": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busfactor50"
+          },
+          "topOwnerShare": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topownershare"
+          },
+          "activeContributors": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Activecontributors"
+          },
+          "teamSizeEngineering": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Teamsizeengineering"
+          },
+          "unresolvedIdentityShare": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Unresolvedidentityshare"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "busFactor50",
+          "topOwnerShare",
+          "activeContributors",
+          "teamSizeEngineering",
+          "unresolvedIdentityShare"
+        ],
+        "title": "ProjectOwnership"
+      },
+      "ProjectPrRef": {
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repository",
+          "number"
+        ],
+        "title": "ProjectPrRef"
+      },
+      "ProjectProgress": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Done"
+          },
+          "partial": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Partial"
+          },
+          "notStarted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Notstarted"
+          },
+          "overdue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Overdue"
+          },
+          "percentComplete": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Percentcomplete"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "done",
+          "partial",
+          "notStarted",
+          "overdue",
+          "percentComplete"
+        ],
+        "title": "ProjectProgress"
+      },
+      "ProjectRiskFlag": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "severity",
+          "message",
+          "evidence"
+        ],
+        "title": "ProjectRiskFlag"
+      },
+      "ProjectSow": {
+        "properties": {
+          "sowId": {
+            "type": "string",
+            "title": "Sowid"
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Uploadedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sowId",
+          "fileName",
+          "uploadedAt"
+        ],
+        "title": "ProjectSow"
+      },
+      "ProjectSummary": {
+        "properties": {
+          "projectPk": {
+            "type": "string",
+            "title": "Projectpk"
+          },
+          "friendlyName": {
+            "type": "string",
+            "title": "Friendlyname"
+          },
+          "windowStart": {
+            "type": "string",
+            "format": "date",
+            "title": "Windowstart"
+          },
+          "windowEnd": {
+            "type": "string",
+            "format": "date",
+            "title": "Windowend"
+          },
+          "hasSow": {
+            "type": "boolean",
+            "title": "Hassow"
+          },
+          "tasksTotal": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Taskstotal"
+          },
+          "tasksDue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksdue"
+          },
+          "tasksDone": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksdone"
+          },
+          "tasksPartial": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Taskspartial"
+          },
+          "tasksOverdue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksoverdue"
+          },
+          "percentComplete": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Percentcomplete"
+          },
+          "riskCounts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Riskcounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "projectPk",
+          "friendlyName",
+          "windowStart",
+          "windowEnd",
+          "hasSow",
+          "tasksTotal",
+          "tasksDue",
+          "tasksDone",
+          "tasksPartial",
+          "tasksOverdue",
+          "percentComplete",
+          "riskCounts"
+        ],
+        "title": "ProjectSummary"
+      },
+      "Publication_ProjectDetail_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ProjectDetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Publication[ProjectDetail]"
+      },
+      "Publication_TimelineResponse_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TimelineResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Publication[TimelineResponse]"
       },
       "RankingBucket": {
         "properties": {
@@ -1296,6 +2709,218 @@
           "domains"
         ],
         "title": "Semester"
+      },
+      "TimelineResponse": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "projectPk": {
+            "type": "string",
+            "title": "Projectpk"
+          },
+          "sow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProjectProgress"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineTaskResponse"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "projectPk",
+          "sow",
+          "progress",
+          "tasks"
+        ],
+        "title": "TimelineResponse"
+      },
+      "TimelineTaskResponse": {
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Taskid"
+          },
+          "taskKey": {
+            "type": "string",
+            "title": "Taskkey"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "acceptanceCriteria": {
+            "type": "string",
+            "title": "Acceptancecriteria"
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "dueDateSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedatesource"
+          },
+          "sourceRef": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceref"
+          },
+          "timelineStatus": {
+            "type": "string",
+            "title": "Timelinestatus"
+          },
+          "completion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "evidenceState": {
+            "type": "string",
+            "title": "Evidencestate"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectOwner"
+            },
+            "type": "array",
+            "title": "Owners"
+          },
+          "matchedPrs": {
+            "items": {
+              "$ref": "#/components/schemas/MatchedPr"
+            },
+            "type": "array",
+            "title": "Matchedprs"
+          },
+          "override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppliedOverride"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pendingOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingOverride"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "taskId",
+          "taskKey",
+          "title",
+          "description",
+          "acceptanceCriteria",
+          "milestone",
+          "dueDate",
+          "dueDateSource",
+          "sourceRef",
+          "timelineStatus",
+          "completion",
+          "evidenceState",
+          "completedAt",
+          "owners",
+          "matchedPrs",
+          "override",
+          "pendingOverride"
+        ],
+        "title": "TimelineTaskResponse"
       },
       "ValidationError": {
         "properties": {

@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 from psycopg.conninfo import conninfo_to_dict
@@ -62,6 +63,23 @@ def seed_test_database(value: str) -> None:
         conn.execute(
             Path(__file__).parent.joinpath("fixtures/horizon_api.sql").read_text()
         )
+    workspace = Path(__file__).parents[3]
+    pipeline_python = workspace / "horizon" / ".venv" / "bin" / "python"
+    if not pipeline_python.exists():
+        pytest.fail(
+            "Nx must install horizon-dag before preparing the API schema fixture."
+        )
+    child_env = os.environ.copy()
+    child_env["HORIZON_DATABASE_URL"] = value
+    child_env["HORIZON_ENV_FILE"] = ""
+    subprocess.run(
+        [str(pipeline_python), "server/tests/apply_project_api_fixture_schema.py"],
+        cwd=workspace / "horizon",
+        env=child_env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
 
 
 @pytest.fixture(scope="session")

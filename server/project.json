@@ -22,7 +22,10 @@
         },
         "test": {
             "executor": "nx:run-commands",
-            "dependsOn": ["install-deps"],
+            "dependsOn": [
+                "install-deps",
+                {"target": "install-deps", "projects": "horizon-dag"}
+            ],
             "options": { "command": ".venv/bin/python -m pytest -q tests", "cwd": "{projectRoot}" }
         },
         "test-t62": {

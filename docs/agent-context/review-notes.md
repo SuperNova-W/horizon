@@ -743,3 +743,32 @@ with a two-waiter cap, wildcard and exact unknown-member validators, malformed m
 payloads with wildcard validators, and valid recovery. Scoped Nx API/database/cache/read-model
 checks pass 49 tests with zero skips; `horizonserver:lint` passes. No full T6.3 acceptance is
 claimed.
+# T6.3 project API adapter decisions (2026-11-14)
+
+The async reconciliation reuses the existing `app/projects.py` route surface and
+the shared `ReadDatabase`/`PublicationCache` lifecycle. Project selection is
+resolved from `publication_runs` in the `projects` domain; project run IDs stay
+TEXT, valid empty published runs resolve, and `run=final` is 404. An omitted
+season selects the latest season across all current publications. Project list
+and history use the shared 50/200 limit and offset envelope. History remains an
+uncached ledger-backed page/count query on every request, so a backfilled older
+publication changes the response and ETag even without a pointer move.
+
+Detail and timeline documents are validated with the pure shared
+`pipeline.projects.read_models` contract and returned in their published
+camelCase shape. Summary SQL selects the public fields explicitly and omits the
+member and leadership arrays. Timeline pending rows use only the nine-column
+`horizon_api.pending_sow_task_overrides` view, are queried after the immutable
+timeline cache resolves, match validated task IDs and selected project/season,
+and require `set_at > as_of`. Pending values are included in the timeline ETag;
+the published applied override and progress remain unchanged.
+
+The API fixture reapplies the real `feature_store_schema` asset on the reserved
+Luna database after its disposable fixture reset. SQL acceptance checks the
+actual nine-column view, its anon read grant, denied raw source reads and denied
+writes, strict timestamp/tie ordering, duplicate `taskKey` values keyed by
+`taskId`, nullable versus empty owners, unchanged applied overrides, live
+ETag/304 behavior, and cold/warm query counts. The fixture's project summary,
+detail, and timeline rows remain explicit contract fixtures, not output from an
+unimplemented T5.8 publisher; that real-publisher joint test remains the final
+integration gate.

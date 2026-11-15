@@ -1,33 +1,42 @@
-"""Public reads from Track 5 publications and the pending-override projection."""
+"""Public reads from immutable project publications and the live pending projection."""
 
+import hashlib
 import json
-from datetime import date, datetime, timedelta, timezone
-from hashlib import sha256
+from datetime import date, datetime, timezone
 from typing import Annotated, Generic, TypeVar
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, JsonValue
+from pydantic import AwareDatetime, Field
 
-from .cache import PublicationCache, get_cache
+from .cache import CacheUnavailable, PublicationCache, get_cache
 from .db import ReadDatabase
 from .errors import PublicationNotFound, ReadUnavailable
 from .models import ApiError, Model
 from .query import Season
+from pipeline.projects.read_models import (
+    ProjectDetailDocument,
+    ProjectProgress,
+    ProjectSow,
+    ProjectTask,
+    ProjectTimelineDocument,
+)
 
 router = APIRouter(prefix="/api/v1/projects")
-REVALIDATE = "public, no-cache"
-CURRENT = "public, max-age=30, stale-while-revalidate=300"
-IMMUTABLE = "public, max-age=31536000, immutable"
-DOCUMENT_VERSION = "projects-v1"
-RunQuery = Annotated[str, Query(max_length=36)]
+RunQuery = Annotated[str, Query(max_length=200)]
 ProjectKey = Annotated[str, Path(alias="projectPk", min_length=1, max_length=200)]
+PageLimit = Annotated[int, Query(ge=1, le=200)]
+PageOffset = Annotated[int, Query(ge=0)]
+SeasonOptional = Annotated[
+    str | None, Query(pattern=r"^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$")
+]
 
 
 class ProjectMeta(Model):
-    run_id: UUID
+    run_id: str
     as_of: AwareDatetime
+    published_at: AwareDatetime
+    is_final: bool = False
     stale: bool
 
 
@@ -37,25 +46,25 @@ class ProjectSummary(Model):
     window_start: date
     window_end: date
     has_sow: bool
-    tasks_total: int
-    tasks_due: int
-    tasks_done: int
-    tasks_partial: int
-    tasks_overdue: int
-    percent_complete: float
+    tasks_total: int = Field(ge=0, strict=True)
+    tasks_due: int = Field(ge=0, strict=True)
+    tasks_done: int = Field(ge=0, strict=True)
+    tasks_partial: int = Field(ge=0, strict=True)
+    tasks_overdue: int = Field(ge=0, strict=True)
+    percent_complete: float = Field(ge=0, le=1)
     risk_counts: dict[str, int]
 
 
 class ProjectDetail(Model):
     summary: ProjectSummary
-    detail: dict[str, JsonValue]
+    detail: ProjectDetailDocument
 
 
 class ProjectHistoryPoint(Model):
-    run_id: UUID
+    run_id: str
     as_of: AwareDatetime
-    percent_complete: float
-    tasks_overdue: int
+    percent_complete: float = Field(ge=0, le=1)
+    tasks_overdue: int = Field(ge=0, strict=True)
     risk_counts: dict[str, int]
 
 
@@ -67,18 +76,59 @@ class Publication(Model, Generic[Data]):
     data: Data
 
 
-class Selection:
-    def __init__(self, season: Season, run: RunQuery = "current"):
-        self.season_type, self.season_year = season.split("-")
-        self.season_year = int(self.season_year)
-        try:
-            self.run_id = None if run in ("current", "latest") else UUID(run)
-        except ValueError:
-            raise HTTPException(422, "run must be current or a UUID.") from None
+class Page(Model):
+    limit: int
+    offset: int
+    total: int
 
-    @property
-    def semester(self):
-        return self.season_type, self.season_year
+
+class ProjectList(Model):
+    data: list[ProjectSummary]
+    meta: ProjectMeta
+    page: Page
+
+
+class HistoryList(Model):
+    data: list[ProjectHistoryPoint]
+    meta: ProjectMeta
+    page: Page
+
+
+class PendingOverride(Model):
+    completion: str | None
+    owner_pks: list[str] | None
+    reason: str | None
+    set_at: AwareDatetime
+
+
+class TimelineTaskResponse(ProjectTask):
+    pending_override: PendingOverride | None = Field(alias="pendingOverride")
+
+
+class TimelineResponse(Model):
+    run_id: str
+    as_of: AwareDatetime
+    project_pk: str
+    sow: ProjectSow | None
+    progress: ProjectProgress
+    tasks: list[TimelineTaskResponse]
+
+
+RESPONSE_OPTIONS = {
+    400: {"model": ApiError},
+    404: {"model": ApiError},
+    503: {"model": ApiError},
+}
+
+
+class Selection:
+    def __init__(self, season: str | None, run: str = "current"):
+        self.season = season
+        self.run = run
+        self.season_type, self.season_year = (
+            season.split("-") if season else (None, None)
+        )
+        self.season_year = int(self.season_year) if self.season_year else None
 
 
 def get_project_database(request: Request) -> ReadDatabase:
@@ -89,128 +139,145 @@ def get_project_database(request: Request) -> ReadDatabase:
 
 
 Database = Annotated[ReadDatabase, Depends(get_project_database)]
-Selected = Annotated[Selection, Depends()]
 Cache = Annotated[PublicationCache, Depends(get_cache)]
-SUMMARY_FIELDS = """
-    project_pk, friendly_name, window_start, window_end, has_sow,
-    tasks_total, tasks_due, tasks_done, tasks_partial, tasks_overdue,
-    percent_complete, risk_counts
-"""
-RESPONSE_OPTIONS = {
-    304: {"description": "The response matches If-None-Match."},
-    404: {"model": ApiError},
-    422: {"model": ApiError},
-    503: {"model": ApiError},
-}
 
 
-def read_publication(connection, selection: Selection):
-    if selection.run_id is None:
-        run = connection.execute(
-            """
-            SELECT run_id, as_of FROM horizon_api.publications
-            WHERE domain = 'projects' AND season_type = %s AND season_year = %s
-            """,
-            selection.semester,
-        ).fetchone()
-    else:
-        # Track 5 retains the summaries of each published run.
-        run = connection.execute(
-            """
-            SELECT run_id, as_of FROM horizon_api.project_summaries
-            WHERE season_type = %s AND season_year = %s AND run_id = %s
-            LIMIT 1
-            """,
-            (*selection.semester, selection.run_id),
-        ).fetchone()
-    if run is None:
+async def resolve_publication(database: ReadDatabase, connection, selection: Selection):
+    if selection.run == "final":
         raise PublicationNotFound()
-    return run
+    if selection.run not in ("current", "latest") and (
+        not selection.run or len(selection.run) > 200
+    ):
+        raise HTTPException(400, "Invalid run selection.")
+    rows = await database.fetch(
+        connection,
+        "project_publication",
+        (
+            selection.season_type,
+            selection.season_year,
+            selection.run,
+            selection.run,
+            selection.run,
+        ),
+    )
+    if not rows:
+        raise PublicationNotFound()
+    return rows[0]
 
 
-def publication_meta(connection, selection: Selection, now: datetime) -> ProjectMeta:
-    return run_metadata(read_publication(connection, selection), now)
-
-
-def run_metadata(run, now):
+def metadata(run):
+    published = run["published_at"]
     return ProjectMeta(
-        run_id=run["run_id"],
+        run_id=str(run["run_id"]),
         as_of=run["as_of"].astimezone(timezone.utc),
-        stale=now - run["as_of"] > timedelta(days=8),
+        published_at=published.astimezone(timezone.utc),
+        is_final=False,
+        stale=(datetime.now(timezone.utc) - published).total_seconds() > 8 * 86400,
     )
 
 
-def cached_meta(request, selection, database, cache):
-    def load():
-        with database.snapshot() as connection:
-            return read_publication(connection, selection)
-
-    ttl = request.app.state.pointer_ttl if selection.run_id is None else None
-    run = cache.get(
-        ("project-publication", selection.semester, selection.run_id), load, ttl=ttl
+def _digest(value):
+    raw = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False
     )
-    return run_metadata(run, datetime.now(timezone.utc))
+    return '"' + hashlib.sha256(raw.encode()).hexdigest() + '"'
 
 
-def conditional_json(request: Request, version, render, policy=REVALIDATE) -> Response:
-    etag = f'"{sha256(json.dumps(version, default=str, sort_keys=True).encode()).hexdigest()}"'
-    validators = (
-        value.strip().removeprefix("W/")
-        for header in request.headers.getlist("if-none-match")
-        for value in header.split(",")
-    )
-    headers = {"ETag": etag, "Cache-Control": policy}
-    if any(value in ("*", etag) for value in validators):
+def conditional_json(request: Request, version, render, *, live=False):
+    etag = _digest(version)
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=300"}
+    validators = [
+        v.strip().removeprefix("W/")
+        for h in request.headers.getlist("if-none-match")
+        for v in h.split(",")
+    ]
+    if any(v == "*" or v == etag for v in validators):
         return Response(status_code=304, headers=headers)
     return JSONResponse(render(), headers=headers)
 
 
-def published_json(request, selection, meta, identifier, data, *, live=None):
-    # Staleness is clock-dependent and remains part of the representation.
-    version = (DOCUMENT_VERSION, meta.run_id, meta.as_of, meta.stale, identifier, live)
-    policy = REVALIDATE if live is not None else CURRENT
-    if live is None and selection.run_id is not None and meta.stale:
-        policy = IMMUTABLE
-    elif live is None and selection.run_id is not None:
-        # A fresh snapshot still has one scheduled metadata change at day eight.
-        seconds = max(
-            0,
-            int(
-                (
-                    meta.as_of + timedelta(days=8) - datetime.now(timezone.utc)
-                ).total_seconds()
-            ),
+def _json(model):
+    return model.model_dump(mode="json", by_alias=True)
+
+
+async def _base(request, database, selection, cache, query, params, key, validate):
+    async with database.snapshot() as conn:
+        run = await resolve_publication(database, conn, selection)
+    meta = metadata(run)
+
+    async def load():
+        async with database.snapshot() as conn:
+            rows = await database.fetch(conn, query, params(meta))
+        return rows
+
+    try:
+        rows = await cache.get(
+            ("projects", run["season_type"], run["season_year"], meta.run_id, *key),
+            load,
+            lambda value: validate(value, meta.run_id),
         )
-        policy = f"public, max-age={min(seconds, 691200)}"
-    return conditional_json(
+    except CacheUnavailable:
+        raise ReadUnavailable() from None
+    # The cache retains the original immutable SQL payload; this API adapter
+    # converts it after every cache read so callers receive validated models.
+    return meta, validate(rows, meta.run_id)
+
+
+def _validate_summary_rows(rows):
+    return [
+        ProjectSummary(**row).model_dump(mode="json", by_alias=True) for row in rows
+    ]
+
+
+@router.get("", response_model=ProjectList, responses=RESPONSE_OPTIONS)
+async def projects(
+    request: Request,
+    database: Database,
+    cache: Cache,
+    season: SeasonOptional = None,
+    run: RunQuery = "current",
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+):
+    selection = Selection(season, run)
+    meta, result = await _base(
         request,
-        version,
-        lambda: Publication(meta=meta, data=data()).model_dump(
-            mode="json", by_alias=True
-        ),
-        policy,
+        database,
+        selection,
+        cache,
+        "project_list",
+        lambda m: (m.run_id, limit, offset),
+        ("list", limit, offset),
+        _validate_list_result,
     )
+    payload = {
+        "data": result["data"],
+        "meta": _json(meta),
+        "page": {"limit": limit, "offset": offset, "total": result["total"]},
+    }
+    return _respond(request, meta, ("list", limit, offset), payload)
 
 
-@router.get(
-    "", response_model=Publication[list[ProjectSummary]], responses=RESPONSE_OPTIONS
-)
-def projects(request: Request, selection: Selected, database: Database, cache: Cache):
-    meta = cached_meta(request, selection, database, cache)
+def _validate_list_result(rows, _run_id):
+    if len(rows) != 1:
+        raise ValueError("invalid project list result")
+    row = rows[0]
+    data = _validate_summary_rows(row["data"])
+    total = int(row["total"])
+    if total < 0:
+        raise ValueError("invalid project count")
+    return {"data": data, "total": total}
 
-    def load():
-        with database.snapshot() as connection:
-            rows = connection.execute(
-                f"""
-                SELECT {SUMMARY_FIELDS} FROM horizon_api.project_summaries
-                WHERE run_id = %s ORDER BY friendly_name, project_pk
-                """,
-                (meta.run_id,),
-            ).fetchall()
-        return [ProjectSummary(**row) for row in rows]
 
-    data = cache.get(("projects", meta.run_id), load)
-    return published_json(request, selection, meta, "list", lambda: data)
+def _respond(request, meta, identity, payload, live=None):
+    version = [
+        "projects-v1",
+        meta.model_dump(mode="json", by_alias=True),
+        identity,
+        payload,
+        live,
+    ]
+    return conditional_json(request, version, lambda: payload, live=live is not None)
 
 
 @router.get(
@@ -218,135 +285,161 @@ def projects(request: Request, selection: Selected, database: Database, cache: C
     response_model=Publication[ProjectDetail],
     responses=RESPONSE_OPTIONS,
 )
-def project(
+async def project(
     request: Request,
     project_pk: ProjectKey,
-    selection: Selected,
     database: Database,
     cache: Cache,
+    season: SeasonOptional = None,
+    run: RunQuery = "current",
 ):
-    meta = cached_meta(request, selection, database, cache)
-
-    def load():
-        with database.snapshot() as connection:
-            summary = connection.execute(
-                f"""
-                SELECT {SUMMARY_FIELDS} FROM horizon_api.project_summaries
-                WHERE project_pk = %s AND run_id = %s
-                """,
-                (project_pk, meta.run_id),
-            ).fetchone()
-            if summary is None:
-                raise PublicationNotFound()
-            detail = connection.execute(
-                """
-                SELECT document FROM horizon_api.project_detail
-                WHERE project_pk = %s AND run_id = %s
-                """,
-                (project_pk, meta.run_id),
-            ).fetchone()
-            if detail is None:
-                raise PublicationNotFound()
-        return ProjectDetail(
-            summary=ProjectSummary(**summary), detail=detail["document"]
-        )
-
-    data = cache.get(("project-detail", meta.run_id, project_pk), load)
-    return published_json(
-        request, selection, meta, ("detail", project_pk), lambda: data
+    selection = Selection(season, run)
+    meta, result = await _base(
+        request,
+        database,
+        selection,
+        cache,
+        "project_detail",
+        lambda m: (m.run_id, project_pk),
+        ("detail", project_pk),
+        lambda rows, run_id: _validate_detail_rows(
+            rows, meta_run=run_id, project_pk=project_pk
+        ),
     )
+    payload = {"data": result, "meta": _json(meta)}
+    return _respond(request, meta, ("detail", project_pk), payload)
+
+
+def _validate_detail_rows(rows, meta_run, project_pk):
+    if len(rows) != 1:
+        raise PublicationNotFound()
+    row = rows[0]
+    summary = ProjectSummary(**row["summary"])
+    detail = ProjectDetailDocument.model_validate(row["detail"])
+    if (
+        summary.project_pk != project_pk
+        or detail.project_pk != project_pk
+        or (meta_run and detail.run_id != meta_run)
+    ):
+        raise ReadUnavailable()
+    return {
+        "summary": _json(summary),
+        "detail": detail.model_dump(mode="json", by_alias=True),
+    }
 
 
 @router.get(
     "/{projectPk}/sow-timeline",
-    response_model=Publication[dict[str, JsonValue]],
+    response_model=Publication[TimelineResponse],
     responses=RESPONSE_OPTIONS,
 )
-def sow_timeline(
+async def sow_timeline(
     request: Request,
     project_pk: ProjectKey,
-    selection: Selected,
     database: Database,
     cache: Cache,
+    season: SeasonOptional = None,
+    run: RunQuery = "current",
 ):
-    meta = cached_meta(request, selection, database, cache)
+    selection = Selection(season, run)
+    async with database.snapshot() as conn:
+        publication = await resolve_publication(database, conn, selection)
+    meta = metadata(publication)
 
-    def load():
-        with database.snapshot() as connection:
-            row = connection.execute(
-                """
-                SELECT document FROM horizon_api.project_sow_timeline
-                WHERE project_pk = %s AND run_id = %s
-                """,
-                (project_pk, meta.run_id),
-            ).fetchone()
-        if row is None:
-            raise PublicationNotFound()
-        return row["document"]
+    async def load():
+        async with database.snapshot() as conn:
+            return await database.fetch(
+                conn, "project_timeline", (meta.run_id, project_pk)
+            )
 
-    document = cache.get(("project-timeline", meta.run_id, project_pk), load)
-    tasks = document["tasks"]
-    pending = {}
-    if tasks:
-        with database.snapshot() as connection:
-            overrides = connection.execute(
-                """
-                SELECT DISTINCT ON (task_key) task_key, status, reason, set_at
-                FROM horizon_projects.sow_task_overrides
-                WHERE project_pk = %s AND set_at > %s AND task_key = ANY(%s)
-                ORDER BY task_key, set_at DESC, override_id DESC
-                """,
-                (project_pk, meta.as_of, [task["taskKey"] for task in tasks]),
-            ).fetchall()
-            pending = {
-                row["task_key"]: {
-                    "status": row["status"],
-                    "reason": row["reason"],
-                    "setAt": row["set_at"].astimezone(timezone.utc).isoformat(),
-                }
-                for row in overrides
-            }
-    return published_json(
-        request,
-        selection,
-        meta,
-        ("timeline", project_pk),
-        lambda: {
-            **document,
-            "tasks": [
-                {**task, "pendingOverride": pending.get(task["taskKey"])}
-                for task in tasks
-            ],
-        },
-        live=pending,
-    )
+    try:
+        rows = await cache.get(
+            (
+                "projects",
+                publication["season_type"],
+                publication["season_year"],
+                meta.run_id,
+                "timeline",
+                project_pk,
+            ),
+            load,
+            lambda rs: _validate_timeline_rows(rs, meta.run_id, project_pk),
+        )
+    except CacheUnavailable:
+        raise ReadUnavailable() from None
+    if len(rows) != 1:
+        raise PublicationNotFound()
+    base = ProjectTimelineDocument.model_validate(rows[0]["document"])
+    task_ids = [t.task_id for t in base.tasks]
+    pending_rows = []
+    if task_ids:
+        async with database.snapshot() as conn:
+            pending_rows = await database.fetch(
+                conn,
+                "project_pending_overrides",
+                (
+                    project_pk,
+                    selection.season_type,
+                    selection.season_year,
+                    meta.as_of,
+                    task_ids,
+                ),
+            )
+    pending = {
+        str(r["task_id"]): {
+            "completion": r["completion"],
+            "ownerPks": r["owner_pks"],
+            "reason": r["reason"],
+            "setAt": r["set_at"].astimezone(timezone.utc).isoformat(),
+        }
+        for r in pending_rows
+    }
+    data = base.model_dump(mode="json", by_alias=True)
+    for task in data["tasks"]:
+        task["pendingOverride"] = pending.get(task["taskId"])
+    payload = {"data": data, "meta": _json(meta)}
+    return _respond(request, meta, ("timeline", project_pk), payload, pending)
+
+
+def _validate_timeline_rows(rows, run_id, project_pk):
+    if len(rows) != 1:
+        raise PublicationNotFound()
+    model = ProjectTimelineDocument.model_validate(rows[0]["document"])
+    if model.run_id != run_id or model.project_pk != project_pk:
+        raise ReadUnavailable()
+    return rows
 
 
 @router.get(
-    "/{projectPk}/history",
-    response_model=list[ProjectHistoryPoint],
-    responses=RESPONSE_OPTIONS,
+    "/{projectPk}/history", response_model=HistoryList, responses=RESPONSE_OPTIONS
 )
-def history(
-    request: Request, project_pk: ProjectKey, season: Season, database: Database
+async def history(
+    request: Request,
+    project_pk: ProjectKey,
+    database: Database,
+    season: Season,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
 ):
-    season_type, season_year = season.split("-")
-    with database.snapshot() as connection:
-        rows = connection.execute(
-            """
-            SELECT run_id, as_of, percent_complete, tasks_overdue, risk_counts
-            FROM horizon_api.project_summaries
-            WHERE project_pk = %s AND season_type = %s AND season_year = %s
-            ORDER BY as_of, run_id
-            """,
-            (project_pk, season_type, int(season_year)),
-        ).fetchall()
-    if not rows:
+    selection = Selection(season, "current")
+    async with database.snapshot() as conn:
+        meta_run = await resolve_publication(database, conn, selection)
+        meta = metadata(meta_run)
+        rows = await database.fetch(
+            conn,
+            "project_history",
+            (project_pk, selection.season_type, selection.season_year, limit, offset),
+        )
+    if not rows or rows[0]["total"] == 0:
         raise PublicationNotFound()
-    for row in rows:
-        row["as_of"] = row["as_of"].astimezone(timezone.utc)
-    points = [
-        ProjectHistoryPoint(**row).model_dump(mode="json", by_alias=True)
-        for row in rows
+    data = [
+        ProjectHistoryPoint(**r["point"]).model_dump(mode="json", by_alias=True)
+        for r in rows
+        if r["point"] is not None
     ]
-    return conditional_json(request, (DOCUMENT_VERSION, points), lambda: points)
+    payload = {
+        "data": data,
+        "meta": _json(meta),
+        "page": {"limit": limit, "offset": offset, "total": rows[0]["total"]},
+    }
+    return _respond(request, meta, ("history", project_pk, limit, offset), payload)
