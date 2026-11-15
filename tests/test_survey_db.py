@@ -1,7 +1,9 @@
 """T3.4 transactional survey source proof regressions on the registered local database."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Event
 from uuid import uuid4
 
 import psycopg
@@ -9,6 +11,8 @@ import pytest
 
 from pipeline.source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from pipeline.storage import PostgresResource
+from pipeline.assets.survey import SurveyExport, persist_survey_responses, survey_responses
+from pipeline.assets.project_sources import ProjectSourcesConfig
 
 pytestmark = pytest.mark.skipif(not os.environ.get("HORIZON_TEST_DATABASE_URL"), reason="requires local Postgres")
 
@@ -79,3 +83,52 @@ def test_empty_a_nonempty_b_replay_a_does_not_rewind_current_survey_rows():
         assert prior and prior.dagster_run_id == a["dagster_run_id"]
         assert connection.execute("SELECT last_seen_fetch_run_id FROM horizon_gt_features.survey_rounds WHERE round_id=%s", (round_id,)).fetchone()[0] == b["dagster_run_id"]
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.survey_rounds WHERE last_seen_fetch_run_id=%s", (b["dagster_run_id"],)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("old_status", ["open", "closed"])
+def test_overlapping_asset_fetch_uses_start_watermark_and_rejects_stale_result(old_status):
+    """Exercise real fetch/persist asset functions across a delayed HTTP response."""
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    postgres = PostgresResource(database_url=url)
+    postgres.ensure_schema()
+    started, release = Event(), Event()
+    round_id = f"overlap-{uuid4()}"
+
+    class Context:
+        def __init__(self, run_id):
+            self.run_id = run_id
+        def add_output_metadata(self, _metadata):
+            pass
+
+    class SlowPortal:
+        def get_survey_responses(self, season_type, season_year):
+            started.set()
+            assert release.wait(10)
+            return {"surveyVersion": "2026-11-v1", "rounds": [{
+                "roundId": round_id, "month": "2026-11", "opensAt": "2026-11-01T00:00:00Z",
+                "closesAt": "2026-12-01T00:00:00Z", "status": old_status}], "responses": []}
+
+    slow_context = Context(str(uuid4()))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(survey_responses.op.compute_fn.decorated_fn, slow_context,
+                              ProjectSourcesConfig(season_type="FALL", season_year=2026), SlowPortal())
+        assert started.wait(10)
+        stale_placeholder = datetime.now(timezone.utc)
+        newer_run_id = str(uuid4())
+        newer = SurveyExport("FALL", 2026, "2026-11-v1", stale_placeholder + timedelta(seconds=2),
+            ({"roundId": round_id, "month": "2026-11", "opensAt": "2026-11-01T00:00:00Z",
+              "closesAt": "2026-12-01T00:00:00Z", "status": "closed"},), ())
+        persist_survey_responses.op.compute_fn.decorated_fn(Context(newer_run_id), "horizon_gt_features", newer, postgres)
+        release.set()
+        older = pending.result(timeout=10)
+        assert older.retrieved_at < newer.retrieved_at
+        with pytest.raises(Exception):
+            persist_survey_responses.op.compute_fn.decorated_fn(slow_context, "horizon_gt_features", older, postgres)
+
+    with psycopg.connect(url) as connection:
+        status, latest_run = connection.execute(
+            "SELECT status,last_seen_fetch_run_id FROM horizon_gt_features.survey_rounds WHERE round_id=%s",
+            (round_id,),
+        ).fetchone()
+        assert status == "closed"
+        assert latest_run == newer_run_id

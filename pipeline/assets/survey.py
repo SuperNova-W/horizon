@@ -30,13 +30,17 @@ class SurveyExport:
 def survey_responses(context: AssetExecutionContext, config: ProjectSourcesConfig,
                      peopleportal: PeoplePortalClient) -> SurveyExport:
     season_type, season_year = _season(config)
+    # Order the snapshot by when retrieval began, not when a possibly delayed
+    # HTTP response arrived. This lets the transactional shared guard reject
+    # an older in-flight response after a newer fetch has committed.
+    retrieved_at = datetime.now(timezone.utc)
     payload = peopleportal.get_survey_responses(season_type, season_year)
     round_ids = {row["roundId"] for row in payload["rounds"]}
     if any(row["roundId"] not in round_ids for row in payload["responses"]):
         raise Failure(description="Survey answer references a round outside the export.")
     context.add_output_metadata({"season": f"{season_type}-{season_year}", "rounds": len(payload["rounds"]),
                                  "answers": len(payload["responses"]), "survey_version": payload["surveyVersion"]})
-    return SurveyExport(season_type, season_year, payload["surveyVersion"], datetime.now(timezone.utc),
+    return SurveyExport(season_type, season_year, payload["surveyVersion"], retrieved_at,
                         tuple(payload["rounds"]), tuple(payload["responses"]))
 
 
