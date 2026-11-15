@@ -15,6 +15,9 @@ _ALLOWED_DATABASE_TARGETS = {
     (host, port, database)
     for host in ("127.0.0.1", "localhost")
     for port, database in (
+        ("25467", "horizon_t58_feature_api_fixture"),
+        ("25468", "horizon_t58_boss_api_fixture"),
+        ("25469", "horizon_t58_master_api_fixture"),
         ("55552", "horizon_t69_feature_api_fixture"),
         ("55553", "horizon_t69_boss_api_fixture"),
         ("55554", "horizon_t69_master_api_fixture"),
