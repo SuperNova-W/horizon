@@ -20,7 +20,7 @@ const TrendChart = lazy(() =>
   import('../../components/ui/TrendChart').then((module) => ({ default: module.TrendChart })),
 )
 import { QueryState } from '../../components/ui/QueryState'
-import { EmptyState } from '../../components/ui/States'
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
 import { ReadApiError } from '../../api/client'
 import { percent, shortDate } from '../../format'
 import { SowTimeline } from './SowTimeline'
@@ -49,23 +49,31 @@ function ProjectPublication({
 }) {
   const [search, setSearch] = useSearchParams()
   const semesters = usePublishedSemesters()
-  const project = usePublicProjectQuery(projectOperations.detail(projectPk, selection))
+  // Resolve an omitted season before any project publication read. Keep this one season
+  // selection for detail, timeline, history and the list backlink. Explicit URL seasons
+  // remain available immediately while the semester registry is loading.
+  const resolvedSeason = selection.season ?? semesters.data?.[0]?.season
+  const requestSelection = { ...selection, ...(resolvedSeason ? { season: resolvedSeason } : {}) }
+  const canLoadProject = Boolean(resolvedSeason)
+  const project = usePublicProjectQuery(
+    projectOperations.detail(projectPk, requestSelection),
+    canLoadProject,
+  )
   // Resolve current once through the detail endpoint before loading the matching timeline.
   const timeline = usePublicProjectQuery(
     projectOperations.timeline(projectPk, {
-      ...selection,
+      ...requestSelection,
       run: project.data?.meta.runId ?? selection.run,
     }),
     Boolean(project.data),
   )
   const historyOffset = Math.max(0, Number.parseInt(search.get('historyOffset') ?? '0', 10) || 0)
   const backSearch = new URLSearchParams(search)
-  const resolvedSeason = selection.season ?? semesters.data?.[0]?.season
   if (resolvedSeason) backSearch.set('season', resolvedSeason)
   if (project.data) backSearch.set('run', project.data.meta.runId)
   backSearch.delete('historyOffset')
   const history = usePublicProjectQuery(
-    projectOperations.history(projectPk, selection.season, 50, historyOffset),
+    projectOperations.history(projectPk, requestSelection.season, 50, historyOffset),
     Boolean(project.data),
   )
 
@@ -84,7 +92,26 @@ function ProjectPublication({
       >
         <ArrowLeft size={15} aria-hidden="true" /> Back to projects
       </Link>
-      {project.error instanceof ReadApiError && project.error.status === 404 ? (
+      {!canLoadProject ? (
+        !semesters.available ? (
+          <EmptyState
+            title="Data connection pending"
+            description="This view will be available once Horizon's read API is connected."
+          />
+        ) : semesters.isPending ? (
+          <LoadingState label="Loading semesters" />
+        ) : semesters.error ? (
+          <ErrorState
+            description={semesters.error.message}
+            onRetry={() => void semesters.refetch()}
+          />
+        ) : (
+          <EmptyState
+            title="No published semesters"
+            description="No semester is available for project publications yet."
+          />
+        )
+      ) : project.error instanceof ReadApiError && project.error.status === 404 ? (
         <EmptyState
           title="Project unavailable"
           description="No project was published for this selection."

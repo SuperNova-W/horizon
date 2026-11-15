@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
@@ -407,6 +407,93 @@ describe('published project pages', () => {
       .filter((url) => url.pathname === '/api/v1/projects')
     expect(projectReads.length).toBeGreaterThan(0)
     expect(projectReads.every((url) => url.searchParams.get('season') === 'SPRING-2027')).toBe(true)
+  })
+
+  it('waits for the semester registry, then uses one resolved season for detail, history, timeline and back link', async () => {
+    let releaseSemesters!: (value: unknown) => void
+    const delayedSemesters = new Promise<unknown>((resolve) => { releaseSemesters = resolve })
+    const fetcher = renderReadPage(
+      '/projects/beacon?run=current&offset=25&historyOffset=50',
+      <Routes><Route path="/projects/:projectPk" element={<ProjectPage />} /></Routes>,
+      (url) => {
+        if (url.pathname.endsWith('/semesters')) return delayedSemesters
+        if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
+        if (url.pathname.endsWith('/history')) return {
+          meta,
+          page: { limit: 50, offset: 50, total: 51 },
+          data: [{ runId: meta.runId, asOf: meta.asOf, percentComplete: 0.5, tasksOverdue: 1, riskCounts: { info: 0, warning: 2, critical: 0 } }],
+        }
+        return { meta, data: { summary, detail } }
+      },
+      true,
+    )
+    await waitFor(() => expect(fetcher.mock.calls.some(([input]) => new URL(String(input)).pathname.endsWith('/semesters'))).toBe(true))
+    const publicationPaths = ['/api/v1/projects/beacon', '/api/v1/projects/beacon/history', '/api/v1/projects/beacon/sow-timeline']
+    expect(fetcher.mock.calls.map(([input]) => new URL(String(input)).pathname).filter((path) => publicationPaths.includes(path))).toEqual([])
+
+    await act(async () => {
+      releaseSemesters({ data: [
+        { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+        { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
+      ] })
+    })
+    expect(await screen.findByRole('heading', { name: 'Beacon' })).toBeInTheDocument()
+    await waitFor(() => {
+      const reads = fetcher.mock.calls.map(([input]) => new URL(String(input))).filter((url) => publicationPaths.includes(url.pathname))
+      expect(reads.map((url) => url.pathname).sort()).toEqual([...publicationPaths].sort())
+      expect(reads.every((url) => url.searchParams.get('season') === 'SPRING-2027')).toBe(true)
+    })
+    const requests = fetcher.mock.calls.map(([input]) => new URL(String(input)))
+    expect(requests.find((url) => url.pathname === publicationPaths[0])?.searchParams.get('run')).toBe('current')
+    expect(requests.find((url) => url.pathname === publicationPaths[1])?.searchParams.get('offset')).toBe('50')
+    expect(requests.find((url) => url.pathname === publicationPaths[2])?.searchParams.get('run')).toBe(meta.runId)
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
+      'href', `/projects?run=${meta.runId}&offset=25&season=SPRING-2027`,
+    )
+  })
+
+  it('does not block an explicit historical season and run while the semester registry is pending', async () => {
+    const pinnedRun = '64c864ab-f97e-48e5-b7df-b754b86fc22f'
+    const pinnedMeta = { ...meta, runId: pinnedRun }
+    const pinnedDetail = { ...detail, runId: pinnedRun }
+    const pinnedTimeline = { ...timeline, runId: pinnedRun }
+    let releaseSemesters!: (value: unknown) => void
+    const delayedSemesters = new Promise<unknown>((resolve) => { releaseSemesters = resolve })
+    const fetcher = renderReadPage(
+      `/projects/beacon?season=FALL-2026&run=${pinnedRun}&offset=25`,
+      <Routes><Route path="/projects/:projectPk" element={<ProjectPage />} /></Routes>,
+      (url) => {
+        if (url.pathname.endsWith('/semesters')) return delayedSemesters
+        if (url.pathname.endsWith('/sow-timeline')) return { meta: pinnedMeta, data: pinnedTimeline }
+        if (url.pathname.endsWith('/history')) return {
+          meta: pinnedMeta,
+          page: { limit: 50, offset: 0, total: 0 },
+          data: [],
+        }
+        return { meta: pinnedMeta, data: { summary, detail: pinnedDetail } }
+      },
+      true,
+    )
+    await waitFor(() => expect(fetcher.mock.calls.some(([input]) => {
+      const url = new URL(String(input))
+      return url.pathname === '/api/v1/projects/beacon' && url.searchParams.get('season') === 'FALL-2026' && url.searchParams.get('run') === pinnedRun
+    })).toBe(true))
+    expect(await screen.findByRole('heading', { name: 'Beacon' })).toBeInTheDocument()
+    await waitFor(() => {
+      const reads = fetcher.mock.calls.map(([input]) => new URL(String(input))).filter((url) => url.pathname.startsWith('/api/v1/projects/beacon'))
+      expect(reads.filter((url) => url.pathname.endsWith('/history') || url.pathname.endsWith('/sow-timeline')).length).toBe(2)
+      expect(reads.every((url) => url.searchParams.get('season') === 'FALL-2026')).toBe(true)
+      expect(reads.every((url) => url.pathname.endsWith('/history') || url.searchParams.get('run') === pinnedRun)).toBe(true)
+    })
+    await act(async () => {
+      releaseSemesters({ data: [
+        { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
+        { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
+      ] })
+    })
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
+      'href', `/projects?season=FALL-2026&run=${pinnedRun}&offset=25`,
+    )
   })
 
   it('loads exact detail/history envelopes and pins the timeline to the resolved project run', async () => {
