@@ -74,6 +74,8 @@ from ..projects.assets import (ProjectRun, ProjectRunConfig, SowRunConfig, proje
 from ..projects.metrics_flow_asset import project_flow_metrics, project_flow_metric_integrity
 from ..projects.metrics_review_asset import project_review_metrics, project_review_metric_integrity
 from ..projects.metrics_ownership_asset import project_ownership_metrics, project_ownership_metric_integrity
+from ..projects.sow_findings_asset import (PROJECT_RISK_BOUNDARY, sow_findings,
+                                           sow_findings_integrity)
 from .survey import persist_survey_responses, survey_responses
 
 __all__ = [
@@ -150,4 +152,7 @@ __all__ = [
     "project_review_metric_integrity",
     "project_ownership_metrics",
     "project_ownership_metric_integrity",
+    "PROJECT_RISK_BOUNDARY",
+    "sow_findings",
+    "sow_findings_integrity",
 ]

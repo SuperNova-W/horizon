@@ -1,0 +1,126 @@
+"""Strict T5.9 tool/reference and shared private snapshot contracts."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from pipeline.projects.analysis_contracts import (ProjectRiskSnapshot,
+    SowFindingsSnapshot, canonical_json, canonical_sha256)
+from pipeline.projects.sow_findings import (MAX_FINDINGS, MAX_SUMMARY_WORDS,
+    PROMPT_VERSION, tool_spec, validate_tool_output)
+
+
+def _finding(**overrides):
+    value = {"finding_type": "evidence_gap", "severity": "warning",
+        "summary": "No matching PR found for this planned task as of the run date.",
+        "task_keys": ["M1-T1"], "pr_refs": []}
+    return value | overrides
+
+
+def test_finding_output_drops_unknown_refs_without_guessing_and_keeps_task_only_or_pr_only():
+    result = validate_tool_output({"findings": [
+        _finding(task_keys=["foreign-task"], pr_refs=[
+            {"organization": "club", "repository": "other", "number": 41},
+            {"organization": "club", "repository": "repo", "number": 41}]),
+        _finding(finding_type="milestone_risk", task_keys=["M1-T1"], pr_refs=[]),
+        _finding(finding_type="unplanned_work", task_keys=[], pr_refs=[
+            {"organization": "club", "repository": "repo", "number": 41}]),
+        _finding(task_keys=["unknown"], pr_refs=[]),
+    ]}, allowed_task_keys={"M1-T1"},
+        allowed_pr_refs={("club", "repo", 41)})
+
+    assert [item["finding_type"] for item in result] == [
+        "evidence_gap", "milestone_risk", "unplanned_work"]
+    assert result[0]["task_keys"] == []
+    assert result[0]["pr_refs"] == [{"organization": "club", "repository": "repo", "number": 41}]
+    assert result[1]["task_keys"] == ["M1-T1"] and result[1]["pr_refs"] == []
+    assert result[2]["task_keys"] == [] and result[2]["pr_refs"] == [
+        {"organization": "club", "repository": "repo", "number": 41}]
+
+
+def test_finding_references_deduplicate_in_stable_input_order():
+    result = validate_tool_output({"findings": [_finding(
+        task_keys=["M1-T2", "M1-T1", "M1-T2"], pr_refs=[
+            {"organization": "club", "repository": "repo-b", "number": 7},
+            {"organization": "club", "repository": "repo-a", "number": 7},
+            {"organization": "club", "repository": "repo-b", "number": 7},
+        ])]}, allowed_task_keys={"M1-T1", "M1-T2"},
+        allowed_pr_refs={("club", "repo-a", 7), ("club", "repo-b", 7)})
+    assert result[0]["task_keys"] == ["M1-T2", "M1-T1"]
+    assert result[0]["pr_refs"] == [
+        {"organization": "club", "repository": "repo-b", "number": 7},
+        {"organization": "club", "repository": "repo-a", "number": 7},
+    ]
+
+
+def test_five_findings_and_fifty_word_summary_are_inclusive():
+    item = _finding(summary=" ".join(["evidence"] * MAX_SUMMARY_WORDS))
+    output = validate_tool_output({"findings": [item] * MAX_FINDINGS},
+        allowed_task_keys={"M1-T1"}, allowed_pr_refs=set())
+    assert len(output) == MAX_FINDINGS
+    assert len(output[0]["summary"].split()) == MAX_SUMMARY_WORDS
+
+
+@pytest.mark.parametrize("raw", [
+    {"findings": [_finding(severity="urgent")]},
+    {"findings": [_finding(extra="forbidden")]},
+    {"findings": [_finding(pr_refs=[{"organization": "club", "repository": "repo", "number": True}])]},
+    {"findings": [_finding(summary=" ".join(["word"] * (MAX_SUMMARY_WORDS + 1)))]},
+    {"findings": [_finding()] * (MAX_FINDINGS + 1)},
+    {"findings": "not-an-array"},
+])
+def test_malformed_or_over_cap_tool_result_rejects_as_a_whole(raw):
+    with pytest.raises(ValueError):
+        validate_tool_output(raw, allowed_task_keys={"M1-T1"},
+                             allowed_pr_refs={("club", "repo", 1)})
+
+
+def test_empty_result_is_a_valid_actual_tool_response():
+    assert validate_tool_output({"findings": []}, allowed_task_keys=set(),
+                                allowed_pr_refs=set()) == []
+
+
+def test_tool_schema_is_strict_and_caps_findings():
+    schema = tool_spec()
+    assert schema["name"] == "record_sow_findings"
+    assert schema["strict"] is True
+    assert schema["input_schema"]["properties"]["findings"]["maxItems"] == 5
+    assert schema["input_schema"]["additionalProperties"] is False
+
+
+def test_canonical_json_sorts_maps_normalizes_time_and_keeps_null_and_array_order():
+    at = datetime(2026, 11, 15, 8, tzinfo=timezone(timedelta(hours=-5)))
+    first = {"b": [2, None, 1], "a": at}
+    second = {"a": at.astimezone(timezone.utc), "b": [2, None, 1]}
+    assert canonical_json(first) == canonical_json(second)
+    assert canonical_sha256(first) == canonical_sha256(second)
+    assert "null" in canonical_json(first)
+    assert canonical_sha256(first) != canonical_sha256({"a": at, "b": [1, None, 2]})
+
+
+def test_risk_snapshot_requires_exact_scope_and_strict_lowercase_hashes():
+    common = {"run_id": "business-run", "season_type": "FALL", "season_year": 2026,
+        "as_of": datetime(2026, 11, 15, tzinfo=timezone.utc),
+        "source_runs": {"club/repo": "source-run"}, "input_sha256": "a" * 64,
+        "project_pks": ["p1", "p2"], "risk_rows_sha256": "b" * 64}
+    risk = ProjectRiskSnapshot.from_mapping(common)
+    assert risk.project_pks == ("p1", "p2")
+    with pytest.raises(ValueError):
+        ProjectRiskSnapshot.from_mapping(common | {"extra": "untrusted"})
+    with pytest.raises(ValueError):
+        ProjectRiskSnapshot.from_mapping(common | {"input_sha256": "A" * 64})
+    with pytest.raises(ValueError):
+        ProjectRiskSnapshot.from_mapping(common | {"project_pks": ["p1", "p1"]})
+
+
+def test_findings_snapshot_distinguishes_complete_zero_from_proven_no_sow():
+    common = {"run_id": "business-run", "season_type": "FALL", "season_year": 2026,
+        "as_of": datetime(2026, 11, 15, tzinfo=timezone.utc),
+        "source_runs": {"club/repo": "source-run"}, "input_sha256": "a" * 64,
+        "findings_rows_sha256": "b" * 64, "project_counts": {"p1": 0, "p2": 0}}
+    result = SowFindingsSnapshot(**(common | {"project_states": {"p1": "complete", "p2": "no_sow"}}))
+    assert PROMPT_VERSION == "sow-findings-v1"
+    assert result.project_counts == {"p1": 0, "p2": 0}
+    assert result.project_states != {"p1": "no_sow", "p2": "no_sow"}
+    with pytest.raises(ValueError):
+        SowFindingsSnapshot(**(common | {"project_states": {"p1": "no_sow", "p2": "complete"},
+                                        "project_counts": {"p1": 1, "p2": 0}}))

@@ -1461,8 +1461,16 @@ horizon_projects.sow_findings (
 - Prompt `horizon/pipeline/projects/prompts/sow_findings_v1.md`: every finding must cite at least one task or PR, use cautious language ("no matching PR found" not "not done"), at most 5 findings, at most 50 words each.
 - Asset `sow_findings`.
 
+#### T5.9 staged implementation contract
+- T5.9 owns the private `sow_findings` SQL table and the four additive private `project_runs` provenance fields: baseline run ID, baseline-frozen timestamp, analysis input SHA-256, and findings manifest. T5.8 reuses these fields and the pure typed snapshot contracts in `projects/analysis_contracts.py`.
+- The registered asset depends on the typed T5.8 `project_risk_flags` key. Until T5.8 exists, its only registration is a `SourceAsset` explicitly marked `external_unimplemented`; no risk values or empty-success result are synthesized. The isolated T5.9 SQL acceptance test supplies a named typed-and-digested risk boundary fixture only.
+- Before any model call or finding write, T5.9 verifies the immutable business run, frozen baseline marker, persisted analysis SHA-256, sorted nonarchived project roster, and canonical digest of the exact SQL risk rows. It uses the actual fresh T5.3 fetch proof and T5.3 parser/T5.4 task, match and status rows. It never changes tasks, scores, health or public documents.
+- A private per-project manifest distinguishes `complete` (including an actually validated zero-finding response) from `no_sow` (proven by the successful current source fetch, with no model call). Missing or failed fetch evidence is not a no-SOW result. Findings rows and the terminal manifest commit in one transaction; a same-business-run replay validates the SQL rows and digests without repeating a model call.
+- Provider execution is bounded to two total attempts, SDK retries disabled, four active calls maximum and a finite timeout. Invalid schema/caps reject the complete response. Unknown task/PR references are discarded, citationless findings are dropped, PR identity includes organization and repository privately, and public mapping must expose only `org/repo` plus number. No model-selected number or task state is stored.
+- T5.8's frozen deterministic Risk formula includes validated open `evidence_gap` categories. Claude cannot assign a score or task status, but those validated categories can indirectly influence that future deterministic dimension; findings remain review suggestions rather than proven defects.
+
 #### Done when
-Mocked-Claude tests for reference validation and the five-finding cap; `./nx run horizon-dag:check` passes.
+Mocked-provider reference/cap tests, registered actual T5.3/T5.4 inputs with only the named typed T5.8 boundary fixture, valid zero versus no-SOW proof, terminal no-call replay, SQL digest/tamper rejection, atomic rollback, no task or score mutation, and `./nx run horizon-dag:check` with zero skipped tests. The feature acceptance does not close the actual T5.8 risk-producer, health, publisher, weekly/API/UI or native-browser gate.
 
 ## Track 6 — Horizon API and website
 

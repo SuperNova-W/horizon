@@ -805,6 +805,13 @@ CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_at TIMESTAMPTZ
 );
+-- T5.9 owns these additive, private provenance fields for the staged
+-- risk → findings → health contract. T5.8 reuses them; it must not add copies.
+ALTER TABLE horizon_projects.project_runs
+    ADD COLUMN IF NOT EXISTS health_baseline_run_id TEXT,
+    ADD COLUMN IF NOT EXISTS health_baseline_frozen_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS analysis_input_sha256 TEXT,
+    ADD COLUMN IF NOT EXISTS findings_manifest JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS project_runs_season_idx
     ON horizon_projects.project_runs (season_type, season_year, as_of DESC);
 
@@ -918,6 +925,29 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_status (
         OR (completion='not_done' AND completion_value=0 AND timeline_status IN ('not_started','overdue','in_progress'))),
     CHECK (completed_at IS NULL OR completion='done')
 );
+
+-- T5.9 private, reviewable model suggestions. There are deliberately no rows
+-- for a valid zero-findings result or a proven no-SOW project; completion is
+-- recorded per project in project_runs.findings_manifest instead.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_findings (
+    finding_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id TEXT REFERENCES horizon_projects.project_runs(run_id),
+    project_pk TEXT NOT NULL,
+    finding_type TEXT NOT NULL CHECK (finding_type IN
+        ('milestone_risk','uncovered_scope','unplanned_work','evidence_gap','other')),
+    severity TEXT NOT NULL CHECK (severity IN ('info','warning','critical')),
+    summary TEXT NOT NULL,
+    task_ids UUID[] NOT NULL DEFAULT '{}',
+    pr_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    model TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    review_status TEXT NOT NULL DEFAULT 'open'
+        CHECK (review_status IN ('open','accepted','dismissed')),
+    reviewed_by TEXT,
+    reviewed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS sow_findings_run_project_idx
+    ON horizon_projects.sow_findings (run_id, project_pk);
 
 CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_overrides (
     override_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

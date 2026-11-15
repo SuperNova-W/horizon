@@ -63,6 +63,9 @@ from .assets import (
     project_review_metric_integrity,
     project_ownership_metrics,
     project_ownership_metric_integrity,
+    PROJECT_RISK_BOUNDARY,
+    sow_findings,
+    sow_findings_integrity,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
@@ -160,6 +163,7 @@ _ORIGINAL_ASSETS = [
         project_flow_metrics,
         project_review_metrics,
         project_ownership_metrics,
+        sow_findings,
     ]
 (
     peopleportal_projects,
@@ -215,6 +219,7 @@ _ORIGINAL_ASSETS = [
     project_flow_metrics,
     project_review_metrics,
     project_ownership_metrics,
+    sow_findings,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
     peopleportal_projects,
@@ -270,6 +275,8 @@ ALL_ASSETS = [
     project_flow_metrics,
     project_review_metrics,
     project_ownership_metrics,
+    sow_findings,
+    PROJECT_RISK_BOUNDARY,
 ]
 ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
@@ -297,6 +304,7 @@ ALL_CHECKS = normalize_checks([
         project_flow_metric_integrity,
         project_review_metric_integrity,
         project_ownership_metric_integrity,
+        sow_findings_integrity,
         ranking_source_provenance,
         ranked_member_snapshot_integrity,
         code_tenure_metric_integrity,
@@ -317,7 +325,8 @@ PROJECT_SOURCE_ASSETS = [
 SURVEY_SOURCE_ASSETS = [survey_responses, persist_survey_responses]
 
 PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks, sow_task_matches, sow_task_status,
-                              project_flow_metrics, project_review_metrics, project_ownership_metrics]
+                              project_flow_metrics, project_review_metrics, project_ownership_metrics,
+                              sow_findings]
 
 # T1.1: season-wide project roster and PR source tables.
 ingest_project_sources = define_asset_job(
@@ -335,8 +344,8 @@ weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
 weekly_projects = define_asset_job(
     "weekly_projects",
-    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics),
-    description="T5.3–T5.7: open a project run, calculate SOW/task status, and persist project flow, review, and ownership metrics.",
+    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, sow_findings),
+    description="T5.3–T5.9: calculate actual SOW/status and project metrics, then findings after the external unimplemented T5.8 risk boundary.",
 )
 weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
 
@@ -370,7 +379,7 @@ def weekly_sources_schedule(context):
 # The per-repository blame/ownership graph; blame_run_requests() targets it.
 blame_ownership = define_asset_job(
     "blame_ownership",
-    selection=AssetSelection.assets(*ALL_ASSETS)
+    selection=AssetSelection.assets(*(asset for asset in ALL_ASSETS if asset is not PROJECT_RISK_BOUNDARY))
     - AssetSelection.assets(*PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS, *PROJECT_CALCULATION_ASSETS,
                             ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics,
                             delivery_metrics, member_scores, member_explanations, publish_ranking),

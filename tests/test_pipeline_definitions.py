@@ -67,12 +67,14 @@ ASSET_KEYS = {
     AssetKey(["horizon_projects", "project_flow_metrics"]),
     AssetKey(["horizon_projects", "project_review_metrics"]),
     AssetKey(["horizon_projects", "project_ownership_metrics"]),
+    AssetKey(["horizon_projects", "sow_findings"]),
 }
+SOURCE_ASSET_KEYS = {AssetKey(["horizon_projects", "project_risk_flags"])}
 
 
 def test_definitions_expose_the_blame_assets():
     assert isinstance(defs, Definitions)
-    assert set(defs.resolve_all_asset_keys()) == ASSET_KEYS
+    assert set(defs.resolve_all_asset_keys()) == ASSET_KEYS | SOURCE_ASSET_KEYS
 
 
 def test_definitions_resolve_into_a_repository():
@@ -151,6 +153,24 @@ def test_t57_asset_consumes_the_project_run_and_actual_ownership_sources():
     } <= deps
 
 
+def test_t59_consumes_actual_sow_status_and_external_unimplemented_risk_boundary():
+    repository = defs.get_repository_def()
+    assets = repository.assets_defs_by_key
+    key = AssetKey(["horizon_projects", "sow_findings"])
+    deps = assets[key].asset_deps[key]
+    assert {
+        AssetKey(["horizon_projects", "project_run"]),
+        AssetKey(["horizon_projects", "sow_tasks"]),
+        AssetKey(["horizon_projects", "sow_task_matches"]),
+        AssetKey(["horizon_projects", "sow_task_status"]),
+        AssetKey(["horizon_projects", "project_risk_flags"]),
+    } <= deps
+    source = repository.source_assets_by_key[AssetKey(["horizon_projects", "project_risk_flags"])]
+    assert source.metadata["status"].text == "external_unimplemented"
+    assert source.metadata["completion_evidence"].value is False
+    assert assets[key].get_asset_spec(key).group_name == "13_sow_findings"
+
+
 def test_each_layer_has_readable_schema_and_stage_metadata():
     from collections import Counter
 
@@ -177,6 +197,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["project_flow_metrics"] == "12_project_metrics"
     assert groups["project_review_metrics"] == "12_project_metrics"
     assert groups["project_ownership_metrics"] == "12_project_metrics"
+    assert groups["sow_findings"] == "13_sow_findings"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
     assert groups["member_scores"] == "22_ranking_scoring"
@@ -227,6 +248,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_projects", "project_flow_metrics"]), "project_flow_metric_integrity"),
         (AssetKey(["horizon_projects", "project_review_metrics"]), "project_review_metric_integrity"),
         (AssetKey(["horizon_projects", "project_ownership_metrics"]), "project_ownership_metric_integrity"),
+        (AssetKey(["horizon_projects", "sow_findings"]), "sow_findings_integrity"),
     }
     source_check_names = {
         "projects_are_non_empty",
