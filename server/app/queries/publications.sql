@@ -4,8 +4,12 @@ WITH latest_season AS (
   ORDER BY season_year DESC, CASE season_type WHEN 'FALL' THEN 1 ELSE 0 END DESC
   LIMIT 1
 ), requested_season AS (
-  SELECT COALESCE(%s, season_type) AS season_type,
-         COALESCE(%s, season_year) AS season_year FROM latest_season
+  SELECT explicit_season.season_type, explicit_season.season_year
+  FROM (VALUES (%s::text, %s::integer)) AS explicit_season(season_type, season_year)
+  WHERE explicit_season.season_type IS NOT NULL
+  UNION ALL
+  SELECT season_type, season_year FROM latest_season
+  WHERE %s::text IS NULL
 )
 SELECT pr.run_id, pr.season_type, pr.season_year, pr.as_of, pr.published_at,
        (EXISTS (SELECT 1 FROM horizon_api.publications f

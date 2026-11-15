@@ -70,7 +70,7 @@ async def resolve(db, connection, season, run):
             raise HTTPException(
                 400, "run must be current, final, or a published run id."
             ) from None
-    params = (season_type, year, run, run, run, run)
+    params = (season_type, year, season_type, run, run, run, run)
     rows = await db.fetch(connection, "publications", params)
     if not rows:
         raise PublicationNotFound()

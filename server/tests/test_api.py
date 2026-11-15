@@ -120,6 +120,106 @@ def test_latest_season_comes_from_any_publication_domain(api):
     )
 
 
+def test_explicit_published_runs_resolve_without_alias_pointers(api, database_url):
+    client, app = api
+    run_id = "00000000-0000-0000-0000-000000000002"
+    urls = {
+        "ranking": f"/api/v1/rankings?season=FALL-2026&run={run_id}",
+        "member": f"/api/v1/rankings/members/person-001?season=FALL-2026&run={run_id}",
+    }
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        pointers = connection.execute(
+            "SELECT domain,season_type,season_year,run_id,as_of,published_at,previous_run_id FROM horizon_api.publications"
+        ).fetchall()
+        ledger = connection.execute(
+            "SELECT domain,run_id,season_type,season_year,as_of,published_at FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s",
+            (run_id,),
+        ).fetchone()
+        assert pointers and ledger
+        connection.execute("DELETE FROM horizon_api.publications")
+
+    db = app.state.database
+    query_names = []
+    original_fetch = db.fetch
+
+    async def record_queries(connection, query, params=()):
+        query_names.append(query)
+        return await original_fetch(connection, query, params)
+
+    db.fetch = record_queries
+    etags = {}
+    try:
+        for kind, url in urls.items():
+            query_names.clear()
+            cold = client.get(url)
+            assert cold.status_code == 200, (kind, cold.text)
+            assert cold.json()["meta"]["runId"] == run_id
+            assert query_names == (
+                ["publications", "rankings_count", "rankings"]
+                if kind == "ranking"
+                else ["publications", "member_documents"]
+            )
+            etags[kind] = cold.headers["etag"]
+
+            query_names.clear()
+            warm = client.get(url)
+            assert warm.status_code == 200 and warm.json() == cold.json()
+            assert query_names == ["publications"]
+
+            query_names.clear()
+            not_modified = client.get(url, headers={"If-None-Match": etags[kind]})
+            assert not_modified.status_code == 304
+            assert query_names == ["publications"]
+
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            removed_ledger = connection.execute(
+                "DELETE FROM horizon_api.publication_runs WHERE domain='ranking' AND run_id=%s RETURNING domain,run_id,season_type,season_year,as_of,published_at",
+                (run_id,),
+            ).fetchone()
+        assert removed_ledger
+        for kind, url in urls.items():
+            query_names.clear()
+            missing = client.get(url, headers={"If-None-Match": etags[kind]})
+            assert missing.status_code == 404
+            assert query_names == ["publications"]
+
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            connection.execute(
+                "INSERT INTO horizon_api.publication_runs (domain,run_id,season_type,season_year,as_of,published_at) VALUES (%s,%s,%s,%s,%s,%s)",
+                removed_ledger,
+            )
+
+        for selector in ("current", "final"):
+            assert (
+                client.get(
+                    f"/api/v1/rankings?season=FALL-2026&run={selector}"
+                ).status_code
+                == 404
+            )
+            assert (
+                client.get(
+                    f"/api/v1/rankings/members/person-001?season=FALL-2026&run={selector}"
+                ).status_code
+                == 404
+            )
+        assert client.get(f"/api/v1/rankings?run={run_id}").status_code == 404
+        assert (
+            client.get(f"/api/v1/rankings/members/person-001?run={run_id}").status_code
+            == 404
+        )
+    finally:
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            connection.execute("DELETE FROM horizon_api.publications")
+            connection.execute(
+                "INSERT INTO horizon_api.publication_runs (domain,run_id,season_type,season_year,as_of,published_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (domain,run_id) DO NOTHING",
+                ledger,
+            )
+            connection.cursor().executemany(
+                "INSERT INTO horizon_api.publications (domain,season_type,season_year,run_id,as_of,published_at,previous_run_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                pointers,
+            )
+
+
 def test_filtering_pagination_stable_ordering_and_null_ranks(api):
     client, _ = api
     params = {

@@ -315,6 +315,16 @@ skips; server lint passed. At that point the imported T6.3 project SQL tests sti
 registered PostgreSQL adapter acceptance is completed in the T6.3 entry below. This cache check
 did not claim actual T4.5/T5.8 publisher rows. No external or live service was used.
 
+2026-11-14: A final resolver audit found explicit-season UUID ranking/member reads incorrectly
+returned 404 when all mutable alias pointers were absent but immutable ledger and documents
+remained. The resolver now builds the requested-season row directly from an explicit season;
+pointer-derived latest season remains the omitted-season path, and current/final still require
+their pointers. Regression coverage passes cold/warm/304 explicit reads, missing-ledger 404 after
+warming, and current/final/default 404 with no pointers. On isolated branch
+`t6-2-publication-resolver-repair` from `9af256e`, `horizonserver:test-t62` passed 50 tests with
+zero skips, full `horizonserver:test` passed 59 with zero skips, and server lint passed. No schema
+or OpenAPI change was needed. Real publisher-row retest remains open.
+
 ## T6.3 project API reconciliation — feature branch `t6-3-project-api-reconciliation`
 
 2026-11-14: Adapted Taran's existing `app/projects.py` handlers to the shared asynchronous

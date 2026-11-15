@@ -355,6 +355,15 @@ backend evidence; real publisher output remains unverified.
   absent `anon` role and a connection principal that cannot assume it. The obsolete stub `ports.py`
   and `services.py` have been removed.
 
+2026-11-14 resolver follow-up: explicit season plus a published ranking UUID resolves from
+`publication_runs` even when the mutable `publications` pointer table is empty. The requested
+season row is now constructed directly for explicit seasons; latest season remains pointer-derived
+only when omitted. `current` and `final` still require their alias pointers. The no-pointer API
+regression covers cold/warm ranking and member reads, matching 304s, missing-ledger 404 after
+warming, and current/final/default 404 with no pointers. Scoped tests passed 50 with zero skips;
+full server tests passed 59 with zero skips; Ruff passed. No schema, DTO, or OpenAPI shape changed.
+Real T4.5 publisher rows remain an integration retest.
+
 ## T1.1, Yash (branch `t1-1-project-sources`, not pushed)
 
 Implementation choices worth knowing:
