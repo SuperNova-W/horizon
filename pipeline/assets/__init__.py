@@ -13,6 +13,10 @@ metrics stay separate because they are distinct branches with different inputs.
 """
 
 from .capture import BlameCapture, blame_capture
+from .commit_history import (
+    blame_summary_commits_in_history, commit_log_parses_completely,
+    git_commit_history, persist_git_commit_history,
+)
 from .features import (
     eligible_file_ownership,
     engineering_contribution,
@@ -80,6 +84,10 @@ __all__ = [
     "RepositoryConfig",
     "authentik_users",
     "blame_capture",
+    "git_commit_history",
+    "persist_git_commit_history",
+    "commit_log_parses_completely",
+    "blame_summary_commits_in_history",
     "blame_records",
     "eligible_file_ownership",
     "engineering_contribution",

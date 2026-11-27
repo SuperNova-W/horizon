@@ -123,7 +123,8 @@ class PostgresResource(ConfigurableResource):
                 "dagster_run_id",
             ),
         }
-        if set(counts) != set(run_scoped_tables):
+        expected_counts = set(run_scoped_tables) | {"git_commits", "git_commit_coauthors"}
+        if set(counts) != expected_counts:
             raise ValueError("pipeline completion counts do not cover every persisted table")
 
         with self.connect() as connection:
@@ -165,6 +166,16 @@ class PostgresResource(ConfigurableResource):
                             f"Cannot complete pipeline run {run_id!r}: "
                             f"{table} has {actual} row(s), expected {counts[metric]}."
                         )
+            actual_commits = connection.execute(
+                "SELECT count(*) FROM horizon_gt_features.git_commits WHERE last_seen_run_id = %s", (run_id,)
+            ).fetchone()[0]
+            actual_coauthors = connection.execute(
+                """SELECT count(*) FROM horizon_gt_features.git_commit_coauthors c
+                    JOIN horizon_gt_features.git_commits g USING (organization,repository,commit_sha)
+                    WHERE g.last_seen_run_id = %s""", (run_id,)
+            ).fetchone()[0]
+            if actual_commits != counts["git_commits"] or actual_coauthors != counts["git_commit_coauthors"]:
+                raise RuntimeError("Cannot complete pipeline run: git history persisted counts do not reconcile")
             cursor = connection.execute(
                 """
                 UPDATE horizon_gt_features.pipeline_runs
@@ -349,7 +360,7 @@ class PostgresResource(ConfigurableResource):
                 raw_identities = connection.execute("""
                     SELECT author_name, author_email, authentik_user_pk, match_method,
                            candidate_count, evidence_sources, blame_line_count,
-                           pull_request_commit_count, source_name, source_retrieved_at
+                           pull_request_commit_count, source_name, source_retrieved_at, git_commit_count
                     FROM horizon_gt_features.git_identity_mapping WHERE run_id = %s
                 """, (run_id,)).fetchall()
                 identities = [IdentityCluster(*row[:5], tuple(row[5]), *row[6:]) for row in raw_identities]
@@ -463,6 +474,7 @@ class PostgresResource(ConfigurableResource):
                 list(row.evidence_sources),
                 row.blame_line_count,
                 row.pull_request_commit_count,
+                row.git_commit_count,
                 row.source_name,
                 row.source_retrieved_at,
             )
@@ -480,9 +492,9 @@ class PostgresResource(ConfigurableResource):
                         INSERT INTO horizon_gt_features.git_identity_mapping (
                             run_id, author_name, author_email, authentik_user_pk,
                             match_method, candidate_count, evidence_sources,
-                            blame_line_count, pull_request_commit_count, source_name,
+                            blame_line_count, pull_request_commit_count, git_commit_count, source_name,
                             source_retrieved_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         ON CONFLICT (run_id, author_name, author_email) DO UPDATE SET
                             authentik_user_pk = EXCLUDED.authentik_user_pk,
                             match_method = EXCLUDED.match_method,
@@ -490,12 +502,61 @@ class PostgresResource(ConfigurableResource):
                             evidence_sources = EXCLUDED.evidence_sources,
                             blame_line_count = EXCLUDED.blame_line_count,
                             pull_request_commit_count = EXCLUDED.pull_request_commit_count,
+                            git_commit_count = EXCLUDED.git_commit_count,
                             source_name = EXCLUDED.source_name,
                             source_retrieved_at = EXCLUDED.source_retrieved_at
                         """,
                         values,
                     )
         return len(values)
+
+    def count_git_commit_coauthors(self, run_id: str) -> int:
+        with self.connect() as connection:
+            return connection.execute("""SELECT count(*) FROM horizon_gt_features.git_commit_coauthors c
+                JOIN horizon_gt_features.git_commits g USING (organization,repository,commit_sha)
+                WHERE g.last_seen_run_id=%s""", (run_id,)).fetchone()[0]
+
+    def write_git_commit_history(self, run_id: str, organization: str, repository: str, rows) -> int:
+        """Atomically replace the latest visible default-branch snapshot for one repo."""
+        with self.connect() as connection:
+            with connection.cursor() as cursor:
+                manifest = cursor.execute("""SELECT organization, repository, status FROM horizon_gt_features.pipeline_runs WHERE run_id=%s""", (run_id,)).fetchone()
+                if manifest is None or manifest[2] != "incomplete" or manifest[:2] != (organization, repository):
+                    raise RuntimeError("commit history requires a matching incomplete pipeline manifest")
+                seen = set()
+                for row in rows:
+                    commit = row.commit
+                    if commit.commit_sha in seen:
+                        raise ValueError("duplicate commit SHA in history capture")
+                    seen.add(commit.commit_sha)
+                    cursor.execute("""INSERT INTO horizon_gt_features.git_commits (
+                        organization, repository, commit_sha, parent_shas, author_name, author_email,
+                        authentik_user_pk, identity_resolution, authored_at, committer_name, committer_email,
+                        committed_at, subject, files_changed, lines_added, lines_deleted, eligible_lines_added,
+                        eligible_lines_deleted, on_default_branch, first_seen_run_id, last_seen_run_id)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,%s,%s)
+                        ON CONFLICT (organization,repository,commit_sha) DO UPDATE SET
+                        parent_shas=EXCLUDED.parent_shas, author_name=EXCLUDED.author_name, author_email=EXCLUDED.author_email,
+                        authentik_user_pk=EXCLUDED.authentik_user_pk, identity_resolution=EXCLUDED.identity_resolution,
+                        authored_at=EXCLUDED.authored_at, committer_name=EXCLUDED.committer_name,
+                        committer_email=EXCLUDED.committer_email, committed_at=EXCLUDED.committed_at,
+                        subject=EXCLUDED.subject, files_changed=EXCLUDED.files_changed, lines_added=EXCLUDED.lines_added,
+                        lines_deleted=EXCLUDED.lines_deleted, eligible_lines_added=EXCLUDED.eligible_lines_added,
+                        eligible_lines_deleted=EXCLUDED.eligible_lines_deleted, on_default_branch=true,
+                        last_seen_run_id=EXCLUDED.last_seen_run_id""",
+                        (organization, repository, commit.commit_sha, list(commit.parent_shas), commit.author_name,
+                         commit.author_email, row.authentik_user_pk, row.identity_resolution, commit.authored_at,
+                         commit.committer_name, commit.committer_email, commit.committed_at, commit.subject,
+                         commit.files_changed, commit.lines_added, commit.lines_deleted, commit.eligible_lines_added,
+                         commit.eligible_lines_deleted, run_id, run_id))
+                    cursor.execute("DELETE FROM horizon_gt_features.git_commit_coauthors WHERE organization=%s AND repository=%s AND commit_sha=%s", (organization,repository,commit.commit_sha))
+                    if row.coauthors:
+                        cursor.executemany("""INSERT INTO horizon_gt_features.git_commit_coauthors
+                            (organization,repository,commit_sha,coauthor_name,coauthor_email,authentik_user_pk,identity_resolution)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                            [(organization,repository,commit.commit_sha,c.name,c.email,c.authentik_user_pk,c.identity_resolution) for c in row.coauthors])
+                cursor.execute("UPDATE horizon_gt_features.git_commits SET on_default_branch=false WHERE organization=%s AND repository=%s AND last_seen_run_id<>%s", (organization,repository,run_id))
+        return len(rows)
 
     def write_file_ownership(
         self, run_id: str, rows: Sequence[FileOwnership]

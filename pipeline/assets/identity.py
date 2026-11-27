@@ -8,6 +8,8 @@ from dataclasses import asdict
 from dagster import AssetExecutionContext, MetadataValue, TableRecord, asset
 
 from ..blame_parser import BlameRecord
+from ..commit_log_parser import GitCommit, parse_commit_log
+from .capture import BlameCapture
 from ..identity import IdentityCluster, resolve_git_identities
 from ..metadata import table_schema_from
 from ..resources import AuthentikRoster, PullRequestCommit
@@ -27,6 +29,7 @@ IDENTITY_CLUSTER_SCHEMA = table_schema_from(
         ),
         "blame_line_count": ("int", "Blamed lines carrying this Git author identity."),
         "pull_request_commit_count": ("int", "PR-linked commits carrying this identity."),
+        "git_commit_count": ("int", "Default-branch commits carrying this identity."),
         "source_name": ("string", "Roster source used for this identity resolution."),
         "source_retrieved_at": ("datetime", "UTC time of the roster snapshot used."),
     },
@@ -53,11 +56,14 @@ def identity_clusters(
     blame_records: list[BlameRecord],
     authentik_users: AuthentikRoster,
     gitea_pull_request_commits: list[PullRequestCommit],
+    blame_capture: BlameCapture,
 ) -> list[IdentityCluster]:
+    commit_history = parse_commit_log(blame_capture.commit_log_path.read_text(encoding="utf-8"))
     rows = resolve_git_identities(
         blame_records,
         authentik_users,
         gitea_pull_request_commits,
+        commit_history,
     )
 
     resolved = sum(row.authentik_user_pk is not None for row in rows)
@@ -75,6 +81,7 @@ def identity_clusters(
             "pr_commit_identities": MetadataValue.int(
                 sum(row.pull_request_commit_count > 0 for row in rows)
             ),
+            "git_log_identities": MetadataValue.int(sum(row.git_commit_count > 0 for row in rows)),
             "roster_users": MetadataValue.int(len(authentik_users.users)),
             "roster_retrieved_at": MetadataValue.text(
                 authentik_users.retrieved_at.isoformat()

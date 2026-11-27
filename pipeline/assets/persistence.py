@@ -379,7 +379,8 @@ def persist_pr_linked_commit_messages(
 
 
 @asset(
-    ins={"persist_blame_commit_summary": AssetIn("persist_blame_commit_summary")},
+    ins={"persist_blame_commit_summary": AssetIn("persist_blame_commit_summary"),
+         "persist_git_commit_history": AssetIn("persist_git_commit_history")},
     group_name="07_database",
     kinds={"postgres"},
     description=(
@@ -402,6 +403,7 @@ def pipeline_run_completed(
     persist_engineering_contribution: int,
     persist_member_pr_review_counts: int,
     persist_pr_linked_commit_messages: int,
+    persist_git_commit_history: int,
     postgres: PostgresResource,
 ) -> str:
     counts = {
@@ -416,6 +418,8 @@ def pipeline_run_completed(
         "engineering_contribution": persist_engineering_contribution,
         "member_pr_review_counts": persist_member_pr_review_counts,
         "pr_linked_commit_messages": persist_pr_linked_commit_messages,
+        "git_commits": persist_git_commit_history,
+        "git_commit_coauthors": postgres.count_git_commit_coauthors(pipeline_run_started),
     }
     postgres.complete_pipeline_run(pipeline_run_started, counts)
     context.add_output_metadata(

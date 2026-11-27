@@ -23,3 +23,21 @@ with `HORIZON_TEST_DATABASE_URL` pointing to a loopback-only throwaway Postgres.
 temporary local Git repository, injects synthetic Gitea and Authentik responses, and checks the
 run manifest, summary conservation, and asset checks. With `DAGSTER_HOME` set, the fixture uses
 the persistent Dagster instance so the run is available in the Dagster UI history.
+
+
+## T2.6 commit history
+
+`git_commits` and `git_commit_coauthors` hold the latest observed default-branch state per
+organization/repository/commit. Re-run `blame_ownership` for a repository after a force-push;
+the write transaction marks commits no longer reachable from the current default branch as
+`on_default_branch = false`, refreshes current commit fields, and replaces co-author rows for
+commits seen in that run. Re-running the same snapshot is idempotent. `member_commit_activity`
+combines those active default-branch commits with commits retained from PR-linked commit messages.
+
+This is current-state storage, not historical reconstruction: a later run does not preserve the
+old default-branch roster or make it possible to answer what `on_default_branch` was on an earlier
+`as_of` date. Do not backdate this data as though it were a historical snapshot. Missing or
+ambiguous identity matches remain NULL; a resolved member with no surviving code gets genuine
+zero metrics from downstream calculations. The local acceptance runner is
+`./nx run horizon-dag:fixture-t26` with `HORIZON_TEST_DATABASE_URL` set to a disposable local
+Postgres database; it uses only temporary Git data and synthetic clients.
