@@ -164,7 +164,7 @@ def persist_blame_records(
     group_name="07_database", kinds={"postgres"},
     owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T2.5"},
     description="Persists per-file, per-commit surviving-line summaries for T2.5.",
-    metadata={"table": f"{_SCHEMA_NAME}.blame_commit_summary", "schema": _SCHEMA_NAME, "owner": "horizon_gt_features", "spec": "T2.5", "grain": "one row per run, repository, file and commit", "run_column": "run_id", "null_semantics": "authentik_user_pk is NULL for ambiguous or unmatched identities"},
+    metadata={"table": f"{_SCHEMA_NAME}.blame_commit_summary", "schema": _SCHEMA_NAME, "spec": "T2.5", "grain": "one row per run, repository, file and commit", "run_column": "run_id", "null_semantics": "authentik_user_pk is NULL for ambiguous or unmatched identities"},
 )
 def persist_blame_commit_summary(
     context: AssetExecutionContext,
@@ -405,7 +405,7 @@ def pipeline_run_completed(
     group_name="07_database", kinds={"postgres"},
     owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T2.5"},
     description="Prunes only older, complete, summarized blame line snapshots after manifest completion (T2.5).",
-    metadata={"table": f"{_SCHEMA_NAME}.blame_records", "schema": _SCHEMA_NAME, "owner": "horizon_gt_features", "spec": "T2.5", "retention_setting": "HORIZON_BLAME_LINE_RETENTION_RUNS", "run_column": "run_id", "null_semantics": "only complete runs with a nonempty summary are pruning candidates"},
+    metadata={"table": f"{_SCHEMA_NAME}.blame_records", "schema": _SCHEMA_NAME, "spec": "T2.5", "retention_setting": "HORIZON_BLAME_LINE_RETENTION_RUNS", "run_column": "run_id", "null_semantics": "only complete runs with a nonempty summary are pruning candidates"},
 )
 def prune_blame_lines(
     context: AssetExecutionContext,
