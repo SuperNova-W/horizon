@@ -5,6 +5,7 @@ import pytest
 
 from pipeline.blame_parser import BlameRecord
 from pipeline.blame_summary import summarize_blame
+from pipeline.assets.persistence import _summary_count_metadata
 from pipeline.identity import IdentityCluster
 
 
@@ -48,3 +49,21 @@ def test_summarize_blame_rejects_two_authors_for_one_file_commit():
 def test_summarize_blame_rejects_missing_identity():
     with pytest.raises(ValueError, match="do not cover"):
         summarize_blame([_record("src/a.py", "a" * 40, "Alice")], [])
+
+
+def test_summary_materialization_counts_mixed_resolved_and_unresolved_rows():
+    records = [
+        _record("src/a.py", "a" * 40, "Alice"),
+        _record("src/a.py", "a" * 40, "Alice"),
+        _record("src/b.py", "b" * 40, "Unknown"),
+        _record("src/b.py", "b" * 40, "Unknown"),
+        _record("src/b.py", "b" * 40, "Unknown"),
+    ]
+    unresolved = replace(_identity("Unknown"), authentik_user_pk=None, match_method="unmatched")
+    rows = summarize_blame(records, [_identity("Alice"), unresolved])
+    assert _summary_count_metadata(rows) == {
+        "summary_rows": 2,
+        "summarized_lines": 5,
+        "unresolved_identity_rows": 1,
+        "unresolved_identity_lines": 3,
+    }

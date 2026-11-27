@@ -104,14 +104,31 @@ def _check_run(context: AssetExecutionContext, run_id: str) -> None:
         )
 
 
-def _finish(context: AssetExecutionContext, table: str, rows: int) -> int:
-    context.add_output_metadata(
-        {
-            "table": MetadataValue.text(f"{_SCHEMA_NAME}.{table}"),
-            "persisted_rows": MetadataValue.int(rows),
-        }
-    )
+def _finish(
+    context: AssetExecutionContext,
+    table: str,
+    rows: int,
+    *,
+    metadata: dict[str, MetadataValue] | None = None,
+    persisted_rows: bool = True,
+) -> int:
+    output_metadata = {"table": MetadataValue.text(f"{_SCHEMA_NAME}.{table}")}
+    if persisted_rows:
+        output_metadata["persisted_rows"] = MetadataValue.int(rows)
+    if metadata:
+        output_metadata.update(metadata)
+    context.add_output_metadata(output_metadata)
     return rows
+
+
+def _summary_count_metadata(rows: list[BlameCommitSummary]) -> dict[str, int]:
+    unresolved = [row for row in rows if row.authentik_user_pk is None]
+    return {
+        "summary_rows": len(rows),
+        "summarized_lines": sum(row.line_count for row in rows),
+        "unresolved_identity_rows": len(unresolved),
+        "unresolved_identity_lines": sum(row.line_count for row in unresolved),
+    }
 
 
 @asset(
@@ -177,7 +194,18 @@ def persist_blame_commit_summary(
     _check_schema(feature_store_schema)
     _check_run(context, pipeline_run_started)
     rows = summarize_blame(blame_records, identity_clusters)
-    return _finish(context, "blame_commit_summary", postgres.write_blame_commit_summary(pipeline_run_started, rows))
+    persisted = postgres.write_blame_commit_summary(pipeline_run_started, rows)
+    counts = _summary_count_metadata(rows)
+    counts["summary_rows"] = persisted
+    return _finish(
+        context,
+        "blame_commit_summary",
+        persisted,
+        metadata={
+            "run_id": MetadataValue.text(pipeline_run_started),
+            **{key: MetadataValue.int(value) for key, value in counts.items()},
+        },
+    )
 
 
 @asset(
@@ -414,7 +442,16 @@ def prune_blame_lines(
 ) -> int:
     deleted = postgres.prune_blame_lines(pipeline_run_completed, postgres.blame_line_retention_runs)
     context.log.info("Pruned %d old blame line rows", deleted)
-    return _finish(context, "blame_records", deleted)
+    return _finish(
+        context,
+        "blame_records",
+        deleted,
+        metadata={
+            "run_id": MetadataValue.text(pipeline_run_completed),
+            "deleted_rows": MetadataValue.int(deleted),
+        },
+        persisted_rows=False,
+    )
 
 
 __all__ = [

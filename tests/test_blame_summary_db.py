@@ -227,9 +227,62 @@ def test_schema_rejects_malformed_constraint_even_with_expected_name_and_literal
                 SELECT pg_get_constraintdef(oid) FROM pg_constraint
                 WHERE conrelid='horizon_gt_features.pipeline_runs'::regclass
                   AND conname='pipeline_runs_status_allowed_check'
-            """).fetchone()[0]
-            assert "<> 'incomplete'" in definition and "<> 'complete'" in definition
+            """).fetchone()
+            assert "<> 'incomplete'" in definition[0] and "<> 'complete'" in definition[0]
     finally:
         with connect(url) as connection:
             connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_status_allowed_check")
+        store.ensure_schema()
+
+
+def test_schema_preserves_parentheses_when_recognizing_completion_check():
+    url = _url()
+    store = PostgresResource(database_url=url)
+    store.ensure_schema()
+    seed_run_id = str(uuid4())
+    with connect(url) as connection:
+        original = connection.execute(
+            "SELECT run_id, status, completed_at FROM horizon_gt_features.pipeline_runs"
+        ).fetchall()
+        if not original:
+            _new_run(connection, "fixture-constraint-guard", "repo", seed_run_id)
+            original = connection.execute(
+                "SELECT run_id, status, completed_at FROM horizon_gt_features.pipeline_runs"
+            ).fetchall()
+        before = len(original)
+        connection.execute("""
+            UPDATE horizon_gt_features.pipeline_runs
+            SET status='complete', completed_at=coalesce(completed_at, now())
+        """)
+        connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT pipeline_runs_completion_check")
+        connection.execute("""
+            ALTER TABLE horizon_gt_features.pipeline_runs
+            ADD CONSTRAINT pipeline_runs_completion_check
+            CHECK (((status='incomplete' AND completed_at IS NULL) OR status='complete')
+                   AND completed_at IS NOT NULL)
+        """)
+    try:
+        with pytest.raises(Exception, match="completion constraint.*migration required"):
+            store.ensure_schema()
+        with connect(url) as connection:
+            after = connection.execute("SELECT count(*) FROM horizon_gt_features.pipeline_runs").fetchone()[0]
+            definition, validated = connection.execute("""
+                SELECT pg_get_constraintdef(oid), convalidated FROM pg_constraint
+                WHERE conrelid='horizon_gt_features.pipeline_runs'::regclass
+                  AND conname='pipeline_runs_completion_check'
+            """).fetchone()
+            assert after == before
+            assert validated is True
+            assert definition == "CHECK (((((status = 'incomplete'::text) AND (completed_at IS NULL)) OR (status = 'complete'::text)) AND (completed_at IS NOT NULL)))"
+    finally:
+        with connect(url) as connection:
+            connection.execute("ALTER TABLE horizon_gt_features.pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_completion_check")
+            if seed_run_id not in {row[0] for row in original if row}:
+                for run_id, status, completed_at in original:
+                    connection.execute(
+                        "UPDATE horizon_gt_features.pipeline_runs SET status=%s, completed_at=%s WHERE run_id=%s",
+                        (status, completed_at, run_id),
+                    )
+            else:
+                connection.execute("DELETE FROM horizon_gt_features.pipeline_runs WHERE run_id=%s", (seed_run_id,))
         store.ensure_schema()
