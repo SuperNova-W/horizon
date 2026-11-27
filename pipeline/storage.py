@@ -510,14 +510,9 @@ class PostgresResource(ConfigurableResource):
                     )
         return len(values)
 
-    def count_git_commit_coauthors(self, run_id: str) -> int:
-        with self.connect() as connection:
-            return connection.execute("""SELECT count(*) FROM horizon_gt_features.git_commit_coauthors c
-                JOIN horizon_gt_features.git_commits g USING (organization,repository,commit_sha)
-                WHERE g.last_seen_run_id=%s""", (run_id,)).fetchone()[0]
-
-    def write_git_commit_history(self, run_id: str, organization: str, repository: str, rows) -> int:
+    def write_git_commit_history(self, run_id: str, organization: str, repository: str, rows) -> dict[str, int]:
         """Atomically replace the latest visible default-branch snapshot for one repo."""
+        expected_coauthors = sum(len(row.coauthors) for row in rows)
         with self.connect() as connection:
             with connection.cursor() as cursor:
                 manifest = cursor.execute("""SELECT organization, repository, status FROM horizon_gt_features.pipeline_runs WHERE run_id=%s""", (run_id,)).fetchone()
@@ -556,7 +551,7 @@ class PostgresResource(ConfigurableResource):
                             VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                             [(organization,repository,commit.commit_sha,c.name,c.email,c.authentik_user_pk,c.identity_resolution) for c in row.coauthors])
                 cursor.execute("UPDATE horizon_gt_features.git_commits SET on_default_branch=false WHERE organization=%s AND repository=%s AND last_seen_run_id<>%s", (organization,repository,run_id))
-        return len(rows)
+        return {"git_commits": len(rows), "git_commit_coauthors": expected_coauthors}
 
     def write_file_ownership(
         self, run_id: str, rows: Sequence[FileOwnership]

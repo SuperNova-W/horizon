@@ -60,6 +60,9 @@ def run_t26_history_fixture(database_url: str, *, persistent_instance: bool = Tr
         current = _git("rev-parse", "HEAD", cwd=work)
         _git("push", "--force", bare.as_uri(), "HEAD:main", cwd=work)
         second = job.execute_in_process(run_config=config, resources=resources, instance=instance, raise_on_error=True)
+        check_results = {result.check_name: result.passed for result in second.get_asset_check_evaluations()}
+        assert check_results.get("commit_log_parses_completely") is True, check_results
+        assert check_results.get("blame_summary_commits_in_history") is True, check_results
         with connect(database_url) as connection:
             old = connection.execute("SELECT on_default_branch FROM horizon_gt_features.git_commits WHERE organization=%s AND repository=%s AND commit_sha=%s", (organization, repo_name, original)).fetchone()
             new = connection.execute("SELECT on_default_branch,last_seen_run_id FROM horizon_gt_features.git_commits WHERE organization=%s AND repository=%s AND commit_sha=%s", (organization, repo_name, current)).fetchone()
@@ -71,4 +74,5 @@ def run_t26_history_fixture(database_url: str, *, persistent_instance: bool = Tr
             assert counts and counts[0] == "complete"
         return {"organization": organization, "repository": repo_name, "first_run_id": first.run_id,
                 "second_run_id": second.run_id, "force_pushed_sha": original, "current_sha": current,
-                "current_coauthor_rows": coauthors, "manifest": "complete"}
+                "current_coauthor_rows": coauthors, "manifest": "complete",
+                "checks": check_results}

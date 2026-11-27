@@ -34,6 +34,7 @@ class GitCommit:
     eligible_lines_deleted: int
     coauthors: tuple[GitCommitCoauthor, ...]
     malformed_trailers: int = 0
+    duplicate_coauthors: int = 0
 
 
 _TRAILER = re.compile(r"^\s*(.*?)\s*<([^<>\s]+)>\s*$")
@@ -98,15 +99,31 @@ def parse_commit_log(text: str) -> list[GitCommit]:
                 eligible_added += add_n
                 eligible_deleted += del_n
         coauthors: list[GitCommitCoauthor] = []
+        coauthor_emails: set[str] = set()
+        duplicate_coauthors = 0
         for trailer in filter(None, trailers.split("\x1d")):
             match = _TRAILER.fullmatch(trailer)
             if not match or not match.group(1).strip() or "@" not in match.group(2):
                 malformed += 1
                 continue
-            coauthors.append(GitCommitCoauthor(match.group(1).strip(), match.group(2)))
+            email = match.group(2)
+            if email in coauthor_emails:
+                duplicate_coauthors += 1
+                continue
+            coauthor_emails.add(email)
+            coauthors.append(GitCommitCoauthor(match.group(1).strip(), email))
         commits.append(GitCommit(
             sha, tuple(parents.split()), aname, aemail, authored, cname, cemail,
             committed, subject, files, added, deleted, eligible_added,
-            eligible_deleted, tuple(coauthors), malformed,
+            eligible_deleted, tuple(coauthors), malformed, duplicate_coauthors,
         ))
     return commits
+
+
+def require_complete_commit_history(text: str, commits: list[GitCommit], files_captured: int) -> None:
+    """Reject truncated or empty log captures for a nonempty repository."""
+    records = text.count("\x1e")
+    if records != len(commits):
+        raise ValueError(f"commit log record accounting mismatch: {records} records, {len(commits)} parsed")
+    if files_captured > 0 and not commits:
+        raise ValueError("nonempty repository produced no non-merge commit history records")
