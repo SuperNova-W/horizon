@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ from .ownership import FileOwnership, MemberOwnership, MemberRepositoryOwnership
 from .pull_requests import MemberPRReviewCount, PRLinkedCommitMessage
 
 if TYPE_CHECKING:
+    from .blame_summary import BlameCommitSummary
     from .project_sources import ProjectRepositoryRow, ProjectSources, PullRequestSources
     from .ownership import EligibleFileOwnership, EngineeringContribution
     from .identity import IdentityCluster
@@ -35,6 +37,7 @@ class PostgresResource(ConfigurableResource):
     """
 
     database_url: str | None = Field(default=None, repr=False)
+    blame_line_retention_runs: int = Field(default=1, ge=1)
 
     @contextmanager
     def connect(self) -> Iterator[psycopg.Connection]:
@@ -106,6 +109,7 @@ class PostgresResource(ConfigurableResource):
 
         run_scoped_tables = {
             "blame_records": ("blame_records", "run_id"),
+            "blame_commit_summary": ("blame_commit_summary", "run_id"),
             "member_roster_snapshot": ("member_roster_snapshot", "run_id"),
             "git_identity_mapping": ("git_identity_mapping", "run_id"),
             "file_ownership": ("file_ownership", "run_id"),
@@ -259,6 +263,148 @@ class PostgresResource(ConfigurableResource):
                                 )
                             )
         return len(records)
+
+    def write_blame_commit_summary(self, run_id: str, rows: Sequence[BlameCommitSummary]) -> int:
+        """Replace one run's compact summary atomically."""
+        statement = """COPY horizon_gt_features.blame_commit_summary (
+            run_id, organization, repository, blamed_file_path, commit_sha,
+            author_name, author_email, authentik_user_pk, identity_resolution,
+            authored_at, eligible, eligibility_reason, reaches_history_boundary, line_count
+        ) FROM STDIN"""
+        with self.connect() as connection:
+            with connection.cursor() as cursor:
+                manifest = cursor.execute(
+                    "SELECT organization, repository FROM horizon_gt_features.pipeline_runs "
+                    "WHERE run_id = %s AND status = 'incomplete'", (run_id,)
+                ).fetchone()
+                if manifest is None:
+                    raise RuntimeError(f"Cannot persist summary for {run_id!r}: incomplete manifest missing")
+                cursor.execute("DELETE FROM horizon_gt_features.blame_commit_summary WHERE run_id = %s", (run_id,))
+                if rows:
+                    with cursor.copy(statement) as copy:
+                        for row in rows:
+                            if (row.organization, row.repository) != tuple(manifest):
+                                raise ValueError("blame summary row does not match repository in run manifest")
+                            copy.write_row((run_id, row.organization, row.repository,
+                                row.blamed_file_path, row.commit_sha, row.author_name,
+                                row.author_email, row.authentik_user_pk, row.identity_resolution,
+                                row.authored_at, row.eligible, row.eligibility_reason,
+                                row.reaches_history_boundary, row.line_count))
+        return len(rows)
+
+    def prune_blame_lines(self, run_id: str, retain_runs: int) -> int:
+        """Prune summarized older complete snapshots; never touch incomplete/unindexed runs."""
+        if retain_runs < 1:
+            raise ValueError("blame_line_retention_runs must be at least 1")
+        with self.connect() as connection:
+            target = connection.execute(
+                """SELECT r.organization, r.repository, r.status,
+                          EXISTS (SELECT 1 FROM horizon_gt_features.blame_commit_summary s WHERE s.run_id = r.run_id)
+                   FROM horizon_gt_features.pipeline_runs r WHERE r.run_id = %s""",
+                (run_id,),
+            ).fetchone()
+            if target is None:
+                raise RuntimeError(f"Cannot prune for unknown run {run_id!r}")
+            if target[2] != "complete" or not target[3]:
+                return 0
+            cursor = connection.execute("""
+                DELETE FROM horizon_gt_features.blame_records b
+                USING horizon_gt_features.pipeline_runs old
+                WHERE b.run_id = old.run_id AND old.organization = %s AND old.repository = %s
+                  AND old.status = 'complete'
+                  AND EXISTS (SELECT 1 FROM horizon_gt_features.blame_commit_summary s WHERE s.run_id = old.run_id)
+                  AND old.run_id NOT IN (
+                    SELECT run_id FROM horizon_gt_features.pipeline_runs
+                    WHERE organization = %s AND repository = %s AND status = 'complete'
+                    ORDER BY completed_at DESC, run_id DESC LIMIT %s
+                  )
+            """, (target[0], target[1], target[0], target[1], retain_runs))
+            return cursor.rowcount
+
+    def backfill_blame_commit_summaries(
+        self, batch_size: int = 5000, run_ids: Sequence[str] | None = None
+    ) -> int:
+        """Backfill complete runs per file in one transaction per run, idempotently."""
+        from .blame_summary import summarize_blame
+        from .blame_parser import BlameRecord
+        from .identity import IdentityCluster
+
+        inserted = 0
+        with self.connect() as connection:
+            query = """
+                SELECT r.run_id FROM horizon_gt_features.pipeline_runs r
+                WHERE r.status = 'complete'
+                  AND EXISTS (SELECT 1 FROM horizon_gt_features.blame_records b WHERE b.run_id = r.run_id)
+                  AND NOT EXISTS (SELECT 1 FROM horizon_gt_features.blame_commit_summary s WHERE s.run_id = r.run_id)
+            """
+            args = ()
+            if run_ids is not None:
+                query += " AND r.run_id = ANY(%s)"
+                args = (list(run_ids),)
+            pending_run_ids = [r[0] for r in connection.execute(query + " ORDER BY r.completed_at, r.run_id", args).fetchall()]
+        for run_id in pending_run_ids:
+            # A failed run rolls back its entire summary. File reads are bounded by
+            # fetchmany; aggregation uses the shared pure summarizer per file.
+            with self.connect() as connection:
+                raw_identities = connection.execute("""
+                    SELECT author_name, author_email, authentik_user_pk, match_method,
+                           candidate_count, evidence_sources, blame_line_count,
+                           pull_request_commit_count, source_name, source_retrieved_at
+                    FROM horizon_gt_features.git_identity_mapping WHERE run_id = %s
+                """, (run_id,)).fetchall()
+                identities = [IdentityCluster(*row[:5], tuple(row[5]), *row[6:]) for row in raw_identities]
+                files = connection.execute("""
+                    SELECT DISTINCT organization, repository, blamed_file_path
+                    FROM horizon_gt_features.blame_records WHERE run_id = %s
+                    ORDER BY organization, repository, blamed_file_path
+                """, (run_id,)).fetchall()
+                statement = """COPY horizon_gt_features.blame_commit_summary (
+                    run_id, organization, repository, blamed_file_path, commit_sha,
+                    author_name, author_email, authentik_user_pk, identity_resolution,
+                    authored_at, eligible, eligibility_reason, reaches_history_boundary, line_count
+                ) FROM STDIN"""
+                with connection.cursor() as writer:
+                    writer.execute("DELETE FROM horizon_gt_features.blame_commit_summary WHERE run_id = %s", (run_id,))
+                    for org, repo, path in files:
+                        summaries = {}
+                        with connection.cursor() as reader:
+                            reader.execute("""
+                                SELECT organization, repository, blamed_file_path, line_number_in_file,
+                                       commit_sha, commit_summary, consecutive_line_count,
+                                       line_number_at_origin, author_name, author_email,
+                                       authored_at_epoch, author_utc_offset, committer_name,
+                                       committer_email, committed_at_epoch, committer_utc_offset,
+                                       origin_file_path, previous_commit_sha, previous_file_path,
+                                       reaches_history_boundary
+                                FROM horizon_gt_features.blame_records
+                                WHERE run_id = %s AND organization = %s AND repository = %s AND blamed_file_path = %s
+                                ORDER BY line_number_in_file
+                            """, (run_id, org, repo, path))
+                            while batch := reader.fetchmany(batch_size):
+                                for partial in summarize_blame([BlameRecord(*row) for row in batch], identities):
+                                    key = (partial.organization, partial.repository, partial.blamed_file_path, partial.commit_sha)
+                                    previous = summaries.get(key)
+                                    if previous is None:
+                                        summaries[key] = partial
+                                    else:
+                                        if (previous.author_name, previous.author_email, previous.authentik_user_pk,
+                                            previous.identity_resolution, previous.authored_at, previous.eligible,
+                                            previous.eligibility_reason, previous.reaches_history_boundary) != (
+                                            partial.author_name, partial.author_email, partial.authentik_user_pk,
+                                            partial.identity_resolution, partial.authored_at, partial.eligible,
+                                            partial.eligibility_reason, partial.reaches_history_boundary):
+                                            raise ValueError(f"inconsistent metadata in backfill group {key!r}")
+                                        summaries[key] = replace(previous, line_count=previous.line_count + partial.line_count)
+                        summary = list(summaries.values())
+                        with writer.copy(statement) as copy:
+                            for row in summary:
+                                copy.write_row((run_id, row.organization, row.repository,
+                                    row.blamed_file_path, row.commit_sha, row.author_name,
+                                    row.author_email, row.authentik_user_pk, row.identity_resolution,
+                                    row.authored_at, row.eligible, row.eligibility_reason,
+                                    row.reaches_history_boundary, row.line_count))
+                        inserted += len(summary)
+        return inserted
 
     def write_authentik_roster_snapshot(self, run_id: str, roster: AuthentikRoster) -> int:
         """Persist the complete People Portal-managed Authentik roster snapshot."""

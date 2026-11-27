@@ -1278,5 +1278,6 @@ def build_resources(
         ),
         "peopleportal": _roster_resource(resolved),
         "workspace": GitWorkspace(),
-        "postgres": PostgresResource(database_url=resolved.database_url),
+        "postgres": PostgresResource(database_url=resolved.database_url,
+                                      blame_line_retention_runs=resolved.blame_line_retention_runs),
     }

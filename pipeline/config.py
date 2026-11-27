@@ -98,6 +98,12 @@ class PipelineSettings(BaseSettings):
         validation_alias=AliasChoices("HORIZON_ANTHROPIC_MODEL"),
         description="Model for T4.6 ranking explanations.",
     )
+    blame_line_retention_runs: int = Field(
+        default=1,
+        ge=1,
+        validation_alias=AliasChoices("HORIZON_BLAME_LINE_RETENTION_RUNS"),
+        description="Number of newest complete blame line runs retained per repository.",
+    )
 
     include_archived: bool = Field(
         default=False,
