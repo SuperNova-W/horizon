@@ -675,3 +675,60 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.gitea_pr_review_requests (
     requested_login TEXT NOT NULL, requested_pk TEXT, requested_at TIMESTAMPTZ NOT NULL,
     retrieved_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (organization, repository, pr_number, event_id)
 );
+
+-- T2.6 latest default-branch commit history and current co-author roster.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.git_commits (
+    organization TEXT NOT NULL, repository TEXT NOT NULL, commit_sha TEXT NOT NULL,
+    parent_shas TEXT[] NOT NULL, author_name TEXT NOT NULL, author_email TEXT NOT NULL,
+    authentik_user_pk TEXT,
+    identity_resolution TEXT NOT NULL CHECK (identity_resolution IN ('directory_email','ambiguous_email','unmatched')),
+    authored_at TIMESTAMPTZ NOT NULL, committer_name TEXT NOT NULL, committer_email TEXT NOT NULL,
+    committed_at TIMESTAMPTZ NOT NULL, subject TEXT NOT NULL,
+    files_changed INTEGER NOT NULL, lines_added INTEGER NOT NULL, lines_deleted INTEGER NOT NULL,
+    eligible_lines_added INTEGER NOT NULL, eligible_lines_deleted INTEGER NOT NULL,
+    on_default_branch BOOLEAN NOT NULL, first_seen_run_id TEXT NOT NULL, last_seen_run_id TEXT NOT NULL,
+    PRIMARY KEY (organization, repository, commit_sha)
+);
+CREATE INDEX IF NOT EXISTS git_commits_member_idx
+    ON horizon_gt_features.git_commits (authentik_user_pk, authored_at);
+CREATE TABLE IF NOT EXISTS horizon_gt_features.git_commit_coauthors (
+    organization TEXT NOT NULL, repository TEXT NOT NULL, commit_sha TEXT NOT NULL,
+    coauthor_name TEXT NOT NULL, coauthor_email TEXT NOT NULL, authentik_user_pk TEXT,
+    identity_resolution TEXT NOT NULL CHECK (identity_resolution IN ('directory_email','ambiguous_email','unmatched')),
+    PRIMARY KEY (organization, repository, commit_sha, coauthor_email),
+    FOREIGN KEY (organization, repository, commit_sha)
+      REFERENCES horizon_gt_features.git_commits ON DELETE CASCADE
+);
+ALTER TABLE horizon_gt_features.git_identity_mapping
+    ADD COLUMN IF NOT EXISTS git_commit_count BIGINT NOT NULL DEFAULT 0;
+CREATE OR REPLACE VIEW horizon_gt_features.member_commit_activity AS
+WITH credited AS (
+    SELECT g.organization,g.repository,g.commit_sha,g.authentik_user_pk,'author'::text AS credit,
+           g.authored_at AS activity_at,'default_branch'::text AS source,
+           g.eligible_lines_added+g.eligible_lines_deleted AS eligible_lines_changed, 0 AS priority
+      FROM horizon_gt_features.git_commits g
+     WHERE g.on_default_branch AND g.authentik_user_pk IS NOT NULL
+    UNION ALL
+    SELECT c.organization,c.repository,c.commit_sha,c.authentik_user_pk,'co_author',g.authored_at,
+           'default_branch',g.eligible_lines_added+g.eligible_lines_deleted,1
+      FROM horizon_gt_features.git_commit_coauthors c
+      JOIN horizon_gt_features.git_commits g USING (organization,repository,commit_sha)
+     WHERE g.on_default_branch AND c.authentik_user_pk IS NOT NULL
+    UNION ALL
+    SELECT p.organization,p.repository,p.commit_sha,p.authentik_user_pk,'author',p.committed_at,
+           'pr_branch',NULL::integer,2
+      FROM (SELECT DISTINCT ON (organization,repository,commit_sha) *
+              FROM horizon_gt_features.pr_linked_commit_messages
+             ORDER BY organization,repository,commit_sha,(authentik_user_pk IS NULL)) p
+     WHERE p.authentik_user_pk IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM horizon_gt_features.git_commits g
+                        WHERE g.organization=p.organization AND g.repository=p.repository
+                          AND g.commit_sha=p.commit_sha AND g.on_default_branch)
+), dedup AS (
+    SELECT DISTINCT ON (organization,repository,commit_sha,authentik_user_pk)
+           organization,repository,commit_sha,authentik_user_pk,credit,activity_at,source,eligible_lines_changed
+      FROM credited
+     ORDER BY organization,repository,commit_sha,authentik_user_pk,priority
+)
+SELECT * FROM dedup;
+
