@@ -31,6 +31,31 @@ class IdentityCluster:
 
 
 PEOPLEPORTAL_ROSTER_SOURCE = "peopleportal_authentik_onboarded_users"
+# Rows resolved by PR authorship rather than the Authentik email directory.
+PR_AUTHOR_EVIDENCE_SOURCE = "pr_author_evidence"
+
+
+def pr_author_candidates(pull_request_commits: Sequence[PullRequestCommit],
+                         roster: AuthentikRoster) -> dict[str, str]:
+    """Commit email (casefolded) -> Authentik pk, from PR authorship alone.
+
+    An email resolves only when every PR-linked commit carrying it belongs to PRs
+    opened by one Gitea login, and that login matches exactly one roster
+    username. Anything else (several PR authors, unknown or duplicate login)
+    stays unresolved: it is never guessed.
+    """
+    logins: dict[str, set[str]] = {}
+    for commit in pull_request_commits:
+        email = (commit.author_email or "").strip().casefold()
+        if email:
+            logins.setdefault(email, set()).add((commit.pull_request_author_login or "").strip().casefold())
+    resolved = {}
+    for email, authors in logins.items():
+        if len(authors) == 1 and "" not in authors:
+            pk = resolve_gitea_login(next(iter(authors)), roster)
+            if pk:
+                resolved[email] = pk
+    return resolved
 
 
 def resolve_git_identities(
@@ -65,6 +90,7 @@ def resolve_git_identities(
         for coauthor in commit.coauthors:
             evidence.setdefault((coauthor.name, coauthor.email), Counter())["git_log_coauthor"] += 1
 
+    by_pr_author = pr_author_candidates(pull_request_commits, roster)
     raw_identities = sorted(
         evidence,
         key=lambda identity: (identity[1], identity[0]),
@@ -72,9 +98,22 @@ def resolve_git_identities(
     clusters: list[IdentityCluster] = []
     for author_name, author_email in raw_identities:
         candidates = users_by_email.get(author_email, []) if author_email else []
+        source_name = PEOPLEPORTAL_ROSTER_SOURCE
+        sources = set(evidence[(author_name, author_email)])
         if len(candidates) == 1:
             authentik_user_pk = candidates[0]
             match_method = "directory_email"
+        elif not candidates and (author_email or "").strip().casefold() in by_pr_author:
+            # Yash, 2026-11-15: accept PR-authorship evidence for commit emails
+            # that match no directory email (most members commit with personal
+            # addresses). Recorded as a one-candidate match whose source is
+            # pr_author_evidence, so downstream treats it as resolved and every
+            # such row stays distinguishable and reversible.
+            authentik_user_pk = by_pr_author[author_email.strip().casefold()]
+            match_method = "directory_email"
+            candidates = [authentik_user_pk]
+            source_name = PR_AUTHOR_EVIDENCE_SOURCE
+            sources.add("pr_author")
         else:
             authentik_user_pk = None
             match_method = "ambiguous_email" if candidates else "unmatched"
@@ -86,13 +125,13 @@ def resolve_git_identities(
                 authentik_user_pk=authentik_user_pk,
                 match_method=match_method,
                 candidate_count=len(candidates),
-                evidence_sources=tuple(sorted(evidence[(author_name, author_email)])),
+                evidence_sources=tuple(sorted(sources)),
                 blame_line_count=evidence[(author_name, author_email)]["git_blame"],
                 pull_request_commit_count=evidence[(author_name, author_email)][
                     "gitea_pr_commit"
                 ],
                 git_commit_count=evidence[(author_name, author_email)]["git_log"],
-                source_name=PEOPLEPORTAL_ROSTER_SOURCE,
+                source_name=source_name,
                 source_retrieved_at=roster.retrieved_at,
             )
         )

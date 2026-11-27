@@ -11,8 +11,9 @@ assets.
 
 from __future__ import annotations
 
-import os
+import dataclasses
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -183,6 +184,8 @@ class PullRequestCommit:
     author_email: str
     committed_at: datetime
     message: str
+    # Gitea login of the PR's author; evidence for identity resolution only.
+    pull_request_author_login: str | None = None
 
 
 @dataclass(frozen=True)
@@ -389,6 +392,8 @@ class GiteaClient(ConfigurableResource):
                         f"Gitea returned duplicate pull request numbers for {repository.slug}."
                     )
                 open_numbers = {item.get("number") for item in pull_payloads if item.get("state") == "open"}
+                pr_authors = {item.get("number"): ((item.get("user") or {}).get("login") or None)
+                              for item in pull_payloads}
 
                 for pull_request in pull_requests:
                     try:
@@ -409,11 +414,11 @@ class GiteaClient(ConfigurableResource):
                                            repository.slug, pull_request.number)
                         continue
                     for payload in commit_payloads:
-                        commit = self._parse_pull_request_commit(
+                        commit = dataclasses.replace(self._parse_pull_request_commit(
                             repository,
                             pull_request.number,
                             payload,
-                        )
+                        ), pull_request_author_login=pr_authors.get(pull_request.number))
                         key = (commit.pull_request_number, commit.commit_sha)
                         if key in seen_commits:
                             raise GiteaError(
