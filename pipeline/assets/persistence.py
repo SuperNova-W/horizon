@@ -6,7 +6,7 @@ output in a separately visible Dagster step so connection and SQL failures are
 easy to locate and retry.
 """
 
-from dagster import AssetExecutionContext, Failure, MetadataValue, asset
+from dagster import AssetExecutionContext, AssetIn, Failure, MetadataValue, asset
 
 from ..identity import IdentityCluster
 from ..ownership import (
@@ -21,6 +21,7 @@ from ..pull_requests import (
     PullRequestReviewCounts,
 )
 from ..blame_parser import BlameRecord
+from ..blame_summary import BlameCommitSummary, summarize_blame
 from .capture import BlameCapture
 from ..resources import AuthentikRoster, Repository
 from ..storage import PostgresResource
@@ -157,6 +158,26 @@ def persist_blame_records(
         identity_clusters,
     )
     return _finish(context, "blame_records", rows)
+
+
+@asset(
+    group_name="07_database", kinds={"postgres"},
+    owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T2.5"},
+    description="Persists per-file, per-commit surviving-line summaries for T2.5.",
+    metadata={"table": f"{_SCHEMA_NAME}.blame_commit_summary", "schema": _SCHEMA_NAME, "owner": "horizon_gt_features", "spec": "T2.5", "grain": "one row per run, repository, file and commit", "run_column": "run_id", "null_semantics": "authentik_user_pk is NULL for ambiguous or unmatched identities"},
+)
+def persist_blame_commit_summary(
+    context: AssetExecutionContext,
+    feature_store_schema: str,
+    pipeline_run_started: str,
+    blame_records: list[BlameRecord],
+    identity_clusters: list[IdentityCluster],
+    postgres: PostgresResource,
+) -> int:
+    _check_schema(feature_store_schema)
+    _check_run(context, pipeline_run_started)
+    rows = summarize_blame(blame_records, identity_clusters)
+    return _finish(context, "blame_commit_summary", postgres.write_blame_commit_summary(pipeline_run_started, rows))
 
 
 @asset(
@@ -330,6 +351,7 @@ def persist_pr_linked_commit_messages(
 
 
 @asset(
+    ins={"persist_blame_commit_summary": AssetIn("persist_blame_commit_summary")},
     group_name="07_database",
     kinds={"postgres"},
     description=(
@@ -342,6 +364,7 @@ def pipeline_run_completed(
     context: AssetExecutionContext,
     pipeline_run_started: str,
     persist_blame_records: int,
+    persist_blame_commit_summary: int,
     persist_authentik_roster_snapshot: int,
     persist_git_identity_mapping: int,
     persist_file_ownership: int,
@@ -355,6 +378,7 @@ def pipeline_run_completed(
 ) -> str:
     counts = {
         "blame_records": persist_blame_records,
+        "blame_commit_summary": persist_blame_commit_summary,
         "member_roster_snapshot": persist_authentik_roster_snapshot,
         "git_identity_mapping": persist_git_identity_mapping,
         "file_ownership": persist_file_ownership,
@@ -377,11 +401,29 @@ def pipeline_run_completed(
     return pipeline_run_started
 
 
+@asset(
+    group_name="07_database", kinds={"postgres"},
+    owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T2.5"},
+    description="Prunes only older, complete, summarized blame line snapshots after manifest completion (T2.5).",
+    metadata={"table": f"{_SCHEMA_NAME}.blame_records", "schema": _SCHEMA_NAME, "owner": "horizon_gt_features", "spec": "T2.5", "retention_setting": "HORIZON_BLAME_LINE_RETENTION_RUNS", "run_column": "run_id", "null_semantics": "only complete runs with a nonempty summary are pruning candidates"},
+)
+def prune_blame_lines(
+    context: AssetExecutionContext,
+    pipeline_run_completed: str,
+    postgres: PostgresResource,
+) -> int:
+    deleted = postgres.prune_blame_lines(pipeline_run_completed, postgres.blame_line_retention_runs)
+    context.log.info("Pruned %d old blame line rows", deleted)
+    return _finish(context, "blame_records", deleted)
+
+
 __all__ = [
     "feature_store_schema",
     "pipeline_run_started",
     "pipeline_run_completed",
     "persist_blame_records",
+    "persist_blame_commit_summary",
+    "prune_blame_lines",
     "persist_authentik_roster_snapshot",
     "persist_engineering_contribution",
     "persist_eligible_file_ownership",

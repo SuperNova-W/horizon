@@ -10,7 +10,7 @@ data.
 # No `from __future__ import annotations` in this module: Dagster resolves the
 # context and asset-input annotations at decoration time, and PEP 563 turns them
 # into strings it then refuses.
-from dagster import AssetCheckResult, AssetCheckSeverity, AssetIn, asset_check
+from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, AssetIn, asset_check
 
 from .assets import (
     BlameCapture,
@@ -23,11 +23,84 @@ from .assets import (
     identity_clusters,
     member_pr_review_counts,
 )
+from .assets.persistence import persist_blame_commit_summary
 from .blame_parser import BlameRecord
+from .blame_summary import BlameCommitSummary, summarize_blame
 from .identity import IdentityCluster
+from .ownership import EngineeringContribution
 from .pull_requests import PullRequestReviewCounts
 from .project_sources import ProjectRepositoryRow, ProjectSources, PullRequestSources
 from .resources import AuthentikRoster
+from .storage import PostgresResource
+
+
+@asset_check(
+    asset=persist_blame_commit_summary,
+    blocking=True,
+    description="Checks T2.5 summary line conservation and reconciliation with engineering features.",
+    additional_ins={
+        "blame_records": AssetIn("blame_records"),
+        "identity_clusters": AssetIn("identity_clusters"),
+        "engineering_contribution": AssetIn("engineering_contribution"),
+    },
+)
+def summary_matches_blame(
+    context: AssetCheckExecutionContext,
+    persist_blame_commit_summary: int,
+    blame_records: list[BlameRecord],
+    identity_clusters: list[IdentityCluster],
+    engineering_contribution: list[EngineeringContribution],
+    postgres: PostgresResource,
+) -> AssetCheckResult:
+    summary = summarize_blame(blame_records, identity_clusters)
+    eligible_by_pk: dict[str, int] = {}
+    non_boundary_by_pk: dict[str, int] = {}
+    for row in summary:
+        if row.authentik_user_pk is not None and row.eligible:
+            pk = row.authentik_user_pk
+            eligible_by_pk[pk] = eligible_by_pk.get(pk, 0) + row.line_count
+            if not row.reaches_history_boundary:
+                non_boundary_by_pk[pk] = non_boundary_by_pk.get(pk, 0) + row.line_count
+    feature_eligible: dict[str, int] = {}
+    feature_non_boundary: dict[str, int] = {}
+    for row in engineering_contribution:
+        if row.authentik_user_pk is not None:
+            pk = row.authentik_user_pk
+            feature_eligible[pk] = feature_eligible.get(pk, 0) + row.eligible_source_lines
+            feature_non_boundary[pk] = feature_non_boundary.get(pk, 0) + row.non_boundary_surviving_lines
+    with postgres.connect() as connection:
+        persisted = connection.execute("""
+            SELECT count(*), coalesce(sum(line_count), 0),
+                   coalesce(sum(line_count) FILTER (WHERE eligible AND authentik_user_pk IS NOT NULL), 0),
+                   coalesce(sum(line_count) FILTER (WHERE eligible AND NOT reaches_history_boundary AND authentik_user_pk IS NOT NULL), 0)
+            FROM horizon_gt_features.blame_commit_summary WHERE run_id = %s
+        """, (context.run_id,)).fetchone()
+        persisted_by_pk = connection.execute("""
+            SELECT authentik_user_pk,
+                   coalesce(sum(line_count) FILTER (WHERE eligible), 0),
+                   coalesce(sum(line_count) FILTER (WHERE eligible AND NOT reaches_history_boundary), 0)
+            FROM horizon_gt_features.blame_commit_summary
+            WHERE run_id = %s AND authentik_user_pk IS NOT NULL
+            GROUP BY authentik_user_pk
+        """, (context.run_id,)).fetchall()
+    persisted_eligible = {r[0]: r[1] for r in persisted_by_pk}
+    persisted_non_boundary = {r[0]: r[2] for r in persisted_by_pk}
+    mismatches = {
+        "line_total": {"summary": sum(r.line_count for r in summary), "blame": len(blame_records)},
+        "eligible_by_pk": {pk: (eligible_by_pk.get(pk, 0), feature_eligible.get(pk, 0)) for pk in set(eligible_by_pk) | set(feature_eligible) if eligible_by_pk.get(pk, 0) != feature_eligible.get(pk, 0)},
+        "non_boundary_by_pk": {pk: (non_boundary_by_pk.get(pk, 0), feature_non_boundary.get(pk, 0)) for pk in set(non_boundary_by_pk) | set(feature_non_boundary) if non_boundary_by_pk.get(pk, 0) != feature_non_boundary.get(pk, 0)},
+        "persisted_rows": {"summary": persist_blame_commit_summary, "calculated": len(summary)},
+        "persisted_line_total": {"persisted": persisted[1], "blame": len(blame_records)},
+        "persisted_row_count": {"persisted": persisted[0], "calculated": len(summary)},
+        "persisted_eligible_by_pk": {pk: (persisted_eligible.get(pk, 0), eligible_by_pk.get(pk, 0)) for pk in set(persisted_eligible) | set(eligible_by_pk) if persisted_eligible.get(pk, 0) != eligible_by_pk.get(pk, 0)},
+        "persisted_non_boundary_by_pk": {pk: (persisted_non_boundary.get(pk, 0), non_boundary_by_pk.get(pk, 0)) for pk in set(persisted_non_boundary) | set(non_boundary_by_pk) if persisted_non_boundary.get(pk, 0) != non_boundary_by_pk.get(pk, 0)},
+    }
+    passed = (mismatches["line_total"]["summary"] == mismatches["line_total"]["blame"]
+        and not mismatches["eligible_by_pk"] and not mismatches["non_boundary_by_pk"]
+        and not mismatches["persisted_eligible_by_pk"] and not mismatches["persisted_non_boundary_by_pk"]
+        and mismatches["persisted_rows"]["summary"] == mismatches["persisted_rows"]["calculated"]
+        and persisted[0] == len(summary) and persisted[1] == len(blame_records))
+    return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR, description="Summary conserves every blame line and reconciles resolved eligible metrics." if passed else "Blame summary does not conserve or reconcile.", metadata={"mismatches": mismatches})
 
 
 @asset_check(
