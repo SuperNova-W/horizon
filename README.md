@@ -24,7 +24,8 @@ New contributors and coding agents: read [`AGENTS.md`](AGENTS.md) first.
 
 ```bash
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -e ".[test,pipeline,orchestration]" -r server/requirements.txt
+.venv/bin/python -m pip install -e ".[test,pipeline,orchestration]"
+(cd server && ../.venv/bin/python -m pip install -r requirements-dev.txt)  # resolves -e .. from server/
 cp .env.example .env          # fill in locally; never commit it
 (cd webui && npm ci)
 ```

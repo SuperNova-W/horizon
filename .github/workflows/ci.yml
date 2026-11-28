@@ -33,7 +33,8 @@ jobs:
       - name: Install
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -q -e ".[test,pipeline,orchestration]" -r server/requirements.txt
+          .venv/bin/python -m pip install -q -e ".[test,pipeline,orchestration]"
+          cd server && ../.venv/bin/python -m pip install -q -r requirements-dev.txt
       - name: Lint
         run: .venv/bin/ruff check pipeline tests scripts server --exclude server/.venv
       - name: Pipeline tests
