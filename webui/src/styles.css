@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '../../../peopleportal/webui/src/portal-tokens.css';
+@import './styles/portal-tokens.css';
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Component colors are semantic. Appearance never depends on auth or live data. */

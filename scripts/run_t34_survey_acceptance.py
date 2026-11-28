@@ -11,8 +11,10 @@ import psycopg
 
 
 def main() -> None:
-    root = Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(root / "peopleportal/sdk/python/src"))
+    # The People Portal Python SDK lives in the TechOps repository.
+    sdk = os.environ.get("PEOPLEPORTAL_SDK_PATH") or str(
+        Path(__file__).resolve().parents[2] / "peopleportal/sdk/python/src")
+    sys.path.insert(0, sdk)
     from peopleportal_sdk import ApiClient, Configuration
     from peopleportal_sdk.api.horizon_api import HorizonApi
     from pipeline.assets.survey import PeoplePortalClient

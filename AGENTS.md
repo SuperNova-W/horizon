@@ -1,6 +1,7 @@
 # Horizon: start here (for any coding agent or new contributor)
 
-Horizon is the AppDev club's internal tool in this monorepo. It ranks engineers and tech leads
+Horizon is the AppDev club's internal tool. Since 2026-11-28 it lives in its own private repository
+(`SuperNova-W/horizon`), extracted with full history from `horizon/` in the TechOps monorepo. It ranks engineers and tech leads
 with deterministic math, and tracks each project against its Statement of Work (SOW). Yash
 Ponnaganti (GitHub `SuperNova-W`) leads it. Ian Coutinho (GitHub `IanCou`) maintains the repo and
 merges PRs.
@@ -40,9 +41,9 @@ architecture), `dev/local-debug/` (local Postgres and Dagster stack), `server/RE
 ## Hard rules
 
 - **Never commit secrets.** Not in code, docs, fixtures or PR text. New settings go into
-  `horizon/.env.example` with empty values. CI runs gitleaks on every PR.
-- **Don't break production.** Merging to `master` deploys People Portal to production
-  (`.github/workflows/deploy_peopleportal.yml`). Test first (see `workflow.md`).
+  `.env.example` with empty values.
+- **Don't break production.** Horizon reads People Portal, Gitea and Authentik, which stay in
+  TechOps; changes there still go through TechOps PRs. Test first (see `workflow.md`).
 - **Commits are authored by the human who owns the work** (Yash for his tracks). Do not add
   `Co-Authored-By:` lines for an AI, AI session links, or "generated with" footers to commits or
   PR descriptions. This is Yash's standing rule.

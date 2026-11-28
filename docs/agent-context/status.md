@@ -1,3 +1,43 @@
+## Standalone repository and full team integration — 2026-11-28
+
+Horizon now lives in its own private repository, `SuperNova-W/horizon`. It was extracted from
+TechOps `horizon/` with `git filter-repo --subdirectory-filter horizon`, which keeps every commit
+and its original author. `main` contains:
+
+- TechOps master plus the Track 4 stack: Michael's #147-#153 and the 15 PRs stacked on them.
+- The T1.1 stack (TechOps PRs #172-#179).
+- The T2.5/T2.6 stack, not yet opened as TechOps PRs.
+- Arshia's #124, #154 and #155.
+- `yash/final-integration`, with T3 (Horizon side), T5.3-T5.9, T6 (including Taran's commits)
+  and T7.
+
+Where two implementations overlapped, the team's code won:
+
+- **T4:** Michael's ranking code replaces the earlier T4 version. `pipeline/graph_layout.py` maps his
+  asset keys, so his files are unchanged.
+- **T5.5/T5.6:** values come from Arshia's functions, through `pipeline/projects/run_metrics.py`.
+- **T6.9:** file-type evidence is now frozen in Michael's member snapshot and copied to the
+  leaderboard.
+- **Publication ledger:** Michael's publish now writes `horizon_api.publication_runs`, and its check
+  verifies that row.
+- **End-to-end test:** the new `tests/test_ranking_api_integration_db.py` publishes the worked example
+  and reads it back through the API.
+
+Verified on 2026-11-28:
+
+- 639 pipeline tests, with T5.8 and T5.9 run against their registered fixture databases.
+- 104 API tests.
+- 205 web tests.
+- ruff, eslint, tsc, the Vite build and the production-output check.
+
+Open:
+
+- The T2 staging run on the App Dev staging environment (the server was unreachable on
+  2026-11-27).
+- An integrated end-to-end fixture to replace the dropped T7.3 script.
+- A fresh Authentik token.
+- TechOps PR #171 is an accidental duplicate and should be closed.
+
 ## Integrated baseline and next findings contract — 2026-11-15
 
 30/37 activefeature baselines independentlyapproved/locallyintegrated; not fullproject completion.

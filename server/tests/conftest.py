@@ -80,18 +80,21 @@ def seed_test_database(value: str) -> None:
         conn.execute(
             Path(__file__).parent.joinpath("fixtures/horizon_api.sql").read_text()
         )
-    workspace = Path(__file__).parents[3]
-    pipeline_python = workspace / "horizon" / ".venv" / "bin" / "python"
+    root = Path(__file__).parents[2]  # the Horizon repository root
+    pipeline_python = Path(
+        os.environ.get("HORIZON_PIPELINE_PYTHON", root / ".venv" / "bin" / "python")
+    )
     if not pipeline_python.exists():
         pytest.fail(
-            "Nx must install horizon-dag before preparing the API schema fixture."
+            "Install the pipeline venv (.venv at the repository root) or set "
+            "HORIZON_PIPELINE_PYTHON before preparing the API schema fixture."
         )
     child_env = os.environ.copy()
     child_env["HORIZON_DATABASE_URL"] = value
     child_env["HORIZON_ENV_FILE"] = ""
     subprocess.run(
         [str(pipeline_python), "server/tests/apply_project_api_fixture_schema.py"],
-        cwd=workspace / "horizon",
+        cwd=root,
         env=child_env,
         check=True,
         capture_output=True,
