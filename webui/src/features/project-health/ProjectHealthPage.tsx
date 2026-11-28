@@ -1,5 +1,4 @@
-import { ChartNoAxesCombined, LockKeyhole } from 'lucide-react'
-import { ProtectedRoute } from '../../auth/ProtectedRoute'
+import { ChartNoAxesCombined } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
 import { DataTable, type TableColumn } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/States'
@@ -24,13 +23,6 @@ export function ProjectHealthPage() {
           <ChartNoAxesCombined aria-hidden="true" />
         </span>
       </div>
-      <div className="access-notice">
-        <LockKeyhole size={19} aria-hidden="true" />
-        <div>
-          <strong>Project evidence is protected</strong>
-          <p>Only authorized, published project results will appear in this workspace.</p>
-        </div>
-      </div>
       <Card
         title="Project overview"
         description="A shared view of project progress and signal freshness."
@@ -50,13 +42,10 @@ export function ProjectHealthPage() {
           rows={[]}
           rowKey={() => ''}
           emptyState={
-            <ProtectedRoute>
-              <EmptyState
-                title="Project health API not connected"
-                description="Project signals will be available once Horizon's authorized read API is ready."
-                locked
-              />
-            </ProtectedRoute>
+            <EmptyState
+              title="Project health API not connected"
+              description="Project signals will be available once Horizon's read API is ready."
+            />
           }
         />
       </Card>

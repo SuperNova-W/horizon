@@ -4,8 +4,6 @@ export const demoScenarios = [
   'loading',
   'slow',
   'error',
-  'unauthorized',
-  'forbidden',
   'stale',
   'provisional',
   'missing',

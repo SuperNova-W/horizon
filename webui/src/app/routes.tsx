@@ -1,33 +1,34 @@
-import type { ReactNode } from 'react'
+import { MemberRoute } from './MemberRoute'
+import { lazy, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { ChartNoAxesCombined, LayoutDashboard, Settings2, UsersRound } from 'lucide-react'
-import { RankingsPage } from '../features/rankings/RankingsPage'
 import {
   PortfolioDashboard,
   PortfolioProjects,
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
-import { SignInPage } from '../features/auth/SignInPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { EmptyState } from '../components/ui/States'
+import { loadLeadMatching, loadMember, loadProject, loadProjects, loadRankings, loadShortlist } from './route-loaders'
+
+const RankingsPage = lazy(() => loadRankings().then((module) => ({ default: module.RankingsPage })))
+const ShortlistPage = lazy(() => loadShortlist().then((module) => ({ default: module.ShortlistPage })))
+const ProjectPage = lazy(() => loadProject().then((module) => ({ default: module.ProjectPage })))
+const LeadMatchingPage = lazy(() => loadLeadMatching().then((module) => ({ default: module.LeadMatchingPage })))
+const ProjectsPage = lazy(() => loadProjects().then((module) => ({ default: module.ProjectsPage })))
 
 export interface HorizonRoute {
   path: string
   title: string
   element: ReactNode
+  preload?: () => Promise<unknown>
   navigation?: {
     icon: LucideIcon
     description: string
     group?: 'preferences'
-    executiveOnly?: boolean
   }
-  /** Mark future data pages protected; the shell never implements feature permissions. */
-  protected?: boolean
-  permission?: string
-  executiveOnly?: boolean
 }
 
-/** Public routes below are structural previews only. Protected data components remain gated. */
+/** Horizon is open to everyone: every route is public. Data pages wait for the read API. */
 export const horizonRoutes: readonly HorizonRoute[] = [
   {
     path: '/dashboard',
@@ -37,17 +38,26 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   },
   {
     path: '/rankings',
+    preload: loadRankings,
     title: 'Member Rankings',
     element: <RankingsPage />,
-    navigation: { icon: UsersRound, description: 'People & contributions', executiveOnly: true },
+    navigation: { icon: UsersRound, description: 'People & contributions' },
+  },
+  {
+    path: '/rankings/shortlist',
+    preload: loadShortlist,
+    title: 'Event shortlist',
+    element: <ShortlistPage />,
   },
   {
     path: '/projects',
+    preload: loadProjects,
     title: 'Projects',
-    element: <PortfolioProjects />,
+    element: <ProjectsPage />,
     navigation: { icon: ChartNoAxesCombined, description: 'Projects & progress' },
   },
   { path: '/project-health', title: 'Projects', element: <PortfolioProjects /> },
+  { path: '/projects/lead-matching', preload: loadLeadMatching, title: 'Tech lead matching', element: <LeadMatchingPage />, navigation: { icon: UsersRound, description: 'Published file evidence matching' } },
   {
     path: '/insights',
     title: 'Insights',
@@ -56,30 +66,16 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   },
   {
     path: '/rankings/members/:userPk',
+    preload: loadMember,
     title: 'Member profile',
-    protected: true,
-    executiveOnly: true,
-    element: (
-      <EmptyState
-        title="Member detail pending"
-        description="Authorized published member detail is not connected yet."
-        locked
-      />
-    ),
+    element: <MemberRoute />,
   },
   {
     path: '/projects/:projectPk',
+    preload: loadProject,
     title: 'Project detail',
-    protected: true,
-    element: (
-      <EmptyState
-        title="Project detail pending"
-        description="Authorized project publications are not connected yet."
-        locked
-      />
-    ),
+    element: <ProjectPage />,
   },
-  { path: '/sign-in', title: 'Sign in', element: <SignInPage /> },
   {
     path: '/settings',
     title: 'Settings',

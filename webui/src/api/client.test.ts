@@ -22,20 +22,13 @@ function setup(overrides: Partial<ReadClientOptions> = {}) {
       headers: { 'content-type': 'application/json' },
     }),
   )
-  const denied = vi.fn()
   const client = createHorizonReadClient({
     origin: window.location.origin,
     enabled: () => true,
-    getAuthState: async () => ({
-      status: 'authenticated',
-      session: { subject: 'test-subject', displayName: 'Fixture', permissions: [] },
-    }),
-    getAccessToken: async () => 'test-access-token',
-    onAccessDenied: denied,
     fetcher,
     ...overrides,
   })
-  return { client, fetcher, denied }
+  return { client, fetcher }
 }
 
 describe('Horizon read transport', () => {
@@ -45,29 +38,7 @@ describe('Horizon read transport', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
-  it('refuses to fetch without an authenticated Horizon session', async () => {
-    const { client, fetcher, denied } = setup({
-      getAuthState: async () => ({ status: 'anonymous' }),
-    })
-    await expect(client.get(operation)).rejects.toMatchObject({ kind: 'unauthorized' })
-    expect(fetcher).not.toHaveBeenCalled()
-    expect(denied).toHaveBeenCalledOnce()
-  })
-
-  it('refuses to fetch when the session has no access token', async () => {
-    const { client, fetcher, denied } = setup({ getAccessToken: async () => null })
-    await expect(client.get(operation)).rejects.toMatchObject({ kind: 'unauthorized' })
-    expect(fetcher).not.toHaveBeenCalled()
-    expect(denied).toHaveBeenCalledWith(401)
-  })
-
-  it('never sends a malformed access token', async () => {
-    const { client, fetcher } = setup({ getAccessToken: async () => 'bad\r\nX-Injected: 1' })
-    await expect(client.get(operation)).rejects.toMatchObject({ kind: 'unauthorized' })
-    expect(fetcher).not.toHaveBeenCalled()
-  })
-
-  it('uses GET, a bearer token without cookies, JSON, and request cancellation', async () => {
+  it('uses GET with no token or cookies (Horizon is public), JSON, and request cancellation', async () => {
     const { client, fetcher } = setup()
     const controller = new AbortController()
     await expect(client.get(operation, controller.signal)).resolves.toEqual({ count: 3 })
@@ -76,7 +47,7 @@ describe('Horizon read transport', () => {
       expect.objectContaining({
         method: 'GET',
         credentials: 'omit',
-        headers: { Accept: 'application/json', Authorization: 'Bearer test-access-token' },
+        headers: { Accept: 'application/json' },
         redirect: 'error',
         cache: 'no-store',
         signal: controller.signal,
@@ -84,19 +55,19 @@ describe('Horizon read transport', () => {
     )
   })
 
-  it.each([401, 403])('clears protected cache and does not parse a %s body', async (status) => {
-    const queryClient = createHorizonQueryClient()
-    queryClient.setQueryData(['horizon', 'test-subject'], ['private-fixture'])
-    const { client, fetcher } = setup({ onAccessDenied: () => queryClient.clear() })
-    const parse = vi.fn()
-    fetcher.mockResolvedValue(new Response('private body must not be exposed', { status }))
-    await expect(client.get({ ...operation, parse })).rejects.toMatchObject({
-      kind: status === 401 ? 'unauthorized' : 'forbidden',
-      status,
-    })
-    expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
-    expect(parse).not.toHaveBeenCalled()
-  })
+  it.each([401, 403])(
+    'treats a %s as a plain HTTP error and does not parse the body',
+    async (status) => {
+      const { client, fetcher } = setup()
+      const parse = vi.fn()
+      fetcher.mockResolvedValue(new Response('body must not be exposed', { status }))
+      await expect(client.get({ ...operation, parse })).rejects.toMatchObject({
+        kind: 'http',
+        status,
+      })
+      expect(parse).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     'https://untrusted.example/read',
@@ -109,7 +80,7 @@ describe('Horizon read transport', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
-  it('does not send session credentials to another origin', async () => {
+  it('does not send requests to another origin', async () => {
     const { client, fetcher } = setup({ origin: 'https://untrusted.example' })
     await expect(client.get(operation)).rejects.toMatchObject({ kind: 'unavailable' })
     expect(fetcher).not.toHaveBeenCalled()
@@ -153,7 +124,7 @@ describe('Horizon read transport', () => {
     const { client, fetcher } = setup()
     const queryClient = createHorizonQueryClient()
     const query = {
-      queryKey: ['horizon', 'test-subject', 'fixture'],
+      queryKey: ['horizon', 'live', 'fixture'],
       queryFn: ({ signal }: { signal: AbortSignal }) => client.get(operation, signal),
     }
     await queryClient.fetchQuery(query)

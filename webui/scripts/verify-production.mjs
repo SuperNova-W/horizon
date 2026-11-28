@@ -13,6 +13,8 @@ async function check(directory) {
         const contents = await readFile(path, 'utf8')
         for (const marker of [
           '__horizon_demo__',
+          'Avery Example',
+          'Northstar Studio',
           'fiction-member-',
           'fiction-project-',
           'fiction-company-',

@@ -1,0 +1,6 @@
+.lead-matching-page { max-width: 1100px; margin: 0 auto; padding: 2rem; }
+.lead-matching-page section { margin: 1.5rem 0; padding: 1.25rem; border: 1px solid var(--border, #d5dce5); border-radius: 1rem; background: var(--surface, #fff); }
+.lead-matching-page textarea, .lead-matching-page input { display: block; width: 100%; margin: .5rem 0 1rem; padding: .75rem; border: 1px solid var(--border, #aeb9c7); border-radius: .5rem; font: inherit; }
+.lead-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.lead-candidate { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border, #d5dce5); border-radius: .75rem; }
+@media (max-width: 650px) { .lead-matching-page { padding: 1rem; } .lead-fields { grid-template-columns: 1fr; } }

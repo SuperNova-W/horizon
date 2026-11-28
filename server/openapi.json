@@ -5,166 +5,205 @@
     "version": "0.1.0"
   },
   "paths": {
-    "/api/me": {
-      "get": {
-        "summary": "Me",
-        "operationId": "me_api_me_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Me"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/semesters": {
+    "/api/v1/semesters": {
       "get": {
         "summary": "Semesters",
-        "operationId": "semesters_api_semesters_get",
+        "operationId": "semesters_api_v1_semesters_get",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Semester"
-                  },
-                  "type": "array",
-                  "title": "Response Semesters Api Semesters Get"
+                  "$ref": "#/components/schemas/Envelope_list_Semester__"
                 }
               }
             }
           },
-          "401": {
-            "description": "Unauthorized",
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
+            },
+            "description": "Bad Request"
           },
           "404": {
-            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
+            },
+            "description": "Not Found"
           },
           "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
-    "/api/rankings": {
+    "/api/v1/rankings/runs": {
       "get": {
-        "summary": "Rankings",
-        "operationId": "rankings_api_rankings_get",
-        "security": [
+        "summary": "Ranking Runs",
+        "operationId": "ranking_runs_api_v1_rankings_runs_get",
+        "parameters": [
           {
-            "HTTPBearer": []
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_RunOption__"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rankings": {
+      "get": {
+        "summary": "Rankings",
+        "operationId": "rankings_api_v1_rankings_get",
         "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "current",
+              "title": "Run"
+            }
+          },
           {
             "name": "role",
             "in": "query",
@@ -172,11 +211,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "engineer",
-                    "tech_lead"
-                  ],
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^(engineer|tech_lead)$"
                 },
                 {
                   "type": "null"
@@ -204,62 +240,59 @@
             }
           },
           {
-            "name": "page",
+            "name": "status",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer",
-              "maximum": 1000000,
-              "minimum": 1,
-              "default": 1,
-              "title": "Page"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 25,
-              "title": "Pagesize"
-            }
-          },
-          {
-            "name": "seasonType",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "enum": [
-                "FALL",
-                "SPRING"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(ranked|insufficient_data|group_too_small)$"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string",
-              "title": "Seasontype"
+              "title": "Status"
             }
           },
           {
-            "name": "seasonYear",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2200,
-              "minimum": 2000,
-              "title": "Seasonyear"
-            }
-          },
-          {
-            "name": "run",
+            "name": "limit",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "maxLength": 36,
-              "default": "latest",
-              "title": "Run"
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
             }
           }
         ],
@@ -269,12 +302,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RankingList"
+                  "$ref": "#/components/schemas/RankingResponse"
                 }
               }
             }
           },
-          "401": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
@@ -282,17 +315,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Forbidden"
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -304,7 +327,7 @@
             },
             "description": "Not Found"
           },
-          "422": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -312,7 +335,192 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rankings/shortlist-candidates": {
+      "get": {
+        "summary": "Shortlist Candidates",
+        "operationId": "shortlist_candidates_api_v1_rankings_shortlist_candidates_get",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "current",
+              "title": "Run"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(engineer|tech_lead)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "name": "minScore",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 100,
+              "minimum": 0,
+              "default": 0,
+              "title": "Minscore"
+            }
+          },
+          {
+            "name": "minCoverage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "default": 0,
+              "title": "Mincoverage"
+            }
+          },
+          {
+            "name": "projectPk",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "minTenure",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Mintenure"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "503": {
             "content": {
@@ -323,19 +531,24 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/api/rankings/members/{userPk}": {
+    "/api/v1/rankings/members/{userPk}": {
       "get": {
         "summary": "Member",
-        "operationId": "member_api_rankings_members__userPk__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
+        "operationId": "member_api_v1_rankings_members__userPk__get",
         "parameters": [
           {
             "name": "userPk",
@@ -343,33 +556,23 @@
             "required": true,
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 200,
               "title": "Userpk"
             }
           },
           {
-            "name": "seasonType",
+            "name": "season",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "enum": [
-                "FALL",
-                "SPRING"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string",
-              "title": "Seasontype"
-            }
-          },
-          {
-            "name": "seasonYear",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2200,
-              "minimum": 2000,
-              "title": "Seasonyear"
+              "title": "Season"
             }
           },
           {
@@ -378,9 +581,24 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 36,
-              "default": "latest",
+              "default": "current",
               "title": "Run"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
             }
           }
         ],
@@ -390,12 +608,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberDetail"
+                  "$ref": "#/components/schemas/MemberResponse"
                 }
               }
             }
           },
-          "401": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
@@ -403,17 +621,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Forbidden"
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -425,7 +633,7 @@
             },
             "description": "Not Found"
           },
-          "422": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -433,7 +641,108 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects": {
+      "get": {
+        "summary": "Projects",
+        "operationId": "projects_api_v1_projects_get",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "503": {
             "content": {
@@ -444,6 +753,565 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectPk}": {
+      "get": {
+        "summary": "Project",
+        "operationId": "project_api_v1_projects__projectPk__get",
+        "parameters": [
+          {
+            "name": "projectPk",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Publication_ProjectDetail_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectPk}/sow-timeline": {
+      "get": {
+        "summary": "Sow Timeline",
+        "operationId": "sow_timeline_api_v1_projects__projectPk__sow_timeline_get",
+        "parameters": [
+          {
+            "name": "projectPk",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Publication_TimelineResponse_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectPk}/history": {
+      "get": {
+        "summary": "History",
+        "operationId": "history_api_v1_projects__projectPk__history_get",
+        "parameters": [
+          {
+            "name": "projectPk",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Projectpk"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portfolio": {
+      "get": {
+        "summary": "Portfolio",
+        "operationId": "portfolio_api_v1_portfolio_get",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "current",
+              "title": "Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lead-matching": {
+      "post": {
+        "tags": [
+          "lead-matching"
+        ],
+        "summary": "Extract",
+        "operationId": "extract_api_v1_lead_matching_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lead-matching/candidates": {
+      "post": {
+        "tags": [
+          "lead-matching"
+        ],
+        "summary": "Candidates",
+        "operationId": "candidates_api_v1_lead_matching_candidates_post",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(FALL|SPRING)-(20[0-9]{2}|21[0-9]{2}|2200)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -480,45 +1348,329 @@
         ],
         "title": "ApiError"
       },
-      "Bucket": {
+      "AppliedOverride": {
         "properties": {
-          "bucketKey": {
-            "type": "string",
-            "title": "Bucketkey"
-          },
-          "weight": {
+          "completion": {
             "anyOf": [
               {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "not_done"
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Weight"
+            "title": "Completion"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "setBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setby"
+          },
+          "setAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "completion",
+          "reason",
+          "setBy",
+          "setAt"
+        ],
+        "title": "AppliedOverride"
+      },
+      "CandidateContext": {
+        "properties": {
+          "season": {
+            "type": "string",
+            "title": "Season"
+          },
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          },
+          "projectPk": {
+            "type": "string",
+            "title": "Projectpk"
+          },
+          "projectName": {
+            "type": "string",
+            "title": "Projectname"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "engineer",
+              "tech_lead"
+            ],
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
+          },
+          "comparisonGroup": {
+            "type": "string",
+            "title": "Comparisongroup"
+          },
+          "comparisonGroupLabel": {
+            "type": "string",
+            "title": "Comparisongrouplabel"
+          },
+          "eligibility": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "engineer",
+                  "tech_lead"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligibility"
           },
           "score": {
             "anyOf": [
               {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Score"
+          },
+          "rankInGroup": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingroup"
+          },
+          "rankedInGroup": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankedingroup"
+          },
+          "fileTypeEvidence": {
+            "$ref": "#/components/schemas/FileTypeEvidence"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "bucketKey"
+          "season",
+          "runId",
+          "asOf",
+          "publishedAt",
+          "projectPk",
+          "projectName",
+          "role",
+          "status",
+          "comparisonGroup",
+          "comparisonGroupLabel",
+          "eligibility",
+          "score",
+          "rankInGroup",
+          "rankedInGroup",
+          "fileTypeEvidence"
         ],
-        "title": "Bucket"
+        "title": "CandidateContext"
+      },
+      "CandidateRequest": {
+        "properties": {
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Skills"
+          },
+          "domains": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "skills",
+          "domains"
+        ],
+        "title": "CandidateRequest"
+      },
+      "CandidateResponse": {
+        "properties": {
+          "currentPublication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentPublication"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/LeadCandidate"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currentPublication",
+          "data",
+          "skills",
+          "domains"
+        ],
+        "title": "CandidateResponse"
+      },
+      "CurrentPublication": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "publishedAt"
+        ],
+        "title": "CurrentPublication"
+      },
+      "Envelope_list_RunOption__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RunOption"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[list[RunOption]]"
+      },
+      "Envelope_list_Semester__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Semester"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Envelope[list[Semester]]"
       },
       "ErrorDetail": {
         "properties": {
@@ -539,61 +1691,626 @@
         ],
         "title": "ErrorDetail"
       },
-      "Evidence": {
+      "ExtractionRequest": {
         "properties": {
-          "evidenceId": {
+          "sowText": {
             "type": "string",
-            "title": "Evidenceid"
-          },
-          "sourceType": {
-            "type": "string",
-            "title": "Sourcetype"
-          },
-          "reference": {
-            "type": "string",
-            "title": "Reference"
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Sowtext"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "evidenceId",
-          "sourceType",
-          "reference"
+          "sowText"
         ],
-        "title": "Evidence"
+        "title": "ExtractionRequest"
       },
-      "Explanation": {
+      "ExtractionResponse": {
         "properties": {
-          "text": {
-            "type": "string",
-            "title": "Text"
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Skills"
           },
-          "modelVersion": {
-            "type": "string",
-            "title": "Modelversion"
-          },
-          "sourceType": {
-            "type": "string",
-            "const": "claude_generated",
-            "title": "Sourcetype",
-            "default": "claude_generated"
+          "domains": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Domains"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "text",
-          "modelVersion"
+          "skills",
+          "domains"
         ],
-        "title": "Explanation"
+        "title": "ExtractionResponse"
       },
-      "History": {
+      "FileTypeEvidence": {
         "properties": {
-          "rankingRunId": {
+          "schemaVersion": {
             "type": "string",
-            "format": "uuid",
-            "title": "Rankingrunid"
+            "const": "language-extensions-v1",
+            "title": "Schemaversion"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "extensionCounts": {
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "object",
+            "title": "Extensioncounts"
+          },
+          "totalEligibleSourceLines": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totaleligiblesourcelines"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "status",
+          "missingReason",
+          "extensionCounts",
+          "totalEligibleSourceLines"
+        ],
+        "title": "FileTypeEvidence"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthDimension": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Weight"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/HealthMeasure"
+            },
+            "type": "array",
+            "title": "Measures"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "weight",
+          "score",
+          "missingReason",
+          "measures"
+        ],
+        "title": "HealthDimension"
+      },
+      "HealthMeasure": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "higher",
+              "lower",
+              "context",
+              "unavailable"
+            ],
+            "title": "Direction"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "band": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "on_track",
+                  "at_risk",
+                  "off_track"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Band"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "skippedReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skippedreason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "direction",
+          "value",
+          "band",
+          "score",
+          "skippedReason"
+        ],
+        "title": "HealthMeasure"
+      },
+      "HistoryList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectHistoryPoint"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data",
+          "meta",
+          "page"
+        ],
+        "title": "HistoryList"
+      },
+      "LeadCandidate": {
+        "properties": {
+          "userPk": {
+            "type": "string",
+            "title": "Userpk"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "eligibilityContexts": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateContext"
+            },
+            "type": "array",
+            "title": "Eligibilitycontexts"
+          },
+          "scoreContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latestMissingScoreContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidenceContext": {
+            "$ref": "#/components/schemas/CandidateContext"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "matchedSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matchedskills"
+          },
+          "noObservedSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Noobservedskills"
+          },
+          "unverifiedSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unverifiedskills"
+          },
+          "domainsUnverified": {
+            "type": "boolean",
+            "title": "Domainsunverified"
+          },
+          "canonicalSkills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Canonicalskills"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Domains"
+          },
+          "domainEvidence": {
+            "type": "string",
+            "const": "unverified",
+            "title": "Domainevidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userPk",
+          "name",
+          "eligibilityContexts",
+          "scoreContext",
+          "latestMissingScoreContext",
+          "evidenceContext",
+          "fit",
+          "matchedSkills",
+          "noObservedSkills",
+          "unverifiedSkills",
+          "domainsUnverified",
+          "canonicalSkills",
+          "domains",
+          "domainEvidence"
+        ],
+        "title": "LeadCandidate"
+      },
+      "MatchedPr": {
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "merged": {
+            "type": "boolean",
+            "title": "Merged"
+          },
+          "mergedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mergedat"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repository",
+          "number",
+          "title",
+          "url",
+          "merged",
+          "mergedAt",
+          "confidence",
+          "reason"
+        ],
+        "title": "MatchedPr"
+      },
+      "MemberResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RankingDocument"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Metadata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "MemberResponse"
+      },
+      "Metadata": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          },
+          "isFinal": {
+            "type": "boolean",
+            "title": "Isfinal"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "publishedAt",
+          "isFinal",
+          "stale"
+        ],
+        "title": "Metadata"
+      },
+      "Page": {
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "limit",
+          "offset",
+          "total"
+        ],
+        "title": "Page"
+      },
+      "PendingOverride": {
+        "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "not_done"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "ownerPks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ownerpks"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "setAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Setat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "completion",
+          "ownerPks",
+          "reason",
+          "setAt"
+        ],
+        "title": "PendingOverride"
+      },
+      "ProjectDetail": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ProjectSummary"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/ProjectDetailDocument"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "detail"
+        ],
+        "title": "ProjectDetail"
+      },
+      "ProjectDetailDocument": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Runid"
           },
           "asOf": {
             "type": "string",
@@ -602,20 +2319,841 @@
           },
           "projectPk": {
             "type": "string",
+            "minLength": 1,
             "title": "Projectpk"
           },
-          "role": {
+          "friendlyName": {
+            "type": "string",
+            "title": "Friendlyname"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ProjectMetricSeries"
+          },
+          "ownership": {
+            "$ref": "#/components/schemas/ProjectOwnership"
+          },
+          "health": {
+            "$ref": "#/components/schemas/ProjectHealth"
+          },
+          "riskFlags": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRiskFlag"
+            },
+            "type": "array",
+            "title": "Riskflags"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "projectPk",
+          "friendlyName",
+          "metrics",
+          "ownership",
+          "health",
+          "riskFlags",
+          "findings"
+        ],
+        "title": "ProjectDetailDocument"
+      },
+      "ProjectFinding": {
+        "properties": {
+          "findingId": {
+            "type": "string",
+            "title": "Findingid"
+          },
+          "type": {
             "type": "string",
             "enum": [
-              "engineer",
-              "tech_lead"
+              "milestone_risk",
+              "uncovered_scope",
+              "unplanned_work",
+              "evidence_gap",
+              "other"
             ],
-            "title": "Role"
+            "title": "Type"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "taskKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Taskkeys"
+          },
+          "prRefs": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectPrRef"
+            },
+            "type": "array",
+            "title": "Prrefs"
+          },
+          "reviewStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "dismissed"
+            ],
+            "title": "Reviewstatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "findingId",
+          "type",
+          "severity",
+          "summary",
+          "taskKeys",
+          "prRefs",
+          "reviewStatus"
+        ],
+        "title": "ProjectFinding"
+      },
+      "ProjectHealth": {
+        "properties": {
+          "rubricVersion": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rubricversion"
+          },
+          "reportingWeek": {
+            "type": "string",
+            "format": "date",
+            "title": "Reportingweek"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "on_track",
+              "at_risk",
+              "off_track",
+              "insufficient_data"
+            ],
+            "title": "Status"
+          },
+          "coverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Coverage"
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/HealthDimension"
+            },
+            "type": "array",
+            "title": "Dimensions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rubricVersion",
+          "reportingWeek",
+          "score",
+          "status",
+          "coverage",
+          "dimensions"
+        ],
+        "title": "ProjectHealth"
+      },
+      "ProjectHistoryPoint": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "percentComplete": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Percentcomplete"
+          },
+          "tasksOverdue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksoverdue"
+          },
+          "riskCounts": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "percentComplete",
+          "tasksOverdue",
+          "riskCounts"
+        ],
+        "title": "ProjectHistoryPoint"
+      },
+      "ProjectList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data",
+          "meta",
+          "page"
+        ],
+        "title": "ProjectList"
+      },
+      "ProjectMeta": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Publishedat"
+          },
+          "isFinal": {
+            "type": "boolean",
+            "title": "Isfinal",
+            "default": false
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "publishedAt",
+          "stale"
+        ],
+        "title": "ProjectMeta"
+      },
+      "ProjectMetricSeries": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "series": {
+            "additionalProperties": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Series"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Labels"
+          },
+          "units": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "weeks",
+          "series",
+          "labels",
+          "units"
+        ],
+        "title": "ProjectMetricSeries"
+      },
+      "ProjectOwner": {
+        "properties": {
+          "userPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Userpk"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userPk",
+          "name"
+        ],
+        "title": "ProjectOwner"
+      },
+      "ProjectOwnership": {
+        "properties": {
+          "busFactor50": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busfactor50"
+          },
+          "topOwnerShare": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topownershare"
+          },
+          "activeContributors": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activecontributors"
+          },
+          "teamSizeEngineering": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Teamsizeengineering"
+          },
+          "unresolvedIdentityShare": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unresolvedidentityshare"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "busFactor50",
+          "topOwnerShare",
+          "activeContributors",
+          "teamSizeEngineering",
+          "unresolvedIdentityShare"
+        ],
+        "title": "ProjectOwnership"
+      },
+      "ProjectPrRef": {
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repository",
+          "number"
+        ],
+        "title": "ProjectPrRef"
+      },
+      "ProjectProgress": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Done"
+          },
+          "partial": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Partial"
+          },
+          "notStarted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Notstarted"
+          },
+          "overdue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Overdue"
+          },
+          "percentComplete": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Percentcomplete"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "done",
+          "partial",
+          "notStarted",
+          "overdue",
+          "percentComplete"
+        ],
+        "title": "ProjectProgress"
+      },
+      "ProjectRiskFlag": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "severity",
+          "message",
+          "evidence"
+        ],
+        "title": "ProjectRiskFlag"
+      },
+      "ProjectSow": {
+        "properties": {
+          "sowId": {
+            "type": "string",
+            "title": "Sowid"
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Uploadedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sowId",
+          "fileName",
+          "uploadedAt"
+        ],
+        "title": "ProjectSow"
+      },
+      "ProjectSummary": {
+        "properties": {
+          "projectPk": {
+            "type": "string",
+            "title": "Projectpk"
+          },
+          "friendlyName": {
+            "type": "string",
+            "title": "Friendlyname"
+          },
+          "windowStart": {
+            "type": "string",
+            "format": "date",
+            "title": "Windowstart"
+          },
+          "windowEnd": {
+            "type": "string",
+            "format": "date",
+            "title": "Windowend"
+          },
+          "hasSow": {
+            "type": "boolean",
+            "title": "Hassow"
+          },
+          "tasksTotal": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Taskstotal"
+          },
+          "tasksDue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksdue"
+          },
+          "tasksDone": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksdone"
+          },
+          "tasksPartial": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Taskspartial"
+          },
+          "tasksOverdue": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasksoverdue"
+          },
+          "percentComplete": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Percentcomplete"
+          },
+          "riskCounts": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "projectPk",
+          "friendlyName",
+          "windowStart",
+          "windowEnd",
+          "hasSow",
+          "tasksTotal",
+          "tasksDue",
+          "tasksDone",
+          "tasksPartial",
+          "tasksOverdue",
+          "percentComplete",
+          "riskCounts"
+        ],
+        "title": "ProjectSummary"
+      },
+      "Publication_ProjectDetail_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ProjectDetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Publication[ProjectDetail]"
+      },
+      "Publication_TimelineResponse_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/ProjectMeta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TimelineResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Publication[TimelineResponse]"
+      },
+      "RankingBucket": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "metricCoverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Metriccoverage"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/RankingMetric"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "weight",
+          "score",
+          "metricCoverage",
+          "note",
+          "metrics"
+        ],
+        "title": "RankingBucket"
+      },
+      "RankingDocument": {
+        "properties": {
+          "rankingRunId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rankingrunid"
+          },
+          "asOf": {
+            "type": "string",
+            "title": "Asof"
+          },
+          "rubricVersion": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rubricversion"
+          },
+          "member": {
+            "$ref": "#/components/schemas/RankingMember"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/RankingOverall"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/RankingBucket"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RankingExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RankingHistory"
+            },
+            "type": "array",
+            "title": "History"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rankingRunId",
+          "asOf",
+          "rubricVersion",
+          "member",
+          "overall",
+          "buckets",
+          "explanation",
+          "history"
+        ],
+        "title": "RankingDocument"
+      },
+      "RankingExplanation": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "dataGaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Datagaps"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "generated": {
+            "type": "boolean",
+            "title": "Generated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "dataGaps",
+          "model",
+          "generated"
+        ],
+        "title": "RankingExplanation"
+      },
+      "RankingHistory": {
+        "properties": {
+          "rankingRunId": {
+            "type": "string",
+            "title": "Rankingrunid"
+          },
+          "asOf": {
+            "type": "string",
+            "title": "Asof"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
           },
           "overallScore": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -626,7 +3164,8 @@
           "rankInGroup": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -640,33 +3179,50 @@
         "required": [
           "rankingRunId",
           "asOf",
-          "projectPk",
-          "role",
+          "status",
           "overallScore",
           "rankInGroup"
         ],
-        "title": "History"
+        "title": "RankingHistory"
       },
-      "Me": {
+      "RankingMember": {
         "properties": {
           "userPk": {
             "type": "string",
+            "minLength": 1,
             "title": "Userpk"
           },
           "name": {
             "type": "string",
             "title": "Name"
           },
-          "isExec": {
-            "type": "boolean",
-            "title": "Isexec"
+          "role": {
+            "type": "string",
+            "enum": [
+              "engineer",
+              "tech_lead"
+            ],
+            "title": "Role"
           },
-          "projects": {
-            "items": {
-              "$ref": "#/components/schemas/Project"
-            },
-            "type": "array",
-            "title": "Projects"
+          "roleTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roletitle"
+          },
+          "projectPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Projectpk"
+          },
+          "projectName": {
+            "type": "string",
+            "title": "Projectname"
           }
         },
         "additionalProperties": false,
@@ -674,110 +3230,40 @@
         "required": [
           "userPk",
           "name",
-          "isExec",
-          "projects"
+          "role",
+          "roleTitle",
+          "projectPk",
+          "projectName"
         ],
-        "title": "Me"
+        "title": "RankingMember"
       },
-      "MemberDetail": {
+      "RankingMetric": {
         "properties": {
-          "rankingRunId": {
+          "key": {
             "type": "string",
-            "format": "uuid",
-            "title": "Rankingrunid"
+            "title": "Key"
           },
-          "asOf": {
+          "label": {
             "type": "string",
-            "format": "date-time",
-            "title": "Asof"
+            "title": "Label"
           },
-          "isFinal": {
-            "type": "boolean",
-            "title": "Isfinal"
-          },
-          "rubricVersion": {
+          "unit": {
             "type": "string",
-            "title": "Rubricversion"
+            "title": "Unit"
           },
-          "stale": {
-            "type": "boolean",
-            "title": "Stale"
-          },
-          "userPk": {
+          "direction": {
             "type": "string",
-            "title": "Userpk"
+            "enum": [
+              "higher_is_better",
+              "lower_is_better"
+            ],
+            "title": "Direction"
           },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MemberRow"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "history": {
-            "items": {
-              "$ref": "#/components/schemas/History"
-            },
-            "type": "array",
-            "title": "History"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "rankingRunId",
-          "asOf",
-          "isFinal",
-          "rubricVersion",
-          "stale",
-          "userPk",
-          "items",
-          "history"
-        ],
-        "title": "MemberDetail"
-      },
-      "MemberRow": {
-        "properties": {
-          "ranking": {
-            "$ref": "#/components/schemas/RankingRow"
-          },
-          "metrics": {
-            "items": {
-              "$ref": "#/components/schemas/Metric"
-            },
-            "type": "array",
-            "title": "Metrics"
-          },
-          "evidence": {
-            "items": {
-              "$ref": "#/components/schemas/Evidence"
-            },
-            "type": "array",
-            "title": "Evidence"
-          },
-          "explanations": {
-            "items": {
-              "$ref": "#/components/schemas/Explanation"
-            },
-            "type": "array",
-            "title": "Explanations"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "ranking",
-          "metrics",
-          "evidence",
-          "explanations"
-        ],
-        "title": "MemberRow"
-      },
-      "Metric": {
-        "properties": {
-          "metricKey": {
-            "type": "string",
-            "title": "Metrickey"
+          "share": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share"
           },
           "rawValue": {
             "anyOf": [
@@ -803,6 +3289,18 @@
             ],
             "title": "Percentile"
           },
+          "groupSize": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupsize"
+          },
           "missingReason": {
             "anyOf": [
               {
@@ -813,92 +3311,128 @@
               }
             ],
             "title": "Missingreason"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "metricKey"
+          "key",
+          "label",
+          "unit",
+          "direction",
+          "share",
+          "rawValue",
+          "percentile",
+          "groupSize",
+          "missingReason"
         ],
-        "title": "Metric"
+        "title": "RankingMetric"
       },
-      "Project": {
+      "RankingOverall": {
         "properties": {
-          "projectPk": {
+          "status": {
             "type": "string",
-            "title": "Projectpk"
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
           },
-          "friendlyName": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "coverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Coverage"
+          },
+          "rankInGroup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingroup"
+          },
+          "rankedInGroup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankedingroup"
+          },
+          "comparisonGroup": {
             "type": "string",
-            "title": "Friendlyname"
+            "title": "Comparisongroup"
+          },
+          "comparisonGroupLabel": {
+            "type": "string",
+            "title": "Comparisongrouplabel"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "projectPk",
-          "friendlyName"
+          "status",
+          "score",
+          "coverage",
+          "rankInGroup",
+          "rankedInGroup",
+          "comparisonGroup",
+          "comparisonGroupLabel"
         ],
-        "title": "Project"
+        "title": "RankingOverall"
       },
-      "RankingList": {
+      "RankingResponse": {
         "properties": {
-          "rankingRunId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Rankingrunid"
-          },
-          "asOf": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Asof"
-          },
-          "isFinal": {
-            "type": "boolean",
-            "title": "Isfinal"
-          },
-          "rubricVersion": {
-            "type": "string",
-            "title": "Rubricversion"
-          },
-          "stale": {
-            "type": "boolean",
-            "title": "Stale"
-          },
-          "items": {
+          "data": {
             "items": {
               "$ref": "#/components/schemas/RankingRow"
             },
             "type": "array",
-            "title": "Items"
+            "title": "Data"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Metadata"
           },
           "page": {
-            "type": "integer",
-            "title": "Page"
-          },
-          "pageSize": {
-            "type": "integer",
-            "title": "Pagesize"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
+            "$ref": "#/components/schemas/Page"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "rankingRunId",
-          "asOf",
-          "isFinal",
-          "rubricVersion",
-          "stale",
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "data",
+          "meta",
+          "page"
         ],
-        "title": "RankingList"
+        "title": "RankingResponse"
       },
       "RankingRow": {
         "properties": {
@@ -941,25 +3475,6 @@
             ],
             "title": "Comparisongrouplabel"
           },
-          "overallScore": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Overallscore"
-          },
-          "coverage": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Coverage"
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -969,11 +3484,25 @@
             ],
             "title": "Status"
           },
+          "overallScore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overallscore"
+          },
+          "coverage": {
+            "type": "number",
+            "title": "Coverage"
+          },
           "rankInGroup": {
             "anyOf": [
               {
-                "type": "integer",
-                "minimum": 1.0
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -982,16 +3511,33 @@
             "title": "Rankingroup"
           },
           "rankedInGroup": {
-            "type": "integer",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Rankedingroup"
           },
-          "buckets": {
-            "items": {
-              "$ref": "#/components/schemas/Bucket"
+          "tenureSemesters": {
+            "type": "integer",
+            "title": "Tenuresemesters"
+          },
+          "bucketScores": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
-            "type": "array",
-            "title": "Buckets"
+            "type": "object",
+            "title": "Bucketscores"
           }
         },
         "additionalProperties": false,
@@ -1003,15 +3549,53 @@
           "projectName",
           "role",
           "comparisonGroup",
-          "coverage",
+          "comparisonGroupLabel",
           "status",
+          "overallScore",
+          "coverage",
+          "rankInGroup",
           "rankedInGroup",
-          "buckets"
+          "tenureSemesters",
+          "bucketScores"
         ],
         "title": "RankingRow"
       },
+      "RunOption": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "isFinal": {
+            "type": "boolean",
+            "title": "Isfinal"
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "title": "Iscurrent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "isFinal",
+          "isCurrent"
+        ],
+        "title": "RunOption"
+      },
       "Semester": {
         "properties": {
+          "season": {
+            "type": "string",
+            "title": "Season"
+          },
           "seasonType": {
             "type": "string",
             "enum": [
@@ -1022,24 +3606,318 @@
           },
           "seasonYear": {
             "type": "integer",
-            "maximum": 2200.0,
-            "minimum": 2000.0,
             "title": "Seasonyear"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Domains"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "season",
           "seasonType",
-          "seasonYear"
+          "seasonYear",
+          "domains"
         ],
         "title": "Semester"
-      }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
+      },
+      "SeverityCounts": {
+        "properties": {
+          "info": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Info"
+          },
+          "warning": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Warning"
+          },
+          "critical": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Critical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "info",
+          "warning",
+          "critical"
+        ],
+        "title": "SeverityCounts"
+      },
+      "TimelineResponse": {
+        "properties": {
+          "runId": {
+            "type": "string",
+            "title": "Runid"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asof"
+          },
+          "projectPk": {
+            "type": "string",
+            "title": "Projectpk"
+          },
+          "sow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProjectProgress"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineTaskResponse"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runId",
+          "asOf",
+          "projectPk",
+          "sow",
+          "progress",
+          "tasks"
+        ],
+        "title": "TimelineResponse"
+      },
+      "TimelineTaskResponse": {
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Taskid"
+          },
+          "taskKey": {
+            "type": "string",
+            "title": "Taskkey"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "acceptanceCriteria": {
+            "type": "string",
+            "title": "Acceptancecriteria"
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "dueDateSource": {
+            "type": "string",
+            "enum": [
+              "stated",
+              "inferred",
+              "none"
+            ],
+            "title": "Duedatesource"
+          },
+          "sourceRef": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceref"
+          },
+          "timelineStatus": {
+            "type": "string",
+            "enum": [
+              "done",
+              "in_progress",
+              "not_started",
+              "overdue"
+            ],
+            "title": "Timelinestatus"
+          },
+          "completion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "partial",
+                  "not_done"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "evidenceState": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "uncertain",
+              "none"
+            ],
+            "title": "Evidencestate"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectOwner"
+            },
+            "type": "array",
+            "title": "Owners"
+          },
+          "matchedPrs": {
+            "items": {
+              "$ref": "#/components/schemas/MatchedPr"
+            },
+            "type": "array",
+            "title": "Matchedprs"
+          },
+          "override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppliedOverride"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pendingOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingOverride"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "taskId",
+          "taskKey",
+          "title",
+          "description",
+          "acceptanceCriteria",
+          "milestone",
+          "dueDate",
+          "dueDateSource",
+          "sourceRef",
+          "timelineStatus",
+          "completion",
+          "evidenceState",
+          "completedAt",
+          "owners",
+          "matchedPrs",
+          "override",
+          "pendingOverride"
+        ],
+        "title": "TimelineTaskResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     }
   }

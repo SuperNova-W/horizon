@@ -14,6 +14,7 @@ partition key instead; nothing else about it changes.
 from dagster import AssetExecutionContext, Config, MetadataValue, TableRecord, asset
 
 from ..metadata import table_schema_from
+from ..monitoring import SOURCE_RETRY_POLICY
 from ..resources import (
     AuthentikClient,
     AuthentikRoster,
@@ -46,6 +47,7 @@ class RepositoryConfig(Config):
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"gitea"},
     description=(
@@ -64,6 +66,7 @@ def gitea_repository(
     config: RepositoryConfig,
     gitea: GiteaClient,
 ) -> Repository:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     repository = gitea.get_repository(config.org, config.repo)
 
     context.add_output_metadata(
@@ -91,6 +94,7 @@ AUTHENTIK_USER_SCHEMA = table_schema_from(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"authentik"},
     description=(
@@ -108,6 +112,7 @@ def authentik_users(
     context: AssetExecutionContext,
     authentik: AuthentikClient,
 ) -> AuthentikRoster:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     roster = authentik.get_peopleportal_roster()
     context.add_output_metadata(
         {

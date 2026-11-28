@@ -1,84 +1,78 @@
-# Horizon T6.2 read API
+# Horizon public ranking API (T6.2)
 
-This is a **fail-closed implementation foundation, not a completed live ranking integration**. HTTP schemas and business behavior are implemented and tested with fictional repository fixtures. No production ranking tables, membership sources, executive policies, or durable audit schemas are invented.
+FastAPI reads only published rows in `horizon_api`. All routes are public and do not inspect
+identity, authorization headers, cookies, or contact data. The serving connection uses
+`HORIZON_API_DATABASE_URL`, a bounded psycopg 3 `AsyncConnectionPool`, and a repeatable-read,
+read-only transaction with `SET LOCAL ROLE anon`. Requests fail closed if the connection cannot
+assume `anon`. Prepared statements are disabled for transaction-pooler compatibility.
 
-## Run
+## Routes
 
-Use Python 3.11+ and the existing TechOps Nx wrapper. From the repository root:
+- `GET /api/v1/semesters`
+- `GET /api/v1/rankings/runs?season=FALL-2026`
+- `GET /api/v1/rankings?season=FALL-2026&run=current&role=engineer&projectPk=...&status=ranked&limit=50&offset=0`
+- `GET /api/v1/rankings/members/{userPk}?season=FALL-2026&run=current`
+- OpenAPI: `/api/v1/openapi.json`; docs: `/api/v1/docs`.
 
-```sh
-./nx run horizonserver:serve
-./nx run horizonserver:test
-./nx run horizonserver:lint
-./nx run horizonserver:export-openapi
-```
+Responses use camelCase `{data, meta, page}` envelopes (the season and run-selector lists omit
+`meta` because they do not select one ranking run). An omitted season resolves to the newest
+season in `horizon_api.publications` across all domains; if that season has no ranking publication,
+ranking reads return 404 instead of silently using an older semester. `run` may be `current`,
+`final`, or a published Track 4 UUID. `publishedAt` and the eight-day `stale` flag come from the immutable
+`horizon_api.publication_runs` ledger, not `as_of`. Lists default to 50 rows, cap at 200, and use
+persisted ranks with deterministic tie breakers. ETags include the selected run and normalized
+query state; ranking-run-list ETags also include returned run and current/final state. Successful
+responses use `Cache-Control: public, max-age=300`.
 
-On the inspected machine, the default Python is too old. Select the installed supported interpreter:
+Ranking pages and member documents use a bounded per-app async TTL/LRU cache for validated,
+immutable payloads only. Each request still resolves its publication from SQL before checking
+the cache or honoring a 304, so current/final pointers and the published-time stale boundary
+remain fresh. Cold ranking pages use three indexed data queries (resolve, count, rows); warm
+pages and matching 304s use one resolver query. Cold member detail uses two queries; warm
+detail and matching 304s use one. Payload cache defaults are 256 entries, 60 seconds, 32
+in-flight loaders, 64 waiters per key, and a five-second loader timeout. These settings can
+be changed with `HORIZON_PUBLICATION_CACHE_*`; there is no cached publication-pointer TTL.
 
-```sh
-PATH="/opt/homebrew/Caskroom/miniconda/base/bin:$PATH" ./nx run horizonserver:serve
-```
+## Publication ledger contract
 
-Use the same prefix for backend tests/lint on this machine. Other machines should select their own supported Python. Dependencies install into the ignored `horizon/server/.venv`. The greeting remains at <http://127.0.0.1:8000/>; interactive OpenAPI is at <http://127.0.0.1:8000/docs>. `openapi.json` is a generated HTTP contract artifact, not storage or policy approval.
+`horizon/pipeline/schema.sql` additively creates `horizon_api.publication_runs` with
+`PRIMARY KEY(domain, run_id)` and a season/history index. A publisher must insert the immutable
+ledger row in the same transaction as its serving rows and pointer. Repeated publication of the
+same key must preserve its original `as_of` and `published_at`. This is a deliberate additive
+contract beyond the original pointer-only API draft; it supports valid empty publications and
+stable historical publication times. T4.5/T5.8 writers must implement this shared contract.
 
-No People Portal SDK is needed by these endpoints. The old import only demonstrated SDK generation; removing that unused dependency avoids regenerating unrelated People Portal files when starting Horizon. No People Portal application or SDK files were changed.
+The ranking document validation model is `horizon/pipeline/ranking/read_models.py`. It contains
+only pure Pydantic field contracts and can be imported without Dagster, source clients, or runtime
+resources. T4.5 writers must validate and publish the same shape. This branch contains no scoring
+or publisher implementation.
 
-## HTTP behavior
+## Local verification
 
-| Endpoint | Gate | Behavior when authorized and integration adapters exist |
-| --- | --- | --- |
-| GET `/api/me` | Valid Horizon JWT | Verified identity plus authorized project memberships from the approved repository adapter |
-| GET `/api/semesters` | Valid Horizon JWT | Persisted project-bearing semesters, never dates invented by the API |
-| GET `/api/rankings` | Valid JWT, executive, approved audit sink | Semester/run selection, role/project filters, stable page/pageSize pagination |
-| GET `/api/rankings/members/{userPk}` | Same executive/audit gate | Persisted component/metric/evidence/explanation details and completed-run semester history |
-
-No token or invalid token: **401**, including `WWW-Authenticate: Bearer`. Verified non-executive: **403** on ranking endpoints. Missing store or audit integration: **503**, never mock results or silently empty data. No matching completed publication/member: **404**. Invalid query: **422**. API responses use `Cache-Control: no-store`; errors do not echo query inputs, tokens, SQL, credentials, or library messages.
-
-Queries use `seasonType=FALL|SPRING` (matching People Portal's season convention), `seasonYear=2000..2200`, `role=engineer|tech_lead`, optional `projectPk`, `run=latest|final|<uuid>`, `page=1..1000000`, `pageSize=1..100`. Member detail uses semester and run selection. Sorting is comparison group, rank (null last), user ID, project ID, then role. Empty filtered pages are valid; missing publications are not fabricated empty results.
-
-`latest` selects the maximum completed run by `asOf`, with UUID as a deterministic tie breaker. `final` selects the latest completed final run, **without fallback**. The final-rule/timestamp/tie-break meaning is **provisional and requires Track 4 approval**: the repository has no ranking-run semantics to resolve it. Failed and running runs are excluded even when explicitly selected by UUID. No score is calculated in FastAPI. Insufficient-data overall scores and ranks must be null. Staleness is strictly greater than eight days since run `asOf`, independent of HTTP/query cache age.
-
-Coverage as a 0–1 fraction, bucket weights as 0–1, 0–100 scores/percentiles, status literals, and detail-envelope names are implemented HTTP draft choices, not approved Track 4 storage/scoring contracts. Raw metrics, evidence references, and `claude_generated` explanations have separate typed fields. No request invokes Claude, Supabase HTTP, or People Portal.
-
-## Authentik configuration — not configured here
-
-The backend verifies **RS256 bearer JWTs** against explicit settings. There is no login endpoint, browser PKCE exchange, cookie authentication, dev token, username allowlist, or runtime auth bypass.
-
-Set backend environment variables only after provider and Track 7 owner approval:
-
-| Variable | Required owner-provided value |
-| --- | --- |
-| `HORIZON_AUTH_ISSUER` | Exact HTTPS issuer, including its intended trailing slash |
-| `HORIZON_AUTH_AUDIENCE` | Audience assigned to Horizon API access tokens; not an unrelated client audience |
-| `HORIZON_AUTH_JWKS_URL` | Fixed HTTPS JWKS URL from the approved provider metadata |
-| `HORIZON_AUTH_USER_PK_CLAIM` | Approved top-level string claim containing the canonical Authentik member PK; OIDC `sub` is not assumed equivalent |
-| `HORIZON_AUTH_NAME_CLAIM` | Approved top-level string display-name claim |
-| `HORIZON_AUTH_EXEC_GROUPS_CLAIM` | Approved top-level string-array group claim |
-| `HORIZON_AUTH_EXEC_GROUP` | Exact executive group value approved by Track 7; no default is supplied |
-
-Signature, issuer, audience, expiry, issued-at and not-before (when present) are validated; exp/iat/iss/aud/sub and mapped identity/name are required. JWKS lookups use a bounded timeout/cache and only the configured URL, never token-supplied URLs. Missing executive mapping grants no executive access. Algorithm changes, nested/integer PK mappings, scopes, revocation requirements, and field-level permissions require owner review. Never relax these to make a sample token work.
-
-The frontend still has an unavailable auth adapter and disabled live read gate. Its previous backend-cookie proposal differs from the newly requested SPA `oidc-client-ts` + PKCE/bearer design. **No hybrid has been enabled.** Yash must approve the browser-auth architecture, provider/client registration, scopes, callback/logout URLs, token storage/refresh strategy, and same-origin/CORS/CSRF behavior before frontend integration. Merely setting backend JWT variables does not complete frontend sign-in or enable ranking reads.
-
-## Storage and audit blockers
-
-`HORIZON_DATABASE_URL` is backend-only. `ReadDatabase` uses psycopg 3 pooling with bounded connections/waiters/timeouts, repeatable-read read-only transactions, a local statement timeout, parameterized diagnostic SQL, and lifespan cleanup. It performs no migrations. The pool is lazy; no ranking request can use it until a real repository adapter is implemented and reviewed.
-
-`horizon/pipeline/schema.sql` defines deterministic `horizon_gt_features` source/identity/engineering tables only. It does not define `horizon_ranking`, ranking publications/runs, projects/semesters, or `project_members`. Roster snapshots are not authorized project memberships and ownership counts are not final scores. The existing Dagster write resource is unchanged; importing it into FastAPI would unnecessarily pull in Dagster and its write/schema behavior.
-
-Therefore `get_store()` deliberately returns an unavailable adapter. The protocols describe an integration seam, not guessed table names or an approved SQL mapping. Actual persisted ranking queries, index plans, database pagination/history, field redaction and membership semantics remain **unimplemented** pending the Track 4/7 contracts. Future SQL should perform filtering/pagination in the database inside a coherent read snapshot; the fixture service currently filters typed in-memory persisted-output stand-ins for tests only.
-
-`get_audit()` also deliberately fails closed. `RankingAudit.record_read` is an internal adapter seam, not an invented permanent log schema. The approved sink must durably accept the request before ranking rows are returned. There is no production audit sink, denied-request audit policy, retention policy, or success/failed-response event schema in this repository. These remain Track 7 blockers. Test spies are only verification, not production audit logging.
-
-## Tests and optional local PostgreSQL
-
-The default test suite uses entirely fictional records and FastAPI dependency overrides confined to tests. It validates signed ephemeral RSA JWTs and rejects invalid signature/issuer/audience/expiry/claims; there are no stored test secrets. It covers authorization, run rules, null scores, metadata, filtering, pagination, history, missing metrics/evidence, errors, audit failure, and OpenAPI.
-
-There is no Docker or psql executable available in the inspected environment, and no explicit local test DSN was configured. The optional real-Postgres test therefore skips, rather than falling back to Supabase:
+Use Python 3.11 and Nx from the workspace root:
 
 ```sh
-# Supply through a private local environment; never paste a credential into Git.
-HORIZON_TEST_DATABASE_URL='<local-debug DSN>' ./nx run horizonserver:test
+HORIZON_API_DATABASE_URL='<local read connection>' ./nx run horizonserver:serve
+PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:test
+PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:test-t62
+PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:lint
+PATH="/path/to/horizon-land/tools:$PATH" HORIZON_ENV_FILE='' ./nx run horizonserver:export-openapi
 ```
 
-The test permits only loopback port 55432 and database `horizon_debug`, verifies a real read-only transaction and parameter binding, and does not create tables or alter existing records. Its execution would verify the pool, not missing production ranking SQL. `horizon/dev/local-debug` has a synthetic source-feature stack, not a persisted Track 4 publication fixture. No production database was accessed or changed.
+The endpoint tests require a disposable local Postgres at `HORIZON_TEST_DATABASE_URL`. The test
+fixture resets `horizon_api`, `horizon_ranking`, `horizon_projects`, and `horizon_gt_features` in
+that database. Before connecting, it parses psycopg's effective connection parameters and accepts
+only `127.0.0.1`/`localhost` on `55449/horizon_debug`, `55450/horizon_api_verify`, or
+`55451/horizon_api_verify`; query overrides, service/host-address routing, keyword DSNs and every
+other target fail closed. Libpq routing environment overrides also fail closed. It inserts
+synthetic contract data only, including two published runs
+and one final run; it is not evidence that Track 4 or Track 5 publishers exist or work. Production
+rows must be retested once the actual publishers are available.
+
+
+## Project reads imported for integration
+
+The existing peer implementation adds project list/detail, SOW timeline and history routes.
+Their source is retained for adaptation to the public asynchronous pool and exact Track 5
+publication contracts. This isolated import is not an acceptance claim: private override reads,
+legacy metadata and UUID-only project run selection must be repaired before integration.

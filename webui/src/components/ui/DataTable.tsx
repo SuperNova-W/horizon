@@ -1,4 +1,4 @@
-import type { Key, ReactNode } from 'react'
+import type { CSSProperties, Key, ReactNode } from 'react'
 import { EmptyState } from './States'
 
 export interface TableColumn<T> {
@@ -14,12 +14,18 @@ export function DataTable<T>({
   rows,
   rowKey,
   emptyState,
+  rowClassName,
+  motion = false,
+  onRowClick,
 }: {
   caption: string
   columns: readonly TableColumn<T>[]
   rows: readonly T[]
   rowKey: (row: T) => Key
   emptyState?: ReactNode
+  motion?: boolean
+  rowClassName?: (row: T) => string | undefined
+  onRowClick?: (row: T) => void
 }) {
   return (
     <div className="table-region" role="region" aria-label={caption} tabIndex={0}>
@@ -40,8 +46,29 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {rows.length ? (
-            rows.map((row) => (
-              <tr key={rowKey(row)}>
+            rows.map((row, index) => (
+              <tr
+                key={rowKey(row)}
+                data-row-key={motion ? rowKey(row) : undefined}
+                style={
+                  motion
+                    ? ({ '--row-delay': `${Math.min(12, index) * 22}ms` } as CSSProperties)
+                    : undefined
+                }
+                className={rowClassName?.(row)}
+                onClick={
+                  onRowClick
+                    ? (event) => {
+                        if (
+                          event.target instanceof Element &&
+                          event.target.closest('a, button, summary')
+                        )
+                          return
+                        onRowClick(row)
+                      }
+                    : undefined
+                }
+              >
                 {columns.map((column) => (
                   <td key={column.id} className={column.align === 'right' ? 'text-right' : ''}>
                     {column.render(row)}

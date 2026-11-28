@@ -22,6 +22,7 @@ from dagster import (
 )
 
 from ..config import get_pipeline_settings
+from ..monitoring import SOURCE_RETRY_POLICY
 from ..identity import resolve_gitea_login
 from ..project_sources import (
     ProjectRepositoryRow,
@@ -54,6 +55,7 @@ def _season(config: ProjectSourcesConfig) -> tuple[str, int]:
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"peopleportal", "python"},
     owners=["yash.ponnaganti@gmail.com"],
@@ -69,6 +71,7 @@ def peopleportal_projects(
     config: ProjectSourcesConfig,
     peopleportal: PeoplePortalClient,
 ) -> ProjectSources:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     season_type, season_year = _season(config)
     sources = peopleportal.get_projects(season_type, season_year)
     context.add_output_metadata(
@@ -85,6 +88,7 @@ def peopleportal_projects(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"gitea", "python"},
     owners=["yash.ponnaganti@gmail.com"],
@@ -100,6 +104,7 @@ def project_repositories(
     peopleportal_projects: ProjectSources,
     gitea: GiteaClient,
 ) -> list[ProjectRepositoryRow]:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     rows: list[ProjectRepositoryRow] = []
     listed: dict[str, int] = {}
     for project in peopleportal_projects.projects:
@@ -129,6 +134,7 @@ def project_repositories(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
     group_name="01_sources",
     kinds={"gitea", "python"},
     owners=["yash.ponnaganti@gmail.com"],
@@ -149,6 +155,7 @@ def gitea_pull_requests(
     project_repositories: list[ProjectRepositoryRow],
     gitea: GiteaClient,
 ) -> PullRequestSources:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     roster = peopleportal_projects.members
     pulls, reviews, requests, totals = [], [], [], {}
     for repo in project_repositories:
@@ -210,6 +217,7 @@ def persist_project_sources(
     gitea_pull_requests: PullRequestSources,
     postgres: PostgresResource,
 ) -> dict[str, int]:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     counts = postgres.write_project_sources(
         peopleportal_projects, project_repositories, gitea_pull_requests,
         dagster_run_id=context.run_id,

@@ -27,7 +27,6 @@ export function createDemoReadClient({
     credentials: 'omit',
     allowPath: isDemoPath,
     requireDemoResponse: true,
-    onAccessDenied: () => {},
     fetcher,
   })
   return {

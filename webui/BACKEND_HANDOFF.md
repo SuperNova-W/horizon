@@ -1,5 +1,9 @@
 # Completing T6.1: backend handoff
 
+> **Superseded on 2026-11-14:** Horizon is open to everyone. There is no sign-in, no executive-only
+> access and no audit log, so every authentication, session, permission and audit section below is
+> historical. See `horizon/docs/agent-context/decisions.md`.
+
 The frontend foundation runs without a database. It must remain disconnected until Horizon authentication, read APIs, and Track 7 authorization are available. Supabase access alone does not unblock protected website data.
 
 The subsequent refinement adds appearance settings and **provisional** DTOs/hooks. [INTEGRATION_READINESS.md](./INTEGRATION_READINESS.md) records the current repository findings and exact proposed auth route names. Those names are proposals, not implemented or enabled endpoints; `src/api/contracts/registry.ts` remains pending with no registered URLs.

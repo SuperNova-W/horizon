@@ -7,7 +7,7 @@ be tested exhaustively without a repo anywhere in sight.
 
 Dagster groups use ordered, plain-language stage names so the UI reads in the
 order data moves through it: sources, capture, parse, identity, ownership
-metrics, PR metrics, database, and ranking. Identity resolution has its own group because
+metrics, PR metrics, and database. Identity resolution has its own group because
 it joins blame records and PR commits to the member roster. Ownership and PR
 metrics stay separate because they are distinct branches with different inputs.
 """
@@ -48,17 +48,6 @@ from .persistence import (
     persist_member_pr_review_counts,
     persist_member_repository_ownership,
     persist_pr_linked_commit_messages,
-    persist_project_flow_metrics,
-    persist_project_review_metrics,
-)
-from .ranking import (
-    RankingRun,
-    RankingRunConfig,
-    code_and_tenure_metrics,
-    delivery_metrics,
-    ranked_members,
-    ranking_run,
-    review_and_rating_metrics,
 )
 from .ranking_explanations import member_explanations
 from .ranking_publish import publish_ranking, publish_ranking_integrity
@@ -71,13 +60,29 @@ from .project_sources import (
     persist_project_sources,
     project_repositories,
 )
-from .projects import ProjectMetricRow, project_flow_metrics, project_review_metrics
 from .source import RepositoryConfig, authentik_users, gitea_repository
+from .ranking import (
+    RankingRun,
+    RankingRunConfig,
+    code_and_tenure_metrics,
+    delivery_metrics,
+    ranked_members,
+    ranking_run,
+    review_and_rating_metrics,
+)
+from ..projects.assets import (ProjectRun, ProjectRunConfig, SowRunConfig, project_run,
+                               sow_documents, sow_tasks, sow_task_matches, sow_task_status)
+from ..projects.metrics_flow_asset import project_flow_metrics, project_flow_metric_integrity
+from ..projects.metrics_review_asset import project_review_metrics, project_review_metric_integrity
+from ..projects.metrics_ownership_asset import project_ownership_metrics, project_ownership_metric_integrity
+from ..projects.sow_findings_asset import sow_findings, sow_findings_integrity
+from ..projects.project_risk_asset import project_risk_flags, project_risk_flags_integrity
+from ..projects.project_health_asset import project_health, project_health_integrity
+from ..projects.publish_projects_asset import publish_projects, project_publication_integrity
+from .survey import persist_survey_responses, survey_responses
 
 __all__ = [
     "BlameCapture",
-    "RankingRun",
-    "RankingRunConfig",
     "ProjectSourcesConfig",
     "blame_run_requests",
     "gitea_pull_requests",
@@ -95,6 +100,14 @@ __all__ = [
     "eligible_file_ownership",
     "engineering_contribution",
     "feature_store_schema",
+    "code_and_tenure_metrics",
+    "delivery_metrics",
+    "review_and_rating_metrics",
+    "member_scores",
+    "member_explanations",
+    "member_scores_integrity",
+    "publish_ranking",
+    "publish_ranking_integrity",
     "pipeline_run_completed",
     "pipeline_run_started",
     "persist_blame_records",
@@ -118,19 +131,32 @@ __all__ = [
     "persist_member_repository_ownership",
     "persist_pr_linked_commit_messages",
     "pr_linked_commit_messages",
-    "ranked_members",
+    "RankingRun",
+    "RankingRunConfig",
     "ranking_run",
-    "code_and_tenure_metrics",
-    "review_and_rating_metrics",
-    "delivery_metrics",
-    "member_scores",
-    "member_scores_integrity",
-    "member_explanations",
-    "publish_ranking",
-    "publish_ranking_integrity",
-    "ProjectMetricRow",
-    "persist_project_flow_metrics",
+    "ranked_members",
+    "ProjectRun",
+    "ProjectRunConfig",
+    "SowRunConfig",
+    "project_run",
+    "sow_documents",
+    "sow_tasks",
+    "survey_responses",
+    "persist_survey_responses",
+    "sow_task_matches",
+    "sow_task_status",
     "project_flow_metrics",
-    "persist_project_review_metrics",
+    "project_flow_metric_integrity",
     "project_review_metrics",
+    "project_review_metric_integrity",
+    "project_ownership_metrics",
+    "project_ownership_metric_integrity",
+    "project_risk_flags",
+    "project_risk_flags_integrity",
+    "project_health",
+    "project_health_integrity",
+    "publish_projects",
+    "project_publication_integrity",
+    "sow_findings",
+    "sow_findings_integrity",
 ]

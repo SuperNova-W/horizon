@@ -1,5 +1,9 @@
 # Local fictional demo
 
+> **Superseded on 2026-11-14:** Horizon is open to everyone. There is no sign-in, no executive-only
+> access and no audit log, so every authentication, session, permission and audit section below is
+> historical. See `horizon/docs/agent-context/decisions.md`.
+
 ## Start
 
 From the TechOps root, using the supported Node/npm version in README:

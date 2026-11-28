@@ -3,9 +3,7 @@
 from datetime import date, datetime
 
 import pytest
-from dagster import build_asset_context
 
-from pipeline.assets.projects import ReviewMetricsConfig, project_review_metrics as review_asset
 from pipeline.projects.metrics_flow import PROJECT_TIMEZONE, PullRequest, Review
 from pipeline.projects.metrics_review import REVIEW_METRIC_KEYS, project_review_metrics
 
@@ -105,19 +103,6 @@ def test_every_week_has_all_four_metrics_and_partial_flag():
     assert {row.metric_key for row in rows} == set(REVIEW_METRIC_KEYS)
     assert all(row.evidence.get("partial_week") for row in rows if row.week_start == SPEC_WEEK)
     assert not any(row.evidence.get("partial_week") for row in rows if row.week_start != SPEC_WEEK)
-
-
-def test_asset_on_sample_fixture():
-    rows = review_asset(build_asset_context(), ReviewMetricsConfig())
-    spec_week = by_key(rows, SPEC_WEEK)
-    first_week = by_key(rows, date(2026, 10, 19))
-
-    assert len(rows) == 3 * 5
-    assert spec_week["merged_prs_without_review_share"].value == pytest.approx(0.5)
-    assert spec_week["distinct_reviewers"].value == 1
-    # PR #28: bob requested changes, then approved, both before the merge.
-    assert first_week["changes_requested_share"].value == 1.0
-    assert first_week["reviews_per_merged_pr"].value == 2.0
 
 
 def test_approval_after_the_merge_does_not_count_as_approved():

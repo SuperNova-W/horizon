@@ -174,13 +174,15 @@ describe('fictional read responses through MSW and the shared HTTP transport', (
       expect(result.items.length).toBe(['empty', 'missing'].includes(scenario) ? 0 : 3)
     },
   )
-  it.each([
-    ['error', 'http', 500],
-    ['unauthorized', 'unauthorized', 401],
-    ['forbidden', 'forbidden', 403],
-  ] as const)('returns safe %s failures', async (scenario, kind, status) => {
-    await expect(client(scenario).get(operation(scenario))).rejects.toMatchObject({ kind, status })
-  })
+  it.each([['error', 'http', 500]] as const)(
+    'returns safe %s failures',
+    async (scenario, kind, status) => {
+      await expect(client(scenario).get(operation(scenario))).rejects.toMatchObject({
+        kind,
+        status,
+      })
+    },
+  )
   it('keeps slow reads pending before returning normal data', async () => {
     let settled = false
     const pending = client('slow')
@@ -202,7 +204,7 @@ function renderDemo(path = '/rankings') {
     </MemoryRouter>,
   )
 }
-describe('demo pages use React Query without authenticating', () => {
+describe('demo pages use React Query', () => {
   it('labels records, navigates pagination, filters, and opens component/history detail', async () => {
     const user = userEvent.setup()
     renderDemo()
@@ -221,8 +223,6 @@ describe('demo pages use React Query without authenticating', () => {
   })
   it.each([
     ['empty', 'No results match this view.'],
-    ['unauthorized', 'Session expired'],
-    ['forbidden', 'Access restricted'],
     ['stale', 'This information may be out of date.'],
     ['provisional', 'Provisional result — not a final published assessment.'],
     ['missing', 'No published result'],
@@ -237,7 +237,7 @@ describe('demo pages use React Query without authenticating', () => {
         scenario,
       )
       expect(await screen.findByText(text, { exact: false })).toBeInTheDocument()
-      if (['empty', 'unauthorized', 'forbidden', 'missing'].includes(scenario))
+      if (['empty', 'missing'].includes(scenario))
         expect(screen.queryByRole('link', { name: 'Mira Solen' })).not.toBeInTheDocument()
     },
   )
@@ -249,31 +249,6 @@ describe('demo pages use React Query without authenticating', () => {
     expect(await screen.findByText('Loading Horizon data')).toBeInTheDocument()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Response scenario' }), 'success')
     expect(await screen.findByRole('link', { name: 'Mira Solen' })).toBeInTheDocument()
-  })
-  it('keeps Authentik unavailable and sends no requests from sign-in', async () => {
-    const requests = vi.fn()
-    server.events.on('request:start', requests)
-    renderDemo('/sign-in')
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Continue with Authentik' })).toBeDisabled(),
-    )
-    expect(screen.getByText(/Your People Portal session is not used/)).toBeInTheDocument()
-    expect(requests).not.toHaveBeenCalled()
-    server.events.removeListener('request:start', requests)
-  })
-  it('keeps registered protected routes locked even while demo reads work', async () => {
-    const experience = createDemoExperience(() => true)
-    experience.routes = [
-      ...experience.routes,
-      { path: '/private', title: 'Private', protected: true, element: <p>Must never mount</p> },
-    ]
-    render(
-      <MemoryRouter initialEntries={['/private']}>
-        <App experience={experience} />
-      </MemoryRouter>,
-    )
-    expect(await screen.findByText('Protected workspace unavailable')).toBeInTheDocument()
-    expect(screen.queryByText('Must never mount')).not.toBeInTheDocument()
   })
   it('renders server failures after the shared retry policy finishes', async () => {
     const user = userEvent.setup()
@@ -367,17 +342,5 @@ describe('Yash reference portfolio interactions', () => {
     expect(screen.getByRole('table')).toHaveTextContent('Unavailable')
     await user.type(screen.getByRole('searchbox', { name: 'Search comparisons' }), 'absent')
     expect(screen.getByText('No matching companies or projects.')).toBeInTheDocument()
-  })
-  it('does not retain portfolio records after a fictional 403', async () => {
-    const user = userEvent.setup()
-    renderDemo('/projects')
-    await screen.findByRole('group', { name: 'Company results' })
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Response scenario' }),
-      'forbidden',
-    )
-    expect(await screen.findByText('Access restricted')).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Company results' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
   })
 })

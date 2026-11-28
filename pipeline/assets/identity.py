@@ -60,6 +60,7 @@ def identity_clusters(
     gitea_pull_request_commits: list[PullRequestCommit],
     blame_capture: BlameCapture,
 ) -> list[IdentityCluster]:
+    context.add_output_metadata({"dagster_run_id": context.run.run_id})
     commit_history = parse_commit_log(blame_capture.commit_log_path.read_text(encoding="utf-8"))
     rows = resolve_git_identities(
         blame_records,

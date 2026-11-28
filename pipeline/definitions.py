@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dagster import AssetSelection, Definitions, define_asset_job
+from dagster import AssetSelection, Definitions, define_asset_job, schedule, RunRequest
+from zoneinfo import ZoneInfo
 
+from .config import get_pipeline_settings
 from .assets import (
     authentik_users,
     blame_capture,
@@ -40,22 +42,39 @@ from .assets import (
     persist_pr_linked_commit_messages,
     code_and_tenure_metrics,
     delivery_metrics,
-    ranked_members,
-    ranking_run,
     review_and_rating_metrics,
     member_scores,
     member_scores_integrity,
     member_explanations,
     publish_ranking,
     publish_ranking_integrity,
+    project_run,
+    sow_documents,
+    sow_tasks,
+    sow_task_matches,
+    sow_task_status,
+    project_flow_metrics,
+    project_flow_metric_integrity,
+    project_review_metrics,
+    project_review_metric_integrity,
+    project_ownership_metrics,
+    project_ownership_metric_integrity,
+    project_risk_flags,
+    project_risk_flags_integrity,
+    project_health,
+    project_health_integrity,
+    publish_projects,
+    project_publication_integrity,
+    sow_findings,
+    sow_findings_integrity,
     gitea_pull_requests,
     peopleportal_projects,
     persist_project_sources,
     project_repositories,
-    persist_project_flow_metrics,
-    persist_project_review_metrics,
-    project_flow_metrics,
-    project_review_metrics,
+    ranking_run,
+    ranked_members,
+    survey_responses,
+    persist_survey_responses,
 )
 from .checks import (
     capture_is_non_empty,
@@ -69,49 +88,27 @@ from .checks import (
     projects_are_non_empty,
     pull_request_pages_are_complete,
     summary_matches_blame,
+    project_source_freshness,
+    pull_request_source_freshness,
+    expected_repository_pipeline_freshness,
+    survey_source_contract_freshness,
+    sow_source_contract_freshness,
+    sow_fetch_integrity,
+    sow_task_integrity,
+    sow_matches_integrity,
+    sow_status_integrity,
 )
 from .resources import build_resources
 from .backfill import backfill_blame_commit_summary
-
-PROJECT_SOURCE_ASSETS = [
-    peopleportal_projects,
-    project_repositories,
-    gitea_pull_requests,
-    persist_project_sources,
-]
-
-# T1.1: season-wide project roster and PR source tables.
-ingest_project_sources = define_asset_job(
-    "ingest_project_sources",
-    selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS),
-    description="Projects, members, repositories and every PR/review/review request (T1.1).",
+from .sensors import horizon_run_failure_sensor, horizon_logical_failure_sensor
+from .sensors import (
+    weekly_repository_fanout_sensor,
+    make_weekly_ranking_sensor, make_weekly_projects_sensor,
 )
 
-# The per-repository blame/ownership graph; blame_run_requests() targets it.
-blame_ownership = define_asset_job(
-    "blame_ownership",
-    selection=AssetSelection.groups(
-        "01_sources", "02_capture", "03_parse", "04_identity", "05_ownership",
-        "06_pr_metrics", "07_database",
-    )
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS)
-    - AssetSelection.assets(persist_project_flow_metrics, persist_project_review_metrics),
-    description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
-)
+from .graph_layout import normalize_assets, normalize_checks
 
-# Weekly per-project flow and review metrics (T5.5, T5.6).
-project_metrics_job = define_asset_job(
-    "project_metrics",
-    selection=AssetSelection.assets(
-        project_flow_metrics, persist_project_flow_metrics,
-        project_review_metrics, persist_project_review_metrics,
-    ),
-    description="Engineering flow and review quality metrics per project and week (T5.5, T5.6).",
-)
-
-defs = Definitions(
-    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary, project_metrics_job],
-    assets=[
+_ORIGINAL_ASSETS = [
         peopleportal_projects,
         project_repositories,
         gitea_pull_requests,
@@ -150,17 +147,145 @@ defs = Definitions(
         ranking_run,
         ranked_members,
         code_and_tenure_metrics,
-        review_and_rating_metrics,
         delivery_metrics,
+        review_and_rating_metrics,
         member_scores,
         member_explanations,
         publish_ranking,
+        sow_documents,
+        project_run,
+        sow_tasks,
+        survey_responses,
+        persist_survey_responses,
+        sow_task_matches,
+        sow_task_status,
         project_flow_metrics,
-        persist_project_flow_metrics,
         project_review_metrics,
-        persist_project_review_metrics,
-    ],
-    asset_checks=[
+        project_ownership_metrics,
+        project_risk_flags,
+        project_health,
+        sow_findings,
+        publish_projects,
+    ]
+(
+    peopleportal_projects,
+    project_repositories,
+    gitea_pull_requests,
+    persist_project_sources,
+    gitea_repository,
+    authentik_users,
+    blame_capture,
+    git_commit_history,
+    persist_git_commit_history,
+    blame_records,
+    file_ownership,
+    member_repository_ownership,
+    member_ownership,
+    identity_clusters,
+    eligible_file_ownership,
+    engineering_contribution,
+    gitea_pull_request_reviews,
+    member_pr_review_counts,
+    gitea_pull_request_commits,
+    pr_linked_commit_messages,
+    feature_store_schema,
+    pipeline_run_started,
+    persist_blame_records,
+    persist_blame_commit_summary,
+    persist_authentik_roster_snapshot,
+    persist_git_identity_mapping,
+    persist_file_ownership,
+    persist_member_repository_ownership,
+    persist_member_ownership,
+    persist_eligible_file_ownership,
+    persist_engineering_contribution,
+    persist_member_pr_review_counts,
+    persist_pr_linked_commit_messages,
+    pipeline_run_completed,
+    prune_blame_lines,
+    ranking_run,
+    ranked_members,
+    code_and_tenure_metrics,
+    delivery_metrics,
+    review_and_rating_metrics,
+    member_scores,
+    member_explanations,
+    publish_ranking,
+    sow_documents,
+    project_run,
+    sow_tasks,
+    survey_responses,
+    persist_survey_responses,
+    sow_task_matches,
+    sow_task_status,
+    project_flow_metrics,
+    project_review_metrics,
+    project_ownership_metrics,
+    project_risk_flags,
+    project_health,
+    sow_findings,
+    publish_projects,
+) = normalize_assets(_ORIGINAL_ASSETS)
+ALL_ASSETS = [
+    peopleportal_projects,
+    project_repositories,
+    gitea_pull_requests,
+    persist_project_sources,
+    gitea_repository,
+    authentik_users,
+    blame_capture,
+    git_commit_history,
+    persist_git_commit_history,
+    blame_records,
+    file_ownership,
+    member_repository_ownership,
+    member_ownership,
+    identity_clusters,
+    eligible_file_ownership,
+    engineering_contribution,
+    gitea_pull_request_reviews,
+    member_pr_review_counts,
+    gitea_pull_request_commits,
+    pr_linked_commit_messages,
+    feature_store_schema,
+    pipeline_run_started,
+    persist_blame_records,
+    persist_blame_commit_summary,
+    persist_authentik_roster_snapshot,
+    persist_git_identity_mapping,
+    persist_file_ownership,
+    persist_member_repository_ownership,
+    persist_member_ownership,
+    persist_eligible_file_ownership,
+    persist_engineering_contribution,
+    persist_member_pr_review_counts,
+    persist_pr_linked_commit_messages,
+    pipeline_run_completed,
+    prune_blame_lines,
+    ranking_run,
+    ranked_members,
+    code_and_tenure_metrics,
+    delivery_metrics,
+    review_and_rating_metrics,
+    member_scores,
+    member_explanations,
+    publish_ranking,
+    sow_documents,
+    project_run,
+    sow_tasks,
+    survey_responses,
+    persist_survey_responses,
+    sow_task_matches,
+    sow_task_status,
+    project_flow_metrics,
+    project_review_metrics,
+    project_ownership_metrics,
+    project_risk_flags,
+    project_health,
+    sow_findings,
+    publish_projects,
+]
+ALL_CHECKS = normalize_checks([
         capture_is_non_empty,
         capture_accounts_for_every_tracked_file,
         roster_is_non_empty,
@@ -170,12 +295,152 @@ defs = Definitions(
         blame_summary_commits_in_history,
         git_identity_mappings_need_review,
         pr_reviewers_resolve_or_need_review,
-        member_scores_integrity,
-        publish_ranking_integrity,
         projects_are_non_empty,
         project_orgs_have_repositories,
         pull_request_pages_are_complete,
         summary_matches_blame,
-    ],
+        project_source_freshness,
+        pull_request_source_freshness,
+        expected_repository_pipeline_freshness,
+        survey_source_contract_freshness,
+        sow_source_contract_freshness,
+        sow_fetch_integrity,
+        sow_task_integrity,
+        sow_matches_integrity,
+        sow_status_integrity,
+        project_flow_metric_integrity,
+        project_review_metric_integrity,
+        project_ownership_metric_integrity,
+        project_risk_flags_integrity,
+        project_health_integrity,
+        project_publication_integrity,
+        sow_findings_integrity,
+        member_scores_integrity,
+        publish_ranking_integrity,
+    ], _ORIGINAL_ASSETS)
+
+PROJECT_SOURCE_ASSETS = [
+    peopleportal_projects,
+    project_repositories,
+    gitea_pull_requests,
+    persist_project_sources,
+    sow_documents,
+]
+SURVEY_SOURCE_ASSETS = [survey_responses, persist_survey_responses]
+
+PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks, sow_task_matches, sow_task_status,
+                              project_flow_metrics, project_review_metrics, project_ownership_metrics,
+                              project_risk_flags, sow_findings, project_health, publish_projects]
+
+# T1.1: season-wide project roster and PR source tables.
+ingest_project_sources = define_asset_job(
+    "ingest_project_sources",
+    selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS),
+    description="Projects, members, repositories and every PR/review/review request (T1.1).",
+)
+
+weekly_ranking = define_asset_job(
+    "weekly_ranking",
+    selection=AssetSelection.assets(feature_store_schema, ranking_run, ranked_members, code_and_tenure_metrics, review_and_rating_metrics, delivery_metrics, member_scores, member_explanations, publish_ranking),
+    description="Weekly step 4 of 4 (T4.1–T4.6): open a ranking run pinned to this week's project publication, calculate metrics and scores, explain them, then publish atomically.",
+)
+weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
+
+weekly_projects = define_asset_job(
+    "weekly_projects",
+    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, project_risk_flags, sow_findings, project_health, publish_projects),
+    description=("Weekly step 3 of 4 (T5.3–T5.9): SOW tasks, PR matching, project metrics, risk flags, "
+                 "findings and health, then one atomic project publication."),
+)
+weekly_projects_sensor = make_weekly_projects_sensor(target_job=weekly_projects)
+
+# Scheduled source graph, plus the complete shared graph (horizon_weekly) that
+# runs every registered stage, sources through project and ranking publication.
+weekly_sources = define_asset_job(
+    "weekly_sources",
+    selection=AssetSelection.assets(feature_store_schema, *PROJECT_SOURCE_ASSETS, *SURVEY_SOURCE_ASSETS),
+    description="Weekly step 1 of 4 (T7.3): project, PR, SOW and private survey source ingestion. Scheduled Sunday 23:59 New York.",
+)
+horizon_weekly = define_asset_job(
+    "horizon_weekly",
+    selection=AssetSelection.all(),
+    description=("The complete Horizon pipeline in one run, left to right: sources → repository blame and "
+                 "ownership (one configured org/repo) → project metrics, health and publication → member "
+                 "ranking, explanations and publication. The scheduled all-club run uses weekly_sources, "
+                 "then blame_ownership per repository (at most four at once), weekly_projects and weekly_ranking."),
+)
+@schedule(job=weekly_sources, cron_schedule="59 23 * * 0",
+          execution_timezone="America/New_York", name="weekly_sources_schedule")
+def weekly_sources_schedule(context):
+    """Tag source execution with its New York ISO week and configured season."""
+    when = context.scheduled_execution_time.astimezone(ZoneInfo("America/New_York"))
+    iso = when.isocalendar()
+    season_type = (get_pipeline_settings().season_type or "FALL").upper()
+    season_year = int(get_pipeline_settings().season_year or 2026)
+    return RunRequest(tags={"horizon/week": f"{iso.year}-W{iso.week:02d}",
+                            "horizon/season": f"{season_type}-{season_year}",
+                            "horizon/phase": "sources"})
+
+# The per-repository blame/ownership graph; blame_run_requests() targets it.
+# This is deliberately a positive allowlist: a newly added T4/T5/T6 asset must
+# not silently enter a repository ingestion run just because it is registered.
+REPOSITORY_ASSETS = [
+    feature_store_schema,
+    gitea_repository,
+    authentik_users,
+    blame_capture,
+    git_commit_history,
+    persist_git_commit_history,
+    blame_records,
+    file_ownership,
+    member_repository_ownership,
+    member_ownership,
+    identity_clusters,
+    eligible_file_ownership,
+    engineering_contribution,
+    gitea_pull_request_reviews,
+    member_pr_review_counts,
+    gitea_pull_request_commits,
+    pr_linked_commit_messages,
+    pipeline_run_started,
+    persist_blame_records,
+    persist_blame_commit_summary,
+    persist_authentik_roster_snapshot,
+    persist_git_identity_mapping,
+    persist_file_ownership,
+    persist_member_repository_ownership,
+    persist_member_ownership,
+    persist_eligible_file_ownership,
+    persist_engineering_contribution,
+    persist_member_pr_review_counts,
+    persist_pr_linked_commit_messages,
+    pipeline_run_completed,
+    prune_blame_lines,
+]
+_REPOSITORY_KEYS = {key for definition in REPOSITORY_ASSETS for key in definition.keys}
+_FORBIDDEN_REPOSITORY_KEYS = {
+    key for definition in PROJECT_SOURCE_ASSETS + SURVEY_SOURCE_ASSETS + PROJECT_CALCULATION_ASSETS
+    for key in definition.keys
+} | {
+    key for definition in [ranking_run, ranked_members, code_and_tenure_metrics,
+                           delivery_metrics, review_and_rating_metrics, member_scores,
+                           member_explanations, publish_ranking]
+    for key in definition.keys
+}
+if _REPOSITORY_KEYS & _FORBIDDEN_REPOSITORY_KEYS:
+    raise RuntimeError("Repository asset allowlist contains an optional source or domain calculation.")
+
+blame_ownership = define_asset_job(
+    "blame_ownership",
+    selection=AssetSelection.assets(*REPOSITORY_ASSETS),
+    description="Weekly step 2 of 4 (T2.x): blame, identity, ownership and PR metrics for one repository (config: org, repo).",
+)
+
+defs = Definitions(
+jobs=[ingest_project_sources, weekly_ranking, weekly_projects, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
+    assets=ALL_ASSETS,
+    asset_checks=ALL_CHECKS,
     resources=build_resources(),
+    sensors=[horizon_run_failure_sensor, horizon_logical_failure_sensor, weekly_repository_fanout_sensor, weekly_projects_sensor, weekly_ranking_sensor],
+    schedules=[weekly_sources_schedule],
 )

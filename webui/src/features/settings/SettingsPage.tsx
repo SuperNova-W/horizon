@@ -6,7 +6,7 @@ import { isAppearance } from '../../theme/appearance'
 export function SettingsPage() {
   const { appearance, resolved, setAppearance, storageAvailable } = useAppearance()
   return (
-    <>
+    <div className="settings-page">
       <div className="page-intro">
         <div>
           <p className="eyebrow">WORKSPACE PREFERENCES</p>
@@ -62,15 +62,12 @@ export function SettingsPage() {
           )}
         </div>
       </Card>
-      <Card
-        title="Access & data"
-        description="Appearance works independently of sign-in and data connections."
-      >
+      <Card title="Access & data" description="Appearance works independently of data connections.">
         <p className="principle-copy">
-          Horizon sign-in and protected read APIs are awaiting backend integration. Changing
-          appearance does not enable data access or change permissions.
+          Horizon is open to everyone; there is no sign-in. Its read APIs are awaiting backend
+          integration. Changing appearance does not affect data.
         </p>
       </Card>
-    </>
+    </div>
   )
 }

@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from .file_type_evidence import collect_members_file_type_evidence
 from .members import ProjectMemberRow, ProjectRow, RankedMember
 from .metrics_code import (
     BlameCommitRow,
@@ -260,6 +262,9 @@ def replace_ranked_members(
     """Replace a running run's member snapshot, including with an empty one."""
 
     _lock_running_run(connection, ranking_run_id, "snapshot members")
+    # T6.9: freeze each member's file-type evidence from the run's pinned sources.
+    pinned = SimpleNamespace(source_runs=read_source_runs(connection, ranking_run_id))
+    file_types = collect_members_file_type_evidence(connection, pinned, members)
     connection.execute(
         "DELETE FROM horizon_ranking.ranked_members WHERE ranking_run_id = %s",
         (ranking_run_id,),
@@ -270,8 +275,8 @@ def replace_ranked_members(
             INSERT INTO horizon_ranking.ranked_members (
                 ranking_run_id, authentik_user_pk, project_pk, role, display_name,
                 role_title, project_name, comparison_group, tenure_semesters,
-                window_start, window_end, excluded_buckets
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::text[])
+                window_start, window_end, excluded_buckets, file_type_evidence
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::text[], %s)
             """,
             [
                 (
@@ -279,9 +284,9 @@ def replace_ranked_members(
                     member.role, member.display_name, member.role_title,
                     member.project_name, member.comparison_group,
                     member.tenure_semesters, member.window_start, member.window_end,
-                    list(member.excluded_buckets),
+                    list(member.excluded_buckets), Jsonb(file_types[index]),
                 )
-                for member in members
+                for index, member in enumerate(members)
             ],
         )
     return len(members)

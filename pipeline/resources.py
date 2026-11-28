@@ -12,6 +12,7 @@ assets.
 from __future__ import annotations
 
 import dataclasses
+import ipaddress
 import logging
 import os
 import re
@@ -80,6 +81,30 @@ class AuthentikError(RuntimeError):
 
 class PeoplePortalError(RuntimeError):
     """People Portal answered, but not with a usable projects payload."""
+
+
+class SowBreakdownClient(ConfigurableResource):
+    """Bounded Anthropic resource; the SDK is constructed only at operation time."""
+
+    api_key: str | None = None
+    model_name: str = "claude-sonnet-5-5"
+    timeout_seconds: float = 90.0
+
+    def require_model(self) -> str:
+        model = (self.model_name or "").strip()
+        if not model:
+            raise PipelineConfigError("HORIZON_ANTHROPIC_MODEL must name an Anthropic model.")
+        return model
+
+    def client(self):
+        key = (self.api_key or "").strip()
+        if not key:
+            raise PipelineConfigError("ANTHROPIC_API_KEY is required to break down an uncached SOW.")
+        from .anthropic_factory import create_anthropic_client
+        try:
+            return create_anthropic_client(key, timeout_seconds=self.timeout_seconds)
+        except (ValueError, RuntimeError) as exc:
+            raise PipelineConfigError(str(exc)) from exc
 
 
 @dataclass(frozen=True)
@@ -1074,6 +1099,32 @@ class PeoplePortalClient(ConfigurableResource):
     base_url: str | None = None
     service_token: str | None = None
     timeout_seconds: float = 30.0
+    sow_download_hosts: str | None = None
+
+    def _validate_sow_download_url(self, value: str) -> None:
+        parsed = urlparse(value)
+        if parsed.username or parsed.password or not parsed.hostname:
+            raise PeoplePortalError("People Portal SOW download URL is malformed.")
+        host = parsed.hostname.lower().rstrip(".")
+        base = urlparse((self.base_url or "").strip())
+        if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
+            if (parsed.scheme, parsed.hostname, parsed.port) == (base.scheme, base.hostname, base.port):
+                return  # only the same task-owned loopback People Portal fixture origin
+            raise PeoplePortalError("Loopback SOW download must use the People Portal fixture origin.")
+        if parsed.scheme != "https":
+            raise PeoplePortalError("People Portal SOW download URL must use HTTPS.")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise PeoplePortalError("People Portal SOW download URL cannot target a private or loopback IP.")
+        base_host = urlparse((self.base_url or "").strip()).hostname
+        allowed = {item.strip().lower().lstrip(".").rstrip(".") for item in (self.sow_download_hosts or "").split(",") if item.strip()}
+        if base_host:
+            allowed.add(base_host.lower().rstrip("."))
+        if not any(host == domain or host.endswith("." + domain) for domain in allowed):
+            raise PeoplePortalError("People Portal SOW download host is not in HORIZON_SOW_DOWNLOAD_HOSTS.")
 
     def get_projects(self, season_type: str, season_year: int) -> ProjectSources:
         """GET /api/horizon/projects and validate every project and member."""
@@ -1116,6 +1167,125 @@ class PeoplePortalClient(ConfigurableResource):
             )
         except PeoplePortalPayloadError as exc:
             raise PeoplePortalError(str(exc)) from exc
+
+    def get_sows(self, season_type: str, season_year: int) -> list[dict]:
+        """Fetch and validate the complete T5.2 SOW export for one semester."""
+        base = (self.base_url or "").strip().rstrip("/")
+        if not base:
+            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_BASE_URL is required for SOW ingestion.")
+        token = (self.service_token or "").strip()
+        if not token:
+            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is required for SOW ingestion.")
+        url = f"{base}/api/horizon/sows"
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                response = client.get(
+                    url,
+                    params={"seasonType": season_type, "seasonYear": str(season_year)},
+                    headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise PeoplePortalError(f"People Portal SOW export failed: {type(exc).__name__}.") from exc
+        from .projects.sow_breakdown import parse_sow_export
+
+        try:
+            rows = parse_sow_export(payload, season_type, season_year)
+            for row in rows:
+                self._validate_sow_download_url(row["download_url"])
+            return rows
+        except ValueError as exc:
+            raise PeoplePortalError(str(exc)) from exc
+
+    def download_sow(self, download_url: str, *, max_bytes: int = 15 * 1024 * 1024) -> bytes:
+        """Download one bounded HTTPS signed URL without following unsafe redirects."""
+        self._validate_sow_download_url(download_url)
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                with client.stream("GET", download_url, headers={"Accept": "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"}) as response:
+                    if response.is_redirect:
+                        raise PeoplePortalError("SOW signed download returned a redirect; refusing an unvalidated target.")
+                    response.raise_for_status()
+                    declared = response.headers.get("content-length")
+                    if declared and int(declared) > max_bytes:
+                        raise PeoplePortalError("SOW download exceeds the configured size limit.")
+                    data = bytearray()
+                    for chunk in response.iter_bytes():
+                        data.extend(chunk)
+                        if len(data) > max_bytes:
+                            raise PeoplePortalError("SOW download exceeds the configured size limit.")
+                    return bytes(data)
+        except httpx.HTTPError as exc:
+            raise PeoplePortalError(f"SOW file download failed: {type(exc).__name__}.") from exc
+    def get_survey_responses(self, season_type: str, season_year: int) -> dict:
+        """Fetch and validate the private T3.4 survey export."""
+        base = (self.base_url or "").strip().rstrip("/")
+        token = (self.service_token or "").strip()
+        if not base or not token:
+            raise PipelineConfigError("People Portal URL and Horizon service token are required for survey export.")
+        url = f"{base}/api/horizon/survey-responses"
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                response = client.get(url, params={"seasonType": season_type, "seasonYear": str(season_year)},
+                                      headers={"Accept": "application/json", "Authorization": f"Bearer {token}"})
+        except httpx.HTTPError as exc:
+            raise PeoplePortalError(f"People Portal survey request failed: {type(exc).__name__}.") from exc
+        if response.status_code >= 400:
+            raise PeoplePortalError(f"GET {url} returned {response.status_code}.")
+        try:
+            payload = response.json()
+            if (season_type not in {"FALL", "SPRING"} or type(season_year) is not int or
+                not 2000 <= season_year <= 2200):
+                raise ValueError("invalid requested season")
+            if (not isinstance(payload, dict) or not isinstance(payload.get("surveyVersion"), str)
+                or not payload["surveyVersion"].strip()):
+                raise ValueError("surveyVersion is required")
+            rounds, rows = payload.get("rounds"), payload.get("responses")
+            if not isinstance(rounds, list) or not isinstance(rows, list):
+                raise ValueError("rounds and responses must be arrays")
+            round_ids = set()
+            round_by_id = {}
+            for item in rounds:
+                if (not isinstance(item, dict) or not isinstance(item.get("roundId"), str) or
+                    item["roundId"] in round_ids or not isinstance(item.get("month"), str) or
+                    not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", item["month"]) or
+                    int(item["month"][:4]) != season_year or
+                    item.get("status") not in {"scheduled", "open", "closed"}):
+                    raise ValueError("invalid or duplicate survey round")
+                round_ids.add(item["roundId"])
+                opened = datetime.fromisoformat(item["opensAt"].replace("Z", "+00:00"))
+                closed = datetime.fromisoformat(item["closesAt"].replace("Z", "+00:00"))
+                if opened.utcoffset() is None or closed.utcoffset() is None or closed <= opened:
+                    raise ValueError("survey round timestamps must be aware and ordered")
+                round_by_id[item["roundId"]] = item
+            response_identity = {}
+            for row in rows:
+                required = ("responseId", "roundId", "projectPk", "respondentPk", "respondentRole", "rateePk", "rateeRole", "questionKey", "submittedAt")
+                if not isinstance(row, dict) or any(not isinstance(row.get(key), str) or not row[key] for key in required):
+                    raise ValueError("invalid survey answer row")
+                if ("value" not in row or row["roundId"] not in round_ids
+                    or row["value"] not in (None, 1, 2, 3) or isinstance(row["value"], bool)):
+                    raise ValueError("answer references unknown round or invalid value")
+                if row["respondentPk"] == row["rateePk"]:
+                    raise ValueError("self-ratings are not valid survey exports")
+                submitted = datetime.fromisoformat(row["submittedAt"].replace("Z", "+00:00"))
+                if submitted.utcoffset() is None:
+                    raise ValueError("submittedAt must be timezone-aware")
+                if not round_by_id[row["roundId"]]["month"].startswith(str(season_year)):
+                    raise ValueError("answer season does not match the requested season")
+                identity = tuple(row.get(key) for key in ("roundId", "projectPk", "respondentPk", "respondentRole", "rateePk", "rateeRole", "submittedAt"))
+                prior_identity = response_identity.setdefault(row["responseId"], identity)
+                if prior_identity != identity:
+                    raise ValueError("answer rows for one response disagree on immutable identity")
+            payload["rounds"] = sorted(rounds, key=lambda item: item["roundId"])
+            payload["responses"] = sorted(rows, key=lambda item: (item["roundId"], item["responseId"], item["questionKey"]))
+            keys = [(row["responseId"], row["questionKey"]) for row in payload["responses"]]
+            if len(keys) != len(set(keys)):
+                raise ValueError("duplicate response/question row")
+            return payload
+        except (ValueError, KeyError, TypeError) as exc:
+            raise PeoplePortalError(f"Invalid People Portal survey export: {exc}") from exc
 
 
 class GitWorkspace(ConfigurableResource):
@@ -1265,12 +1435,14 @@ def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
 
         return AuthentikRosterClient(authentik_url=resolved.authentik_url,
                                      authentik_token=resolved.authentik_api_token,
-                                     include_archived=resolved.include_archived)
+                                     include_archived=resolved.include_archived,
+                                     sow_dir=resolved.sow_dir)
     if source != "peopleportal":
         raise PipelineConfigError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
     return PeoplePortalClient(
         base_url=resolved.peopleportal_base_url,
         service_token=resolved.peopleportal_service_token,
+        sow_download_hosts=resolved.peopleportal_sow_download_hosts,
     )
 
 
@@ -1296,6 +1468,10 @@ def build_resources(
             api_token=resolved.authentik_api_token,
         ),
         "peopleportal": _roster_resource(resolved),
+        "breakdown_client": SowBreakdownClient(
+            api_key=resolved.anthropic_api_key,
+            model_name=resolved.anthropic_model,
+        ),
         "workspace": GitWorkspace(),
         "postgres": PostgresResource(database_url=resolved.database_url,
                                       blame_line_retention_runs=resolved.blame_line_retention_runs),

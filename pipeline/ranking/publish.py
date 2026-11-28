@@ -103,6 +103,25 @@ def publish_run(connection: psycopg.Connection, run: score_store.RunRow, rubric:
                    (ranking_run_id, authentik_user_pk, project_pk, document) VALUES (%s, %s, %s, %s)""",
                 documents[start:start + BATCH],
             )
+    # T6.9: the leaderboard carries each member's frozen file-type evidence.
+    connection.execute(
+        """
+        UPDATE horizon_api.ranking_leaderboard l SET file_type_evidence = m.file_type_evidence
+        FROM horizon_ranking.ranked_members m
+        WHERE l.ranking_run_id = %s AND m.ranking_run_id = l.ranking_run_id
+          AND m.authentik_user_pk = l.authentik_user_pk AND m.project_pk = l.project_pk
+        """,
+        (run.ranking_run_id,),
+    )
+    # Append-only ledger the API (lead matching, history) and the T5 pins read.
+    connection.execute(
+        """
+        INSERT INTO horizon_api.publication_runs (domain, run_id, season_type, season_year, as_of, published_at)
+        VALUES ('ranking', %s, %s, %s, %s, now())
+        ON CONFLICT (domain, run_id) DO NOTHING
+        """,
+        (run.ranking_run_id, run.season_type, run.season_year, run.as_of),
+    )
     connection.execute(
         """
         INSERT INTO horizon_api.publications (domain, season_type, season_year, run_id, as_of, previous_run_id)
@@ -129,6 +148,12 @@ def publish_problems(connection: psycopg.Connection, run: score_store.RunRow) ->
     ).fetchone()
     if current is None or current[0] != run.ranking_run_id:
         problems.append("the ranking publication does not point at this run")
+    ledger = connection.execute(
+        "SELECT season_type, season_year, as_of FROM horizon_api.publication_runs WHERE domain = 'ranking' AND run_id = %s",
+        (run.ranking_run_id,),
+    ).fetchone()
+    if ledger is None or ledger != (run.season_type, run.season_year, run.as_of):
+        problems.append("the publication ledger has no matching row for this run")
     expected = {(m.authentik_user_pk, m.project_pk) for m in store.read_ranked_members(connection, run.ranking_run_id)}
     leaders = connection.execute(
         "SELECT authentik_user_pk, project_pk FROM horizon_api.ranking_leaderboard WHERE ranking_run_id = %s",

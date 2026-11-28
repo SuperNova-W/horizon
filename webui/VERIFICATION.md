@@ -1,5 +1,9 @@
 # T6.1 frontend foundation and refinement verification
 
+> **Superseded on 2026-11-14:** Horizon is open to everyone. There is no sign-in, no executive-only
+> access and no audit log, so every authentication, session, permission and audit section below is
+> historical. See `horizon/docs/agent-context/decisions.md`.
+
 Historical November 1 verification is retained below. See `../T6_COMPLETION_AUDIT.md` and `../server/README.md` for the November 8 design/audit/backend increment; the current shell uses Yash's top-navigation portfolio reference instead of the earlier sidebar direction.
 
 Verified locally on November 1, 2026, on `feat/horizon-frontend`.

@@ -75,11 +75,6 @@ export function createDemoHandlers(origin: string) {
       if (scenario === 'slow' || scenario === 'loading')
         await pause(request, scenario === 'slow' ? 1_500 : 30_000)
       if (scenario === 'error') return json({ message: 'Fictional server failure' }, 500)
-      if (scenario === 'unauthorized' || scenario === 'forbidden')
-        return json(
-          { message: 'Simulated access denial; no real session was used.' },
-          scenario === 'unauthorized' ? 401 : 403,
-        )
       const metadata = publication(
         ['stale', 'provisional', 'missing'].includes(scenario)
           ? (scenario as 'stale' | 'provisional' | 'missing')

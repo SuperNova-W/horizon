@@ -243,3 +243,11 @@ LEADERBOARD_COLUMNS = (
     "comparison_group_label", "status", "overall_score", "coverage", "rank_in_group",
     "ranked_in_group", "tenure_semesters", "bucket_scores",
 )
+
+
+# T6.9 file-type evidence contract, re-exported for the Horizon API.
+from .file_type_evidence import (  # noqa: E402
+    FILE_TYPE_EVIDENCE_SCHEMA_VERSION,
+    FileTypeEvidence,
+    validate_file_type_evidence,
+)

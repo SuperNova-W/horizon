@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from dataclasses import replace
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
     from .blame_parser import BlameRecord
     from .assets.capture import BlameCapture
     from .resources import AuthentikRoster
-    from .assets.projects import ProjectMetricRow
 
 
 class PostgresResource(ConfigurableResource):
@@ -1162,55 +1162,91 @@ class PostgresResource(ConfigurableResource):
                 (season_type, season_year),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
-    def write_project_metrics(
-        self, run_id: str, rows: Sequence[ProjectMetricRow], metric_keys: Sequence[str]
-    ) -> int:
-        """Replace this run's rows for ``metric_keys`` in horizon_projects.project_metrics.
 
-        Each task (T5.5, T5.6, T5.7) passes only the metric keys it owns, so
-        re-running one task never deletes another task's rows from the same run.
-        """
 
-        keys = {(row.project_pk, row.week_start, row.metric_key) for row in rows}
-        if len(keys) != len(rows):
-            raise ValueError("project metrics contain duplicate (project, week, metric) rows.")
-        unexpected = {row.metric_key for row in rows} - set(metric_keys)
-        if unexpected:
-            raise ValueError(f"rows use metric keys this writer does not own: {sorted(unexpected)}")
-        values = [
-            (
-                run_id,
-                row.project_pk,
-                row.week_start,
-                row.metric_key,
-                row.value,
-                row.missing_reason,
-                Jsonb(row.evidence),
-            )
-            for row in rows
-        ]
+    def read_latest_completed_pipeline_times(
+        self, repositories: list[tuple[str, str]]
+    ) -> dict[str, datetime]:
+        """Read independent complete run freshness for selected project repos."""
+        if not repositories:
+            return {}
+        orgs, names = zip(*repositories, strict=True)
         with self.connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "DELETE FROM horizon_projects.project_metrics "
-                    "WHERE run_id = %s AND metric_key = ANY(%s)",
-                    (run_id, list(metric_keys)),
-                )
-                if values:
-                    cursor.executemany(
-                        """
-                        INSERT INTO horizon_projects.project_metrics (
-                            run_id, project_pk, week_start, metric_key,
-                            value, missing_reason, evidence
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (run_id, project_pk, week_start, metric_key) DO UPDATE SET
-                            value = EXCLUDED.value,
-                            missing_reason = EXCLUDED.missing_reason,
-                            evidence = EXCLUDED.evidence
-                        """,
-                        values,
-                    )
-        return len(values)
+            rows = connection.execute(
+                """SELECT DISTINCT ON (organization, repository) organization, repository, completed_at
+                   FROM horizon_gt_features.pipeline_runs
+                   WHERE status='complete' AND (organization, repository) IN
+                     (SELECT * FROM unnest(%s::text[], %s::text[]))
+                   ORDER BY organization, repository, completed_at DESC""",
+                (list(orgs), list(names)),
+            ).fetchall()
+        return {f"{org}/{repo}": completed for org, repo, completed in rows}
+
+    def read_project_run_status(self, run_id: str) -> tuple[bool, str | None]:
+        """(contract_available, status) for the exact T5 logical-run table."""
+        with self.connect() as connection:
+            if not connection.execute("SELECT to_regclass('horizon_projects.project_runs') IS NOT NULL").fetchone()[0]:
+                return False, None
+            row = connection.execute(
+                "SELECT status FROM horizon_projects.project_runs WHERE run_id=%s", (run_id,)
+            ).fetchone()
+        return True, row[0] if row else None
+
+    def read_project_run_for_executions(
+        self, execution_run_ids: list[str], season_type: str, season_year: int
+    ) -> tuple[bool, str | None, str | None]:
+        """Resolve only the Dagster run's explicit retry ancestry to a business project run."""
+        if not execution_run_ids:
+            return True, None, None
+        with self.connect() as connection:
+            if not connection.execute(
+                "SELECT to_regclass('horizon_projects.project_runs') IS NOT NULL"
+            ).fetchone()[0]:
+                return False, None, None
+            row = connection.execute(
+                """SELECT run_id,status FROM horizon_projects.project_runs
+                   WHERE run_id=ANY(%s) AND season_type=%s AND season_year=%s
+                   ORDER BY array_position(%s::text[],run_id) LIMIT 1""",
+                (execution_run_ids, season_type, season_year, execution_run_ids),
+            ).fetchone()
+        return True, row[0] if row else None, row[1] if row else None
+
+    def read_project_publication(self, season_type: str, season_year: int) -> tuple[bool, str | None]:
+        """Read the latest good project publication pointer for one configured season."""
+        with self.connect() as connection:
+            if not connection.execute("SELECT to_regclass('horizon_api.publications') IS NOT NULL").fetchone()[0]:
+                return False, None
+            row = connection.execute(
+                """SELECT run_id FROM horizon_api.publications
+                   WHERE domain='projects' AND season_type=%s AND season_year=%s""",
+                (season_type, season_year),
+            ).fetchone()
+        return True, row[0] if row else None
+
+    def read_project_publication_for_run(
+        self, run_id: str, season_type: str, season_year: int
+    ) -> tuple[bool, str | None]:
+        """Validate a specific immutable project publication, independent of the moving alias."""
+        with self.connect() as connection:
+            ledger_exists = connection.execute(
+                "SELECT to_regclass('horizon_api.publication_runs') IS NOT NULL"
+            ).fetchone()[0]
+            projects_exist = connection.execute(
+                "SELECT to_regclass('horizon_projects.project_runs') IS NOT NULL"
+            ).fetchone()[0]
+            if not ledger_exists or not projects_exist:
+                return False, None
+            row = connection.execute(
+                """SELECT p.run_id FROM horizon_projects.project_runs p
+                   JOIN horizon_api.publication_runs l
+                     ON l.domain='projects' AND l.run_id=p.run_id
+                    AND l.season_type=p.season_type AND l.season_year=p.season_year
+                    AND l.as_of=p.as_of
+                   WHERE p.run_id=%s AND p.season_type=%s AND p.season_year=%s
+                     AND p.status='published' AND p.as_of <= CURRENT_TIMESTAMP""",
+                (run_id, season_type, season_year),
+            ).fetchone()
+        return True, row[0] if row else None
 
     def _require_database_url(self) -> str:
         if not (self.database_url or "").strip():

@@ -81,7 +81,7 @@
 .snapshot-control select,
 .portfolio-search input,
 .portfolio-search select {
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -502,5 +502,92 @@
   }
   .summary-tile {
     padding: 16px;
+  }
+}
+
+.activity-grid,
+.status-breakdown,
+.weekly-changes {
+  padding-top: 16px;
+}
+.activity-grid strong,
+.status-breakdown strong {
+  font-variant-numeric: tabular-nums;
+}
+.insights-toolbar {
+  padding-top: 16px;
+  align-items: end;
+}
+.insights-toolbar :is(.filter-chip, input, select) {
+  min-height: 2.25rem;
+}
+.insights-toolbar .portfolio-search {
+  flex: 1 1 10rem;
+  max-width: 18rem;
+}
+.insights-toolbar .filter-chips {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .insights-toolbar :is(input, select) {
+    font-size: 16px;
+  }
+  .insights-toolbar :is(.filter-chip, input, select) {
+    min-height: 44px;
+  }
+}
+
+.outlook-hero {
+  margin-bottom: 1.15rem;
+  padding: clamp(1.25rem, 3.2vw, 2.75rem);
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background:
+    radial-gradient(
+      ellipse at 90% 115%,
+      color-mix(in oklch, var(--accent-text) 25%, transparent),
+      transparent 58%
+    ),
+    linear-gradient(115deg, var(--card), color-mix(in oklch, var(--card) 84%, var(--chart-1)));
+}
+.outlook-hero .portfolio-intro {
+  margin: 0;
+}
+.outlook-hero .eyebrow {
+  color: var(--accent-text);
+}
+.portal-shell .outlook-hero h1 {
+  font-size: clamp(1.85rem, 3.3vw, 3.1rem);
+  letter-spacing: -0.045em;
+}
+.outlook-hero .portfolio-intro p:last-child {
+  color: var(--foreground);
+  opacity: 0.82;
+}
+
+.summary-tile-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.summary-tile-label .portal-card-icon[data-tone='muted'] {
+  color: var(--muted-foreground);
+}
+
+.portfolio-dashboard-grid .portal-card-body,
+.portfolio-weekly .portal-card-body {
+  padding: 0;
+}
+
+.portfolio-dashboard-grid .card-heading > .button {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 480px) {
+  .portal-shell .portfolio-dashboard-grid .card-heading:has(> .button) {
+    flex-wrap: wrap;
+    gap: 0.65rem;
   }
 }

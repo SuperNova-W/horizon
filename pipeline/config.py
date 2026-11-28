@@ -43,6 +43,7 @@ class PipelineSettings(BaseSettings):
         # Only the explicit Horizon/legacy feature-store names are valid.
         populate_by_name=False,
         extra="ignore",
+        env_ignore_empty=True,
         env_file=_ENV_FILE,
         env_file_encoding="utf-8",
     )
@@ -91,12 +92,13 @@ class PipelineSettings(BaseSettings):
         default=None,
         repr=False,
         validation_alias=AliasChoices("ANTHROPIC_API_KEY", "HORIZON_ANTHROPIC_API_KEY"),
-        description="Anthropic API key for T4.6 ranking explanations; unset means fallbacks only.",
+        description=("Anthropic API key for T4.6 ranking explanations (unset means fallbacks only) "
+                     "and T5.3 SOW breakdowns (required only when an uncached SOW exists)."),
     )
     anthropic_model: str = Field(
         default="claude-sonnet-5-5",
         validation_alias=AliasChoices("HORIZON_ANTHROPIC_MODEL"),
-        description="Model for T4.6 ranking explanations.",
+        description="Model for T4.6 ranking explanations and T5.3 SOW breakdowns.",
     )
     blame_line_retention_runs: int = Field(
         default=1,
@@ -110,6 +112,12 @@ class PipelineSettings(BaseSettings):
         validation_alias=AliasChoices("HORIZON_INCLUDE_ARCHIVED"),
         description=("Past-season backfill only: treat the season's archived projects and archived "
                      "Gitea repositories as active. Leave unset for the weekly run."),
+    )
+    sow_dir: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("HORIZON_SOW_DIR"),
+        description=("With HORIZON_ROSTER_SOURCE=authentik: a folder of finalized SOW files plus "
+                     "sow_map.json (Gitea org -> file name), used until SOW upload (T5.2) is deployed."),
     )
     roster_source: str = Field(
         default="peopleportal",
@@ -136,10 +144,13 @@ class PipelineSettings(BaseSettings):
         description="Semester to ingest: FALL or SPRING.",
     )
     season_year: int | None = Field(
-        default=None,
+        default=2026,
         validation_alias=AliasChoices("HORIZON_SEASON_YEAR"),
         description="Semester year to ingest, e.g. 2026.",
     )
+    peopleportal_sow_download_hosts: str | None = Field(default=None, repr=False,
+        validation_alias=AliasChoices("HORIZON_SOW_DOWNLOAD_HOSTS"),
+        description="Comma-separated exact hostnames or parent domains allowed for People Portal signed SOW downloads.")
 
     def require_gitea_url(self) -> str:
         return _required(self.gitea_url, "HORIZON_GITEA_URL")
