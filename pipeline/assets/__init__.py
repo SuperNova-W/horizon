@@ -48,6 +48,8 @@ from .persistence import (
     persist_member_pr_review_counts,
     persist_member_repository_ownership,
     persist_pr_linked_commit_messages,
+    persist_project_flow_metrics,
+    persist_project_review_metrics,
 )
 from .ranking import (
     RankingRun,
@@ -69,6 +71,7 @@ from .project_sources import (
     persist_project_sources,
     project_repositories,
 )
+from .projects import ProjectMetricRow, project_flow_metrics, project_review_metrics
 from .source import RepositoryConfig, authentik_users, gitea_repository
 
 __all__ = [
@@ -125,4 +128,9 @@ __all__ = [
     "member_explanations",
     "publish_ranking",
     "publish_ranking_integrity",
+    "ProjectMetricRow",
+    "persist_project_flow_metrics",
+    "project_flow_metrics",
+    "persist_project_review_metrics",
+    "project_review_metrics",
 ]

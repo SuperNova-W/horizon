@@ -52,6 +52,10 @@ from .assets import (
     peopleportal_projects,
     persist_project_sources,
     project_repositories,
+    persist_project_flow_metrics,
+    persist_project_review_metrics,
+    project_flow_metrics,
+    project_review_metrics,
 )
 from .checks import (
     capture_is_non_empty,
@@ -90,12 +94,23 @@ blame_ownership = define_asset_job(
         "01_sources", "02_capture", "03_parse", "04_identity", "05_ownership",
         "06_pr_metrics", "07_database",
     )
-    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS),
+    - AssetSelection.assets(*PROJECT_SOURCE_ASSETS)
+    - AssetSelection.assets(persist_project_flow_metrics, persist_project_review_metrics),
     description="Blame, identity, ownership and PR metrics for one repository (config: org, repo).",
 )
 
+# Weekly per-project flow and review metrics (T5.5, T5.6).
+project_metrics_job = define_asset_job(
+    "project_metrics",
+    selection=AssetSelection.assets(
+        project_flow_metrics, persist_project_flow_metrics,
+        project_review_metrics, persist_project_review_metrics,
+    ),
+    description="Engineering flow and review quality metrics per project and week (T5.5, T5.6).",
+)
+
 defs = Definitions(
-    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary],
+    jobs=[ingest_project_sources, blame_ownership, backfill_blame_commit_summary, project_metrics_job],
     assets=[
         peopleportal_projects,
         project_repositories,
@@ -140,6 +155,10 @@ defs = Definitions(
         member_scores,
         member_explanations,
         publish_ranking,
+        project_flow_metrics,
+        persist_project_flow_metrics,
+        project_review_metrics,
+        persist_project_review_metrics,
     ],
     asset_checks=[
         capture_is_non_empty,
