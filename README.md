@@ -60,6 +60,8 @@ Nothing here needs Nx.
 
 ## Team
 
-Yash Ponnaganti leads Horizon. Contributors: Michael McCarroll (Track 4 ranking), Arshia Mamidanna
-(T5.1 health rubric, T5.5 and T5.6 metrics), Taran Vijay (Track 6 web app and API) and Ian Coutinho
-(repository and infrastructure).
+Yash Ponnaganti leads Horizon. Michael McCarroll built Track 4 ranking, Arshia Mamidanna the T5.1
+rubric proposal and the T5.5/T5.6 project metrics, Taran Vijay the Track 6 web app and the API's
+first version, and Atheesh Thirumalairajan the original Horizon folder and People Portal SDK. Ian
+Coutinho maintains the repository and staging. See [CONTRIBUTORS.md](CONTRIBUTORS.md) for who built
+what.
