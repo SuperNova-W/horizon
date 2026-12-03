@@ -923,6 +923,12 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_tasks (
 );
 CREATE INDEX IF NOT EXISTS sow_tasks_project_idx
     ON horizon_projects.sow_tasks (project_pk, breakdown_id);
+-- 2026-12-03 (sow-breakdown-v3): when a SOW states no date, due_date holds Horizon's
+-- recommended pace on the UMD calendar; due_date_source still says what the SOW states.
+ALTER TABLE horizon_projects.sow_tasks
+    ADD COLUMN IF NOT EXISTS schedule_basis TEXT NOT NULL DEFAULT 'sow'
+        CHECK (schedule_basis IN ('sow', 'recommended_pace'));
+ALTER TABLE horizon_projects.sow_tasks ADD COLUMN IF NOT EXISTS schedule_note TEXT;
 
 CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_matches (
     run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),

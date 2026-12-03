@@ -38,10 +38,20 @@ def portfolio_project(row: dict[str, Any], semester: str) -> dict[str, Any]:
     status = STATUS.get(health.get("status"), "insufficient")
     coverage = health.get("coverage")
     score = health.get("score")
-    parts = [f"Health score {score:.0f}" if isinstance(score, (int, float)) else "No combined health score yet"]
-    if isinstance(coverage, (int, float)):
-        parts.append(f"{coverage * 100:.0f}% of the rubric has data")
-    parts.append("SOW tracked" if row["has_sow"] else "No SOW yet")
+    # Rubric v2 marks code dimensions "no_repository" when the project has no Gitea repository.
+    reasons = {d.get("missingReason") for d in health.get("dimensions") or []}
+    if "no_repository" in reasons and score is None:
+        status = "no_code"
+        parts = ["No code yet: no repository in Gitea"]
+    elif "no_sow" in reasons and score is None:
+        status = "no_sow"
+        parts = ["No SOW yet: upload one to score delivery"]
+    else:
+        parts = [f"Health score {score:.0f}" if isinstance(score, (int, float)) else "No combined health score yet"]
+        if isinstance(coverage, (int, float)):
+            parts.append(f"{coverage * 100:.0f}% of the rubric has data")
+    if status != "no_sow":
+        parts.append("SOW tracked" if row["has_sow"] else "No SOW yet")
     review_hours = _latest(series, "median_time_to_first_review_hours")
     open_prs = _latest(series, "open_prs_end_of_week")
     return {

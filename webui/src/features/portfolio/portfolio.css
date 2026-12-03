@@ -215,6 +215,12 @@
   color: var(--text-muted);
   background: var(--surface-hover);
 }
+.status-no_code,
+.status-no_sow {
+  color: var(--text-muted);
+  background: transparent;
+  border-style: dashed;
+}
 .activity-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

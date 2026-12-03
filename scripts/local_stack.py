@@ -6,13 +6,15 @@
 Uses pgserver (Postgres in a pip wheel), so nothing is installed system-wide. Data lives
 in ~/.horizon-local/pg (HORIZON_LOCAL_PGDATA overrides it); delete that folder to start over.
 A snapshot is a folder of <NN>_<schema>.<table>.csv.gz files plus manifest.json, as written by
-an export of a pipeline run. It is loaded only into an empty database. Snapshots hold real
+an export of a pipeline run. It is loaded into an empty database; a different snapshot than the
+one loaded last replaces the local database. Snapshots hold real
 member data: keep them outside the repository.
 """
 
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import sys
@@ -47,9 +49,24 @@ def _load(url: str, snapshot: Path) -> int:
     return total
 
 
+def _snapshot_id(snapshot: Path | None) -> str | None:
+    manifest = snapshot / "manifest.json" if snapshot else None
+    return hashlib.sha256(manifest.read_bytes()).hexdigest() if manifest and manifest.is_file() else None
+
+
 def up(snapshot: Path | None) -> str:
     server = _server()
+    marker = PGDATA.parent / "loaded-snapshot.sha256"
+    wanted = _snapshot_id(snapshot)
+    loaded = marker.read_text().strip() if marker.is_file() else None
     with psycopg.connect(server.get_uri(), autocommit=True) as admin:
+        if wanted and wanted != loaded:
+            # A different snapshot replaces the local copy; nothing here is the only copy of anything.
+            exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (DATABASE,)).fetchone()
+            admin.execute(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)")
+            marker.unlink(missing_ok=True)
+            if exists:
+                print("a different snapshot was supplied; reloading the local database", file=sys.stderr)
         if not admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (DATABASE,)).fetchone():
             admin.execute(f"CREATE DATABASE {DATABASE}")
         # The read-only role the Horizon API queries as (schema.sql grants it the horizon_api reads).
@@ -64,9 +81,10 @@ def up(snapshot: Path | None) -> str:
         if not (snapshot / "manifest.json").is_file():
             raise SystemExit(f"No snapshot at {snapshot} (expected manifest.json).")
         rows = _load(url, snapshot)
+        marker.write_text(wanted or "")
         print(f"loaded {rows} rows from {snapshot.name}", file=sys.stderr)
     elif snapshot:
-        print("database already loaded; delete ~/.horizon-local to reload the snapshot", file=sys.stderr)
+        print("this snapshot is already loaded", file=sys.stderr)
     return url
 
 

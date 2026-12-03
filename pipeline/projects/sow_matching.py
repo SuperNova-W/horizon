@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
-PROMPT_VERSION = "sow-match-v1"
+PROMPT_VERSION = "sow-match-v2"  # v2 (2026-12-03): asks for every contributing PR, not only proofs
 MAX_PR_BATCH = 150
 
 

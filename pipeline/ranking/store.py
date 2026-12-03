@@ -555,11 +555,16 @@ def read_project_run_id(connection: psycopg.Connection, ranking_run_id: str) -> 
 def read_sow_task_status(
     connection: psycopg.Connection, project_run_id: str, project_pks: Sequence[str]
 ) -> list[TaskStatusRow]:
-    """The project run's task status, joined to the tasks of the breakdown it used."""
+    """The project run's task status, joined to the tasks of the breakdown it used.
+
+    Members are ranked against dates the SOW states, never Horizon's recommended pace
+    (sow_tasks.schedule_basis = 'recommended_pace'), so those due dates read as NULL here.
+    """
 
     rows = connection.execute(
         """
-        SELECT s.task_id::text AS task_id, t.project_pk, t.task_key, t.due_date,
+        SELECT s.task_id::text AS task_id, t.project_pk, t.task_key,
+               CASE WHEN t.schedule_basis = 'recommended_pace' THEN NULL ELSE t.due_date END AS due_date,
                s.completion, s.completion_value, s.owner_pks
         FROM horizon_projects.sow_task_status AS s
         JOIN horizon_projects.sow_tasks AS t USING (task_id)

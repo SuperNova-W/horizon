@@ -312,7 +312,8 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                 member_pks=[r[0] for r in member_rows]
                 leadership=[r[0] for r in member_rows if {str(x).casefold() for x in (r[1] or [])}&{"project_lead","tech_lead"}]
                 task_rows=connection.execute("""SELECT t.task_id,t.task_key,t.title,t.description,t.acceptance_criteria,t.milestone,t.due_date,
-                    t.due_date_source,t.source_ref,s.timeline_status,s.completion,s.evidence_state,s.completed_at,s.owner_pks
+                    t.due_date_source,t.source_ref,s.timeline_status,s.completion,s.evidence_state,s.completed_at,s.owner_pks,
+                    t.schedule_basis
                     FROM horizon_projects.sow_tasks t JOIN horizon_projects.sow_task_status s USING(task_id)
                     JOIN horizon_projects.sow_breakdowns b USING(breakdown_id) JOIN horizon_projects.sow_documents d USING(sow_id)
                     WHERE s.run_id=%s AND t.project_pk=%s AND d.is_current AND d.uploaded_at<=%s
@@ -341,7 +342,7 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                             raise Failure(description="T5.8 found an invalid source PR URL; publication was cancelled.")
                         matched.append({"repository":m[0]+"/"+m[1],"number":m[2],"title":m[5],"url":url,"merged":bool(m[7]),"mergedAt":m[8],"confidence":m[3],"reason":m[4]})
                     override=payload["input"].get("override_attributions",{}).get(str(t[0]))
-                    task_docs.append({"taskId":str(t[0]),"taskKey":t[1],"title":t[2],"description":t[3],"acceptanceCriteria":t[4],"milestone":t[5],"dueDate":t[6],"dueDateSource":t[7],"sourceRef":t[8],"timelineStatus":t[9],"completion":t[10],"evidenceState":t[11],"completedAt":t[12],"owners":[{"userPk":owner,"name":owner_names.get(owner) or owner} for owner in sorted(set(t[13] or []))],"matchedPrs":matched,"override":{"completion":override["completion"],"reason":override["reason"],"setBy":None,"setAt":override["set_at"]} if override else None})
+                    task_docs.append({"taskId":str(t[0]),"taskKey":t[1],"title":t[2],"description":t[3],"acceptanceCriteria":t[4],"milestone":t[5],"dueDate":t[6],"dueDateSource":"recommended" if t[14]=="recommended_pace" else t[7],"sourceRef":t[8],"timelineStatus":t[9],"completion":t[10],"evidenceState":t[11],"completedAt":t[12],"owners":[{"userPk":owner,"name":owner_names.get(owner) or owner} for owner in sorted(set(t[13] or []))],"matchedPrs":matched,"override":{"completion":override["completion"],"reason":override["reason"],"setBy":None,"setAt":override["set_at"]} if override else None})
                 sow=connection.execute("""SELECT sow_id,file_name,uploaded_at FROM horizon_projects.sow_documents
                     WHERE project_pk=%s AND season_type=%s AND season_year=%s AND is_current AND uploaded_at<=%s""",(pk,run[0],run[1],run[2])).fetchone()
                 local_today=run[2].astimezone(NEW_YORK).date()

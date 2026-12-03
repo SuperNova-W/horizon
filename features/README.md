@@ -1035,7 +1035,7 @@ Owner: Arshia & Vishal
 
 - [T5.1](#t51-project-health-rubric-blocked-on-a-decision) Project health rubric (blocked on a decision)
 - [T5.2](#t52-sow-upload-and-horizon-sow-api-in-people-portal) SOW upload and Horizon SOW API in People Portal
-- [T5.3](#t53-sow-ingestion-and-claude-task-breakdown) SOW ingestion and Claude task breakdown
+- [T5.3](#t53-sow-ingestion-and-claude-task-breakdown) SOW ingestion and Claude task breakdown (2026-12-03: `sow-breakdown-v3` adds a recommended pace on the UMD calendar; see docs/project-health-rubric.md)
 - [T5.4](#t54-match-pull-requests-to-sow-tasks-task-status-and-owners) Match pull requests to SOW tasks, task status and owners
 - [T5.5](#t55-engineering-flow-metrics-per-project) Engineering flow metrics per project
 - [T5.6](#t56-review-quality-metrics-per-project) Review quality metrics per project

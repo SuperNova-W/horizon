@@ -15,6 +15,33 @@
 - Only the scheduling files are prepared for publication; other uncommitted application work
   remains local. See `docs/github-actions.md` for variables, secrets and manual checks.
 
+## Project health v2, a UMD-paced SOW schedule and better PR matching — 2026-12-03
+
+- **Rubric `project-health-v2`.** Yash approved it on 2026-12-03 (details in
+  `docs/project-health-rubric.md`).
+  - Flow and Quality read the trailing 4 complete weeks.
+  - Projects with no repository show "No code yet", and projects with no SOW show "No SOW yet",
+    instead of "Insufficient Data".
+- **Recommended pace.** `sow-breakdown-v3` recommends a finish date for every SOW task on the UMD Fall
+  2026 calendar (`pipeline/academic_calendar.py`: classes Aug 31 to Dec 11, Labor Day, Fall Break,
+  Thanksgiving). Delivery and the timeline follow it. SOW-stated dates win, and member ranking uses
+  only stated dates.
+- **Matching prompt.** `sow-match-v2` asks for every contributing PR; on the same MITRE input,
+  Flash-Lite went from 1 match to 8–14.
+- **Work window.** Matching uses the roster window but never ends it before UMD's last day of
+  classes.
+- **Data issue.** The roster gives Amazon Leo and Booz Allen Hamilton a team end date of
+  2026-09-11, which kept all their PRs out of matching. Fix those team end dates in People Portal.
+- **Live result** (Gemini Flash-Lite, the only Gemini model with quota on the current key):
+  - Amazon and Booz Allen: Watch (60).
+  - Children's National: At Risk (23).
+  - MITRE: At Risk (8).
+  - Agroecology, Enosys and Structora: No code yet.
+  - IonQ: No SOW yet.
+- **Known limitation.** Flash-Lite's PR matching varies from run to run (3 to 14 matches on the
+  same input, even at temperature 0). Expect steadier Delivery scores with gemini-3.8-flash or
+  Claude.
+
 ## Pluggable LLM provider and a full Gemini run — 2026-12-03
 
 - **Pluggable LLM.** `HORIZON_LLM_PROVIDER` (`anthropic` by default, or `gemini`) picks who answers

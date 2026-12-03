@@ -12,8 +12,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
-PROMPT_VERSION = "sow-breakdown-v2"
-PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v2.md"
+PROMPT_VERSION = "sow-breakdown-v3"  # v3 (2026-12-03): adds a recommended pace on the UMD calendar
+PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v3.md"
 MAX_SOW_BYTES = 15 * 1024 * 1024
 
 
@@ -110,6 +110,11 @@ class Task(BaseModel):
     due_date_source: Literal["stated", "inferred", "none"]
     source_ref: str = Field(min_length=1)
     assignees: list[AssigneeClaim] = Field(default_factory=list)
+    # The model's recommended finish date on the UMD calendar (v3). Horizon follows it only
+    # when the SOW itself states no date; it is snapped onto a teaching day or replaced by an
+    # even pace when missing or out of range (see schedule_tasks).
+    recommended_due_date: date | None = None
+    pace_rationale: str | None = None
 
     @model_validator(mode="after")
     def consistent_date(self):
@@ -191,16 +196,22 @@ def validate_download(metadata: dict[str, Any], content: bytes) -> None:
 def tool_spec() -> dict[str, Any]:
     claim = {"type": "object", "additionalProperties": False, "required": ["user_pk", "username", "source_text", "source_ref"], "properties": {"user_pk": {"type": ["string", "null"]}, "username": {"type": ["string", "null"]}, "source_text": {"type": "string"}, "source_ref": {"type": "string"}}}
     nullable = {"type": ["string", "null"]}
-    task = {"type": "object", "additionalProperties": False, "required": ["task_key", "title", "description", "acceptance_criteria", "deliverable_type", "milestone", "due_date", "due_date_source", "source_ref", "assignees"], "properties": {
+    task = {"type": "object", "additionalProperties": False, "required": ["task_key", "title", "description", "acceptance_criteria", "deliverable_type", "milestone", "due_date", "due_date_source", "source_ref", "assignees", "recommended_due_date", "pace_rationale"], "properties": {
         "task_key": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "acceptance_criteria": {"type": "string"},
         "deliverable_type": {"type": "string", "enum": ["code", "design", "documentation", "research", "other"]}, "milestone": nullable,
-        "due_date": nullable, "due_date_source": {"type": "string", "enum": ["stated", "inferred", "none"]}, "source_ref": {"type": "string"}, "assignees": {"type": "array", "items": claim}}}
+        "due_date": nullable, "due_date_source": {"type": "string", "enum": ["stated", "inferred", "none"]}, "source_ref": {"type": "string"}, "assignees": {"type": "array", "items": claim},
+        "recommended_due_date": nullable, "pace_rationale": nullable}}
     return {"name": "sow_breakdown", "description": "Return the complete structured SOW task breakdown.", "strict": True, "input_schema": {"type": "object", "additionalProperties": False, "required": ["tasks", "warnings"], "properties": {"tasks": {"type": "array", "items": task}, "warnings": {"type": "array", "items": {"type": "string"}}}}}
 
 
-def build_messages(*, file_name: str, content_type: str, content: bytes, project_name: str, window_start: date, window_end: date, today: date) -> tuple[str, list[dict[str, Any]]]:
+def build_messages(*, file_name: str, content_type: str, content: bytes, project_name: str, window_start: date, window_end: date, today: date,
+                   calendar: str | None = None, schedule_window: tuple[date, date] | None = None) -> tuple[str, list[dict[str, Any]]]:
     instructions = PROMPT_PATH.read_text()
-    user: list[dict[str, Any]] = [{"type": "text", "text": f"Project: {project_name}\nSemester window: {window_start} through {window_end}\nToday's date: {today}\n\nAnalyze the attached SOW."}]
+    text = f"Project: {project_name}\nSemester window: {window_start} through {window_end}\nToday's date: {today}\n"
+    if calendar and schedule_window:
+        text += (f"\nUniversity of Maryland academic calendar:\n{calendar}\n"
+                 f"Recommended pace window: {schedule_window[0]} through {schedule_window[1]}\n")
+    user: list[dict[str, Any]] = [{"type": "text", "text": text + "\nAnalyze the attached SOW."}]
     parsed = document_text(file_name, content_type, content)
     if parsed is None:
         user.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(content).decode("ascii")}})
@@ -229,3 +240,30 @@ def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], 
         if attempt == 0:
             messages = [*messages, {"role": "assistant", "content": "The prior structured result was invalid. Retry once and correct every schema and date error."}]
     raise ValueError("The model returned an invalid SOW breakdown after one retry.") from last_error
+
+
+def schedule_tasks(tasks: list[Task], term: Any, window: tuple[date, date]) -> list[tuple[date | None, str, str | None]]:
+    """Each task's effective (due_date, schedule_basis, schedule_note).
+
+    A date the SOW states (or that is anchored in it) always wins: basis "sow". Otherwise the
+    model's recommended date is followed, snapped onto a UMD teaching day inside the window;
+    a missing or out-of-window recommendation falls back to an even pace over the teaching days.
+    Without a known UMD semester, undated tasks stay undated.
+    """
+    from ..academic_calendar import even_pace, to_teaching_day
+
+    fallback = even_pace(term, window, len(tasks)) if term is not None else []
+    scheduled: list[tuple[date | None, str, str | None]] = []
+    for index, task in enumerate(tasks):
+        if task.due_date is not None:
+            scheduled.append((task.due_date, "sow", None))
+        elif term is None:
+            scheduled.append((None, "sow", None))
+        elif task.recommended_due_date is not None and window[0] <= task.recommended_due_date <= window[1]:
+            day = to_teaching_day(term, task.recommended_due_date, window)
+            note = (task.pace_rationale or "").strip() or None
+            scheduled.append((day, "recommended_pace", note))
+        else:
+            scheduled.append((fallback[index] if fallback else None, "recommended_pace",
+                              "Even pace over the semester's teaching days (no usable recommendation)."))
+    return scheduled

@@ -1,8 +1,34 @@
 # Project health rubric
 
-**Status:** approved 2026-11-14
+**Status:** approved 2026-11-14; `project-health-v2` approved 2026-12-03
 
-**Version:** `project-health-v1`
+**Version:** `project-health-v2` (current). `project-health-v1` stays as published for its runs.
+
+## Changes in project-health-v2 (2026-12-03)
+
+Decided by Yash on 2026-12-03, after the Thanksgiving week (Nov 23–29) left every project with zero PRs
+and therefore no Flow or Quality score:
+
+- **Trailing 4 weeks.** Engineering flow and Quality read the trailing **4 complete weeks** instead
+  of the last complete week:
+  - PRs merged is the weekly average over those weeks, so the bands below still apply.
+  - Activity (`prs_touched`) is summed over the 4 weeks.
+  - Approved and changes-requested shares are ratios of the summed weekly counts.
+  - Time to first review is the weekly medians weighted by the PRs reviewed each week.
+  - Open PRs and their age are read at the end of the newest week.
+- **No repository.** A project with no Gitea repository gets `missingReason = "no_repository"` on
+  Flow, Quality and Ownership. The API and web app show **No code yet** rather than "insufficient
+  data". A project without a SOW and without a score shows **No SOW yet**.
+- **Delivery follows a recommended pace.** SOWs rarely state deadlines, so T5.3 (prompt
+  `sow-breakdown-v3`) also recommends a finish date for every task. The dates fall on the
+  University of Maryland calendar (`pipeline/academic_calendar.py`): teaching days only, no breaks,
+  ending on the last day of classes.
+  - A date the SOW states always wins.
+  - The task stores the paced date in `due_date` with `schedule_basis = 'recommended_pace'`, and the
+    API marks it `dueDateSource = "recommended"`.
+  - Member ranking (T4.4) still uses only SOW-stated dates.
+
+Weights, bands, thresholds and the 60% coverage rule are unchanged.
 
 This page defines the approved project health rubric. T5.8 implements scoring in
 `horizon/pipeline/health_rubric.py`; if this page and that code disagree, the code wins. A change

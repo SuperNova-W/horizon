@@ -24,13 +24,15 @@ const labels = {
   watch: 'Watch',
   risk: 'At Risk',
   insufficient: 'Insufficient Data',
+  no_code: 'No Code Yet',
+  no_sow: 'No SOW Yet',
 }
 type Filter = keyof typeof labels
 const matches = (project: PortfolioProject, filter: string) =>
   filter === 'all' ||
   project.status === filter ||
   (filter === 'attention' && ['watch', 'risk'].includes(project.status))
-const statuses: PortfolioStatus[] = ['clear', 'watch', 'risk', 'insufficient']
+const statuses: PortfolioStatus[] = ['clear', 'watch', 'risk', 'insufficient', 'no_code', 'no_sow']
 export function StatusBadge({ status }: { status: PortfolioStatus }) {
   return <span className={`portfolio-status status-${status}`}>{labels[status]}</span>
 }

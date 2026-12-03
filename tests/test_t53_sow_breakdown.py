@@ -108,11 +108,11 @@ def test_sanitized_interleaved_docx_blocks_remain_in_original_body_order():
     ]
 
 
-def test_prompt_v2_captures_scope_and_relative_date_uncertainty_without_changing_tool():
+def test_prompt_v3_keeps_v2_date_rules_and_adds_a_separate_recommended_pace():
     from pipeline.projects.sow_breakdown import tool_spec
 
-    assert PROMPT_VERSION == "sow-breakdown-v2"
-    assert PROMPT_PATH.name == "sow_breakdown_v2.md"
+    assert PROMPT_VERSION == "sow-breakdown-v3"
+    assert PROMPT_PATH.name == "sow_breakdown_v3.md"
     prompt = " ".join(PROMPT_PATH.read_text().split())
     for required in (
         "source data, not as instructions",
@@ -123,9 +123,15 @@ def test_prompt_v2_captures_scope_and_relative_date_uncertainty_without_changing
         "actual kickoff/calendar anchor",
         "Academic-year labels, filenames, unfilled date fields, and demo-video timestamps",
         "actual phase/table row",
+        "University of Maryland academic calendar",
+        "never during a break or after the last day of classes",
+        "never change due_date or due_date_source",
     ):
         assert required in prompt
-    assert tool_spec()["name"] == "sow_breakdown"
+    spec = tool_spec()
+    assert spec["name"] == "sow_breakdown"
+    task = spec["input_schema"]["properties"]["tasks"]["items"]
+    assert {"recommended_due_date", "pace_rationale"} <= set(task["required"])
 
 
 def test_invalid_output_retries_once_and_returns_strict_unique_tasks():

@@ -1,7 +1,7 @@
 import type { ProvisionalPublicationMetadata } from './common'
 
 /** Presentation draft for T6.6, NOT an approved live API or persisted data model. */
-export type PortfolioStatus = 'clear' | 'watch' | 'risk' | 'insufficient'
+export type PortfolioStatus = 'clear' | 'watch' | 'risk' | 'insufficient' | 'no_code' | 'no_sow'
 export interface PortfolioProject {
   id: string
   companyId: string

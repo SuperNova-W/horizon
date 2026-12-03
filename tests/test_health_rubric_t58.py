@@ -14,7 +14,7 @@ def test_hand_scored_example_a_is_67_5():
                                    ("ownership",20,100),("risk",15,50)]
     ]
     assert combine_dimensions(dimensions) == {
-        "rubricVersion": "project-health-v1", "score": 67.5, "status": "at_risk",
+        "rubricVersion": "project-health-v2", "score": 67.5, "status": "at_risk",
         "coverage": 1.0, "dimensions": dimensions,
     }
 
