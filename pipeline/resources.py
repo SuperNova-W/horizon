@@ -19,7 +19,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -84,25 +84,39 @@ class PeoplePortalError(RuntimeError):
 
 
 class SowBreakdownClient(ConfigurableResource):
-    """Bounded Anthropic resource; the SDK is constructed only at operation time."""
+    """Bounded LLM resource for T5.3, T5.4 and T5.9; the client is built only at operation time.
+
+    ``provider`` is HORIZON_LLM_PROVIDER (anthropic or gemini); see pipeline/llm.py.
+    """
 
     api_key: str | None = None
     model_name: str = "claude-sonnet-5-5"
     timeout_seconds: float = 90.0
+    provider: str = "anthropic"
+    fallback_models: str = ""
+
+    def llm(self):
+        from .llm import LLMConfig, _split_models
+        try:
+            return LLMConfig(provider=(self.provider or "anthropic").strip().lower(),
+                             api_key=(self.api_key or "").strip(), model=(self.model_name or "").strip(),
+                             fallback_models=_split_models(self.fallback_models))
+        except ValueError as exc:
+            raise PipelineConfigError(str(exc)) from exc
 
     def require_model(self) -> str:
         model = (self.model_name or "").strip()
         if not model:
-            raise PipelineConfigError("HORIZON_ANTHROPIC_MODEL must name an Anthropic model.")
+            variable = "HORIZON_GEMINI_MODEL" if self.provider == "gemini" else "HORIZON_ANTHROPIC_MODEL"
+            raise PipelineConfigError(f"{variable} must name a model.")
         return model
 
     def client(self):
-        key = (self.api_key or "").strip()
-        if not key:
-            raise PipelineConfigError("ANTHROPIC_API_KEY is required to break down an uncached SOW.")
-        from .anthropic_factory import create_anthropic_client
+        config = self.llm()
+        if not config.configured:
+            raise PipelineConfigError(f"{config.key_variable} is required to break down an uncached SOW.")
         try:
-            return create_anthropic_client(key, timeout_seconds=self.timeout_seconds)
+            return config.client(timeout_seconds=self.timeout_seconds)
         except (ValueError, RuntimeError) as exc:
             raise PipelineConfigError(str(exc)) from exc
 
@@ -149,6 +163,7 @@ class Repository:
     ssh_url: str
     default_branch: str
     empty: bool = False
+    clone_url: str = ""  # HTTPS; used when HORIZON_GIT_CLONE_PROTOCOL=https
 
     @property
     def slug(self) -> str:
@@ -240,6 +255,7 @@ def run_git(
     *,
     timeout: float,
     check: bool = True,
+    env: Mapping[str, str] | None = None,
 ) -> GitResult:
     """Run one git command and decode its output defensively.
 
@@ -253,7 +269,7 @@ def run_git(
             ["git", *args],
             capture_output=True,
             timeout=timeout,
-            env={**os.environ, **_GIT_ENV},
+            env={**os.environ, **_GIT_ENV, **(env or {})},
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
@@ -305,10 +321,10 @@ class GiteaClient(ConfigurableResource):
         resolved_name = str(payload.get("name") or name)
 
         ssh_url = str(payload.get("ssh_url") or "")
-        if not ssh_url:
+        clone_url = str(payload.get("clone_url") or "")
+        if not ssh_url and not clone_url:
             raise GiteaError(
-                f"{resolved_org}/{resolved_name} has no ssh_url. Blame clones over "
-                "SSH; git-over-HTTP is disabled on this deployment."
+                f"{resolved_org}/{resolved_name} has neither an ssh_url nor a clone_url to clone from."
             )
 
         default_branch = str(payload.get("default_branch") or "")
@@ -324,6 +340,7 @@ class GiteaClient(ConfigurableResource):
             ssh_url=ssh_url,
             default_branch=default_branch,
             empty=bool(payload.get("empty", False)),
+            clone_url=clone_url,
         )
 
     def get_pull_request_reviews(
@@ -1302,6 +1319,28 @@ class GitWorkspace(ConfigurableResource):
     keep_clones: bool = False
     clone_timeout_seconds: float = 900.0
     blame_timeout_seconds: float = 300.0
+    # HORIZON_GIT_CLONE_PROTOCOL: "ssh" (default; needs the host's SSH key) or "https"
+    # (authenticates with the Gitea API token, sent as a header through git's
+    # environment config so it never appears in argv, errors, logs or the clone's remote).
+    clone_protocol: str = "ssh"
+    https_token: str | None = None
+
+    def clone_source(self, repository: Repository) -> tuple[str, dict[str, str]]:
+        protocol = (self.clone_protocol or "ssh").strip().lower()
+        if protocol == "ssh":
+            if not repository.ssh_url:
+                raise GitCommandError(f"{repository.slug} has no ssh_url; set HORIZON_GIT_CLONE_PROTOCOL=https.")
+            return repository.ssh_url, {}
+        if protocol != "https":
+            raise PipelineConfigError("HORIZON_GIT_CLONE_PROTOCOL must be 'ssh' or 'https'.")
+        if not repository.clone_url.startswith("https://"):
+            raise GitCommandError(f"{repository.slug} has no https clone_url.")
+        env = {"GIT_TERMINAL_PROMPT": "0"}
+        token = (self.https_token or "").strip()
+        if token:
+            env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
+                        "GIT_CONFIG_VALUE_0": f"Authorization: token {token}"})
+        return repository.clone_url, env
 
     def resolve_root(self) -> Path:
         """Where clones and captures live.
@@ -1353,6 +1392,7 @@ class GitWorkspace(ConfigurableResource):
         clones.mkdir(parents=True, exist_ok=True)
         destination = clones / f"{_path_safe(repository.slug)}-{uuid4().hex[:8]}"
 
+        url, auth_env = self.clone_source(repository)
         try:
             run_git(
                 [
@@ -1362,10 +1402,11 @@ class GitWorkspace(ConfigurableResource):
                     "--single-branch",
                     "--branch",
                     repository.default_branch,
-                    repository.ssh_url,
+                    url,
                     str(destination),
                 ],
                 timeout=self.clone_timeout_seconds,
+                env=auth_env,
             )
         except Exception:
             shutil.rmtree(destination, ignore_errors=True)
@@ -1446,6 +1487,14 @@ def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
     )
 
 
+def _llm_resource(resolved: PipelineSettings) -> SowBreakdownClient:
+    from .llm import llm_config
+
+    config = llm_config(resolved)
+    return SowBreakdownClient(api_key=config.api_key or None, model_name=config.model,
+                              provider=config.provider, fallback_models=",".join(config.fallback_models))
+
+
 def build_resources(
     settings: PipelineSettings | None = None,
 ) -> dict[str, ConfigurableResource]:
@@ -1468,11 +1517,9 @@ def build_resources(
             api_token=resolved.authentik_api_token,
         ),
         "peopleportal": _roster_resource(resolved),
-        "breakdown_client": SowBreakdownClient(
-            api_key=resolved.anthropic_api_key,
-            model_name=resolved.anthropic_model,
-        ),
-        "workspace": GitWorkspace(),
+        "breakdown_client": _llm_resource(resolved),
+        "workspace": GitWorkspace(clone_protocol=resolved.git_clone_protocol,
+                                  https_token=resolved.gitea_api_token),
         "postgres": PostgresResource(database_url=resolved.database_url,
                                       blame_line_retention_runs=resolved.blame_line_retention_runs),
     }

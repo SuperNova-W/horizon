@@ -27,6 +27,7 @@ python3.11 -m venv .venv
 .venv/bin/python -m pip install -e ".[test,pipeline,orchestration]"
 (cd server && ../.venv/bin/python -m pip install -r requirements-dev.txt)  # resolves -e .. from server/
 cp .env.example .env          # fill in locally; never commit it
+# Blame clones over SSH by default; HORIZON_GIT_CLONE_PROTOCOL=https uses the Gitea token instead.
 (cd webui && npm ci)
 ```
 
@@ -57,6 +58,25 @@ cd ../webui && npm test && npm run lint && npm run build    # web: 205 tests
 
 The Nx `project.json` files are kept so the folder still works if it is copied back into TechOps.
 Nothing here needs Nx.
+
+## LLM provider
+
+Model calls (SOW breakdown, PR matching, findings, ranking explanations and lead matching) go
+through `pipeline/llm.py`. `HORIZON_LLM_PROVIDER` picks the provider, and no code changes when it
+does:
+
+| Setting | Claude (default) | Gemini (initial testing) |
+|---|---|---|
+| `HORIZON_LLM_PROVIDER` | `anthropic` | `gemini` |
+| Key | `ANTHROPIC_API_KEY` | `GEMINI_API_KEY` |
+| Model | `HORIZON_ANTHROPIC_MODEL` | `HORIZON_GEMINI_MODEL`, plus `HORIZON_GEMINI_FALLBACK_MODELS` |
+
+- **Gemini fallback.** When the main model stays overloaded or its daily quota is spent, the
+  fallback model answers. Results record the model that actually answered.
+- **Explanation cache.** Cached explanations are reused only within the same model family, so
+  switching provider regenerates them.
+- **SOW breakdowns are kept.** Cached breakdowns are reused across providers, so task keys stay
+  stable for the PR matches that reference them.
 
 ## Team
 

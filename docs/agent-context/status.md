@@ -1,3 +1,25 @@
+## Pluggable LLM provider and a full Gemini run — 2026-12-03
+
+- **Pluggable LLM.** `HORIZON_LLM_PROVIDER` (`anthropic` by default, or `gemini`) picks who answers
+  every model call. Gemini runs behind the same `messages.create` surface as Claude, so no call
+  site changed. Claude stays the target; switching back is one setting.
+- **Gemini models.** `gemini-3.8-flash` is the main model and `gemini-3.5-flash-lite` the fallback.
+  Pro models have no quota on the current key.
+- **HTTPS clones.** `HORIZON_GIT_CLONE_PROTOCOL=https` clones with the Gitea token, kept out of
+  argv and logs. The club's Gitea now allows git over HTTPS.
+- **Live run.** The full pipeline ran on live Gitea data (6 repositories, 6 SOWs) into a local
+  database, with Gemini for every model call. The roster was replayed from the Nov 15 export,
+  because the Authentik token has expired, People Portal's T3.1 endpoint is not deployed and the
+  test Supabase project rejects logins (likely paused).
+- **Results.** Every stage succeeded. Gemini broke the SOWs into 33 tasks, where Claude found 72 on
+  Nov 15. All 96 member explanations were generated, and lead matching extracted skills correctly.
+- **Gemini quirks.**
+  - Its AUTO tool mode returned malformed arguments, so Anthropic's `auto` maps to Gemini's
+    VALIDATED mode.
+  - Per-minute 429s are waited out on the same model; a spent daily quota moves to the fallback.
+- **Before switching to Claude.** The Nov 15 run saw `claude-sonnet-5-5` reject forced
+  `tool_choice`, and used `claude-sonnet-4-6` instead. Recheck this when moving back to Claude.
+
 ## Standalone repository and full team integration — 2026-11-28
 
 Horizon now lives in its own private repository, `SuperNova-W/horizon`. It was extracted from

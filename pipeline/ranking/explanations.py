@@ -203,3 +203,9 @@ def make_client(api_key: str | None, timeout_seconds: float = 120.0):
     from anthropic import Anthropic
 
     return Anthropic(api_key=api_key.strip(), timeout=timeout_seconds, max_retries=0)
+
+
+def make_llm_client(config, timeout_seconds: float = 120.0):
+    """The configured provider's client (pipeline/llm.py), or None when it has no key."""
+
+    return config.client_or_none(timeout_seconds=timeout_seconds)

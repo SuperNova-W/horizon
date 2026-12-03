@@ -414,8 +414,10 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                 system, messages = build_messages(file_name=file_name, content_type=content_type,
                     content=path.read_bytes(), project_name=project_name, window_start=window_start,
                     window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date())
+                used_models: list[str] = []
                 result, raw = structured_call(breakdown_client.client(), model=model, messages=messages,
-                    system=system, window_start=window_start, window_end=window_end)
+                    system=system, window_start=window_start, window_end=window_end, used_models=used_models)
+                answered_model = used_models[-1] if used_models else model  # a fallback model may have answered
                 task_records = []
                 all_warnings = list(result.warnings)
                 for order, task in enumerate(result.tasks):
@@ -431,7 +433,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                        VALUES (%s,%s,%s,%s,%s,%s,'complete')
                        ON CONFLICT (sow_id,sha256,prompt_version) WHERE status='complete' DO NOTHING
                        RETURNING breakdown_id""",
-                    (sow_id, sha256, model, PROMPT_VERSION, Jsonb(all_warnings), Jsonb(raw)),
+                    (sow_id, sha256, answered_model, PROMPT_VERSION, Jsonb(all_warnings), Jsonb(raw)),
                 ).fetchone()
                 if inserted:
                     inserted_sow = True

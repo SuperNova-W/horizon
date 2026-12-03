@@ -46,15 +46,28 @@ def test_explanations_are_stored_and_published_into_the_document(ranking_postgre
 
 def test_an_unchanged_input_reuses_the_earlier_explanation(ranking_postgres):
     first = _scored(ranking_postgres, "dagster-a")
-    explain_run(FakeContext(), first, ranking_postgres, FakeClient(*[_answer() for _ in range(4)]), "m")
+    explain_run(FakeContext(), first, ranking_postgres, FakeClient(*[_answer() for _ in range(4)]), "claude-sonnet-5-5")
     _publish(FakeContext(), first, ranking_postgres)
     second = _scored(ranking_postgres, "dagster-b")
     client = FakeClient()
     context = FakeContext()
 
-    explain_run(context, second, ranking_postgres, client, "m")
+    explain_run(context, second, ranking_postgres, client, "claude-sonnet-5-5")
 
     assert client.calls == [] and context.metadata["explanations"].data == {"cached": 4}
+
+
+def test_switching_llm_provider_regenerates_instead_of_reusing(ranking_postgres):
+    first = _scored(ranking_postgres, "dagster-a")
+    explain_run(FakeContext(), first, ranking_postgres, FakeClient(*[_answer() for _ in range(4)]), "claude-sonnet-5-5")
+    _publish(FakeContext(), first, ranking_postgres)
+    second = _scored(ranking_postgres, "dagster-b")
+    client = FakeClient(*[_answer() for _ in range(4)])
+    context = FakeContext()
+
+    explain_run(context, second, ranking_postgres, client, "gemini-3.8-flash")  # HORIZON_LLM_PROVIDER=gemini
+
+    assert len(client.calls) == 4 and context.metadata["explanations"].data == {"generated": 4}
 
 
 def test_without_a_client_every_member_gets_the_fallback(ranking_postgres):

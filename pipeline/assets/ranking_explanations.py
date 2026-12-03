@@ -7,6 +7,7 @@ from dagster import AssetExecutionContext, Failure, MetadataValue, asset
 from psycopg.types.json import Jsonb
 
 from ..config import get_pipeline_settings
+from ..llm import llm_config
 from ..ranking import explanations, score_store, store
 from ..storage import PostgresResource
 from .ranking import RankingRun, _run_rubric
@@ -31,21 +32,27 @@ def member_explanations(
 ) -> int:
     del member_scores
     settings = get_pipeline_settings()
-    client = explanations.make_client(settings.anthropic_api_key)
-    return explain_run(context, ranking_run, postgres, client, settings.anthropic_model)
+    config = llm_config(settings)  # HORIZON_LLM_PROVIDER picks Claude or Gemini
+    client = explanations.make_llm_client(config)
+    return explain_run(context, ranking_run, postgres, client, config.model)
 
 
-def _cached(connection, sha: str):
-    """An earlier generated explanation of the same input; fallbacks are never reused."""
+def _cached(connection, sha: str, model: str):
+    """An earlier generated explanation of the same input from the same model family.
+
+    Fallbacks are never reused. The family (``claude``, ``gemini``) keeps a
+    provider switch (HORIZON_LLM_PROVIDER) from reusing the other provider's text.
+    """
 
     row = connection.execute(
         """
         SELECT explanation FROM horizon_ranking.member_scores
         WHERE input_sha256 = %s AND prompt_version = %s
           AND (explanation->>'generated')::boolean
+          AND split_part(explanation_model, '-', 1) = split_part(%s, '-', 1)
         LIMIT 1
         """,
-        (sha, explanations.PROMPT_VERSION),
+        (sha, explanations.PROMPT_VERSION, model),
     ).fetchone()
     return row[0] if row else None
 
@@ -72,7 +79,7 @@ def explain_run(context, ranking_run: RankingRun, postgres: PostgresResource, cl
                 group_sizes[member.comparison_group],
             )
             sha = explanations.input_sha256(data)
-            work.append((key, data, sha, _cached(connection, sha)))
+            work.append((key, data, sha, _cached(connection, sha, model)))
 
     # The API calls run outside any transaction so no row stays locked meanwhile.
     fresh = explanations.explain_all(client, model, [data for _, data, _, cached in work if cached is None])

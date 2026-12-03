@@ -24,7 +24,7 @@ def test_extraction_uses_forced_tool_and_returns_editable_lists(monkeypatch):
             calls.append(kwargs)
             return SimpleNamespace(content=[SimpleNamespace(type="tool_use", input={"skills": ["Python"], "domains": ["healthcare"]})])
 
-    monkeypatch.setattr("app.lead_matching.create_anthropic_client", lambda *args, **kwargs: SimpleNamespace(messages=Messages()))
+    monkeypatch.setattr("pipeline.anthropic_factory.create_anthropic_client", lambda *args, **kwargs: SimpleNamespace(messages=Messages()))
     app = create_app(Settings(_env_file=None, anthropic_api_key="test-key", api_database_url=None))
     with TestClient(app) as client:
         response = client.post("/api/v1/lead-matching", json={"sowText": "Use Python."})
@@ -32,6 +32,28 @@ def test_extraction_uses_forced_tool_and_returns_editable_lists(monkeypatch):
     assert response.json() == {"skills": ["Python"], "domains": ["healthcare"]}
     assert calls[0]["tool_choice"] == {"type": "tool", "name": "extract_sow_requirements"}
     assert calls[0]["max_tokens"] == 1200
+
+
+def test_extraction_follows_the_configured_llm_provider(monkeypatch):
+    for name in ("HORIZON_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "HORIZON_LLM_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    built = []
+
+    class FakeGemini:
+        def __init__(self, api_key, **options):
+            built.append((api_key, options))
+            self.messages = SimpleNamespace(create=lambda **kwargs: SimpleNamespace(
+                content=[SimpleNamespace(type="tool_use", input={"skills": ["Go"], "domains": ["fintech"]})]))
+
+    monkeypatch.setattr("pipeline.llm.GeminiClient", FakeGemini)
+    monkeypatch.setattr("pipeline.anthropic_factory.create_anthropic_client",
+                        lambda *args, **kwargs: pytest.fail("the Anthropic client must not be built"))
+    app = create_app(Settings(_env_file=None, api_database_url=None, HORIZON_LLM_PROVIDER="gemini",
+                              GEMINI_API_KEY="g-key", anthropic_api_key="unused"))
+    with TestClient(app) as client:
+        response = client.post("/api/v1/lead-matching", json={"sowText": "Use Go."})
+    assert response.status_code == 200 and response.json() == {"skills": ["Go"], "domains": ["fintech"]}
+    assert built[0][0] == "g-key" and built[0][1]["fallback_models"] == ("gemini-3.5-flash-lite",)
 
 
 def test_extraction_missing_provider_is_sanitized(monkeypatch):
@@ -51,7 +73,7 @@ def test_extraction_rejects_bounded_output_before_response(monkeypatch):
         def create(self, **kwargs):
             return SimpleNamespace(content=[SimpleNamespace(type="tool_use", input={"skills": ["x" * 121], "domains": []})])
 
-    monkeypatch.setattr("app.lead_matching.create_anthropic_client", lambda *args, **kwargs: SimpleNamespace(messages=Messages()))
+    monkeypatch.setattr("pipeline.anthropic_factory.create_anthropic_client", lambda *args, **kwargs: SimpleNamespace(messages=Messages()))
     app = create_app(Settings(_env_file=None, anthropic_api_key="test-key", api_database_url=None))
     with TestClient(app) as client:
         response = client.post("/api/v1/lead-matching", json={"sowText": "private statement"})
@@ -74,7 +96,7 @@ def test_cancelled_extraction_holds_provider_slot_until_worker_exits(monkeypatch
             finished.set()
             return SimpleNamespace(content=[SimpleNamespace(type="tool_use", input={"skills": [], "domains": []})])
 
-    monkeypatch.setattr("app.lead_matching.create_anthropic_client", lambda *args, **kwargs: SimpleNamespace(messages=Messages()))
+    monkeypatch.setattr("pipeline.anthropic_factory.create_anthropic_client", lambda *args, **kwargs: SimpleNamespace(messages=Messages()))
     settings = Settings(_env_file=None, anthropic_api_key="test-key", api_database_url=None)
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
 

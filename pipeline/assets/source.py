@@ -28,9 +28,10 @@ REPOSITORY_SCHEMA = table_schema_from(
     {
         "org": ("string", "Gitea organization, as Gitea spells it."),
         "name": ("string", "Repository name, as Gitea spells it."),
-        "ssh_url": ("string", "Clone URL blame runs against; git-over-HTTP is disabled here."),
+        "ssh_url": ("string", "SSH clone URL, used when HORIZON_GIT_CLONE_PROTOCOL=ssh (the default)."),
         "default_branch": ("string", "Branch blamed -- the only branch blame can see."),
         "empty": ("bool", "Gitea reports no commits, so there is nothing to blame."),
+        "clone_url": ("string", "HTTPS clone URL, used when HORIZON_GIT_CLONE_PROTOCOL=https."),
     },
 )
 

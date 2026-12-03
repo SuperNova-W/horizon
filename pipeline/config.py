@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 
+from typing import Literal
+
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -99,6 +101,35 @@ class PipelineSettings(BaseSettings):
         default="claude-sonnet-5-5",
         validation_alias=AliasChoices("HORIZON_ANTHROPIC_MODEL"),
         description="Model for T4.6 ranking explanations and T5.3 SOW breakdowns.",
+    )
+    git_clone_protocol: Literal["ssh", "https"] = Field(
+        default="ssh",
+        validation_alias=AliasChoices("HORIZON_GIT_CLONE_PROTOCOL"),
+        description=("How blame clones repositories: ssh (the host's SSH key) or https (the Gitea "
+                     "API token, passed through git's environment, never the URL)."),
+    )
+    llm_provider: Literal["anthropic", "gemini"] = Field(
+        default="anthropic",
+        validation_alias=AliasChoices("HORIZON_LLM_PROVIDER"),
+        description=("Which LLM answers every model call (explanations, SOW breakdown, PR matching, "
+                     "findings): anthropic (Claude) or gemini. See pipeline/llm.py."),
+    )
+    gemini_api_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("GEMINI_API_KEY", "HORIZON_GEMINI_API_KEY", "GOOGLE_API_KEY"),
+        description="Gemini API key, used when HORIZON_LLM_PROVIDER=gemini.",
+    )
+    gemini_model: str = Field(
+        default="gemini-3.8-flash",
+        validation_alias=AliasChoices("HORIZON_GEMINI_MODEL"),
+        description="Gemini model, used when HORIZON_LLM_PROVIDER=gemini.",
+    )
+    gemini_fallback_models: str = Field(
+        default="gemini-3.5-flash-lite",
+        validation_alias=AliasChoices("HORIZON_GEMINI_FALLBACK_MODELS"),
+        description=("Comma-separated Gemini models tried in order when the main model stays "
+                     "overloaded or its quota is spent. Results record the model that answered."),
     )
     blame_line_retention_runs: int = Field(
         default=1,

@@ -209,14 +209,18 @@ def build_messages(*, file_name: str, content_type: str, content: bytes, project
     return instructions, [{"role": "user", "content": user}]
 
 
-def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], system: str, window_start: date, window_end: date) -> tuple[Breakdown, dict[str, Any]]:
+def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], system: str, window_start: date, window_end: date,
+                    used_models: list[str] | None = None) -> tuple[Breakdown, dict[str, Any]]:
+    """``used_models``, when given, collects the model that actually answered each attempt."""
     last_error: Exception | None = None
     for attempt in range(2):
         response = client.messages.create(model=model, max_tokens=8192, system=system, messages=messages, tools=[tool_spec()], tool_choice={"type": "tool", "name": "sow_breakdown"})
+        if used_models is not None:
+            used_models.append(str(getattr(response, "model", None) or model))
         blocks = getattr(response, "content", [])
         raw = next((item.input for item in blocks if getattr(item, "type", None) == "tool_use" and getattr(item, "name", None) == "sow_breakdown"), None)
         if raw is None:
-            last_error = ValueError("Claude response omitted the required sow_breakdown tool result")
+            last_error = ValueError("The model response omitted the required sow_breakdown tool result")
         else:
             try:
                 return Breakdown.model_validate(raw).validate_window(window_start, window_end), raw
@@ -224,4 +228,4 @@ def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], 
                 last_error = exc
         if attempt == 0:
             messages = [*messages, {"role": "assistant", "content": "The prior structured result was invalid. Retry once and correct every schema and date error."}]
-    raise ValueError("Claude returned invalid SOW breakdown after one retry.") from last_error
+    raise ValueError("The model returned an invalid SOW breakdown after one retry.") from last_error
