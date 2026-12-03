@@ -1,3 +1,20 @@
+## Four-day GitHub Actions pipeline — 2026-12-03
+
+- User requested an automatic pipeline refresh every four days at 11:59 p.m. New York time,
+  using People Portal's service API. `.github/workflows/pipeline.yml` ticks daily in
+  `America/New_York`; its date gate starts December 7, 2026 and preserves the interval across
+  months, years and DST. Manual dispatch defaults to read-only prerequisite checks.
+- `pipeline/automation.py` reuses the existing source, per-repository, project and ranking jobs.
+  It verifies this execution's repository manifests and logical publication ledgers; repository
+  freshness is evaluated after fanout. ERROR checks stop publication, WARN checks remain warnings,
+  and scheduled repository runs omit blame pruning. No daemon or app hosting is needed.
+- 30 focused tests and all four real Dagster job configurations validated. Working local Gitea
+  and Gemini credentials and the existing database connection were copied into encrypted Actions
+  secrets. Live verification still needs People Portal service credentials, a working Authentik
+  token and reachable database access. No live full-pipeline run was started.
+- Only the scheduling files are prepared for publication; other uncommitted application work
+  remains local. See `docs/github-actions.md` for variables, secrets and manual checks.
+
 ## Pluggable LLM provider and a full Gemini run — 2026-12-03
 
 - **Pluggable LLM.** `HORIZON_LLM_PROVIDER` (`anthropic` by default, or `gemini`) picks who answers

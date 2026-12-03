@@ -39,6 +39,8 @@ DAGSTER_HOME=$PWD/.dagster .venv/bin/dagster dev -m pipeline.definitions   # pip
 (cd webui && npm run dev)
 ```
 
+For the four-day GitHub Actions pipeline schedule, see [the setup guide](docs/github-actions.md).
+
 ## Test
 
 Database tests run only against registered throwaway local databases (see
