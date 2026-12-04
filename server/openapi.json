@@ -2348,6 +2348,16 @@
             },
             "type": "array",
             "title": "Findings"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -3918,6 +3928,73 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ProjectActivity": {
+        "properties": {
+          "openPrs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openprs"
+          },
+          "oldestPrDays": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldestprdays"
+          },
+          "branchesAhead": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branchesahead"
+          },
+          "openIssues": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openissues"
+          },
+          "sourceAsOf": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceasof"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProjectActivity"
       }
     }
   }

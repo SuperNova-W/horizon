@@ -19,7 +19,7 @@ from ..monitoring import SOURCE_RETRY_POLICY
 from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from ..storage import PostgresResource
-from ..academic_calendar import schedule_window
+from ..academic_calendar import schedule_window, teaching_weeks
 from ..academic_calendar import semester as academic_semester
 from .sow_breakdown import schedule_tasks
 from .sow_breakdown import (
@@ -421,10 +421,12 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                 system, messages = build_messages(file_name=file_name, content_type=content_type,
                     content=path.read_bytes(), project_name=project_name, window_start=window_start,
                     window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date(),
-                    calendar=term.describe() if term is not None else None, schedule_window=pace_window)
+                    calendar=term.describe() if term is not None else None, schedule_window=pace_window,
+                    weeks=teaching_weeks(term, pace_window) if term is not None else None)
                 used_models: list[str] = []
                 result, raw = structured_call(breakdown_client.client(), model=model, messages=messages,
-                    system=system, window_start=window_start, window_end=window_end, used_models=used_models)
+                    system=system, window_start=window_start, window_end=window_end, used_models=used_models,
+                    term=term, pace_window=pace_window)
                 answered_model = used_models[-1] if used_models else model  # a fallback model may have answered
                 task_records = []
                 all_warnings = list(result.warnings)

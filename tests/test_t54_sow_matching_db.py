@@ -181,12 +181,12 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         first_selected=_selected_tasks(conn,result.output_for_node("horizon_projects__project_run"))
         assert [task["task_key"] for task in first_selected]==["API-1","DOC-2"]
     first_breakdown_calls=len([call for call in claude.messages.calls if call["tools"][0]["name"]=="sow_breakdown"])
-    assert first_breakdown_calls==1
+    assert first_breakdown_calls==2  # The short plan receives one teaching-week coverage retry.
     with DagsterInstance.ephemeral() as repeat_instance:
         cached_result=materialize(ASSETS,resources=resources,run_config=run_config,
                                   instance=repeat_instance,raise_on_error=False)
     assert cached_result.success,cached_result.all_events
-    assert len([call for call in claude.messages.calls if call["tools"][0]["name"]=="sow_breakdown"])==1
+    assert len([call for call in claude.messages.calls if call["tools"][0]["name"]=="sow_breakdown"])==first_breakdown_calls
     cached_task_event=next(event for event in cached_result.get_asset_materialization_events()
                            if event.asset_key.to_user_string()=="horizon_projects/sow_tasks")
     cached_metadata=cached_task_event.event_specific_data.materialization.metadata
@@ -237,7 +237,7 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
     with pytest.raises(Failure,match="different run/task snapshot"):
         sow_task_status.op.compute_fn.decorated_fn(_context(run_id),prior_record,{"tasks":2},missing_provenance,
                                                     PostgresResource(database_url=url))
-    assert len([c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_breakdown"])==1
+    assert len([c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_breakdown"])==first_breakdown_calls
     matching_calls=[c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_match"][:2]
     assert len(matching_calls)==2
     materialized_matches=next(event for event in result.get_asset_materialization_events()

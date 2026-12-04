@@ -100,6 +100,8 @@ function parseSummary(value: unknown) {
 
 export type ProjectSummary = ReturnType<typeof parseSummary>
 export type ProjectMeta = ReturnType<typeof parseMeta>
+export type RiskFlag = ReturnType<typeof parseRisk>
+export type Finding = ReturnType<typeof parseFinding>
 
 function parseMetricSeries(value: unknown) {
   const metrics = object(value)

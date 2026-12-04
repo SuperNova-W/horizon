@@ -1035,7 +1035,7 @@ Owner: Arshia & Vishal
 
 - [T5.1](#t51-project-health-rubric-blocked-on-a-decision) Project health rubric (blocked on a decision)
 - [T5.2](#t52-sow-upload-and-horizon-sow-api-in-people-portal) SOW upload and Horizon SOW API in People Portal
-- [T5.3](#t53-sow-ingestion-and-claude-task-breakdown) SOW ingestion and Claude task breakdown (2026-12-03: `sow-breakdown-v3` adds a recommended pace on the UMD calendar; see docs/project-health-rubric.md)
+- [T5.3](#t53-sow-ingestion-and-claude-task-breakdown) SOW ingestion and Claude task breakdown (2026-12-03: `sow-breakdown-v3` adds a recommended pace on the UMD calendar; see docs/project-health-rubric.md. `sow-breakdown-v4` asks for detailed, week-sized tasks with at least one task due in every teaching week)
 - [T5.4](#t54-match-pull-requests-to-sow-tasks-task-status-and-owners) Match pull requests to SOW tasks, task status and owners
 - [T5.5](#t55-engineering-flow-metrics-per-project) Engineering flow metrics per project
 - [T5.6](#t56-review-quality-metrics-per-project) Review quality metrics per project
@@ -1460,7 +1460,7 @@ horizon_projects.sow_findings (
 
 #### Build
 - Input to Claude: the task list with this run's status, evidence state and due dates; this run's risk flags (T5.8); PRs merged in the last 14 days that matched no task. Forced tool output with the fields above (task keys and PR numbers, mapped back to ids in code; drop any reference that does not exist).
-- Prompt `horizon/pipeline/projects/prompts/sow_findings_v1.md`: every finding must cite at least one task or PR, use cautious language ("no matching PR found" not "not done"), at most 5 findings, at most 50 words each.
+- Prompt `horizon/pipeline/projects/prompts/sow_findings_v1.md`: every finding must cite at least one task or PR, use cautious language ("no matching PR found" not "not done"), at most 5 findings, at most 50 words each. (2026-12-03: `sow-findings-v2` also names tasks by title in summaries, never by task key; keys stay in `task_keys`.)
 - Asset `sow_findings`.
 
 #### T5.9 staged implementation contract

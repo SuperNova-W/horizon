@@ -150,6 +150,14 @@ class ProjectFinding(ProjectContract):
     )
 
 
+class ProjectActivity(ProjectContract):
+    open_prs: StrictInt | None = Field(default=None, alias="openPrs", ge=0)
+    oldest_pr_days: StrictInt | None = Field(default=None, alias="oldestPrDays", ge=0)
+    branches_ahead: StrictInt | None = Field(default=None, alias="branchesAhead", ge=0)
+    open_issues: StrictInt | None = Field(default=None, alias="openIssues", ge=0)
+    source_as_of: AwareDatetime | None = Field(default=None, alias="sourceAsOf")
+
+
 class ProjectDetailDocument(ProjectContract):
     run_id: str = Field(alias="runId", min_length=1)
     as_of: AwareDatetime = Field(alias="asOf")
@@ -160,6 +168,7 @@ class ProjectDetailDocument(ProjectContract):
     health: ProjectHealth
     risk_flags: list[ProjectRiskFlag] = Field(alias="riskFlags")
     findings: list[ProjectFinding]
+    activity: ProjectActivity | None = None
 
 
 class ProjectSow(ProjectContract):

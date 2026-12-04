@@ -169,9 +169,20 @@ def test_findings_snapshot_distinguishes_complete_zero_from_proven_no_sow():
         "source_runs": {"club/repo": "source-run"}, "input_sha256": "a" * 64,
         "findings_rows_sha256": "b" * 64, "project_counts": {"p1": 0, "p2": 0}}
     result = SowFindingsSnapshot(**(common | {"project_states": {"p1": "complete", "p2": "no_sow"}}))
-    assert PROMPT_VERSION == "sow-findings-v1"
+    assert PROMPT_VERSION == "sow-findings-v2"
     assert result.project_counts == {"p1": 0, "p2": 0}
     assert result.project_states != {"p1": "no_sow", "p2": "no_sow"}
     with pytest.raises(ValueError):
         SowFindingsSnapshot(**(common | {"project_states": {"p1": "no_sow", "p2": "complete"},
                                         "project_counts": {"p1": 1, "p2": 0}}))
+
+
+def test_prompt_v2_names_tasks_by_title_and_keeps_keys_in_citations():
+    from pipeline.projects.sow_findings import PROMPT_PATH
+
+    assert PROMPT_PATH.name == "sow_findings_v2.md"
+    prompt = " ".join(PROMPT_PATH.read_text().split())
+    assert "Name tasks by their title in every summary" in prompt
+    assert "Never write a task key" in prompt
+    assert "Task keys belong only in the task_keys citation field" in prompt
+    assert "at most 50 words" in prompt and "no more than five findings" in prompt  # v1 rules kept

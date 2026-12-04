@@ -10,6 +10,7 @@ from ..storage import PostgresResource
 from .analysis_contracts import ProjectRiskSnapshot, canonical_json, canonical_sha256, risk_rows_digest
 from .assets import ProjectRun, _selected_tasks
 from .read_models import ProjectDetailDocument
+from .activity import freeze_project_activity
 from .risk import RULES_VERSION, calculate_flags, latest_complete_review_medians, local_today
 from .sow_breakdown import PROMPT_VERSION as SOW_BREAKDOWN_PROMPT_VERSION
 from .run_metrics import FLOW_METRIC_KEYS, REVIEW_METRIC_KEYS, weeks_for
@@ -228,6 +229,8 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
             "timeline_task_facts":frozen_timeline_task_facts(connection,project_run),
             "override_attributions":override_attributions,
             "project_repositories":[list(row) for row in repo_rows],
+            "project_activity":freeze_project_activity(connection,project_pks,repo_rows,
+                project_run.season_type,project_run.season_year,project_run.as_of),
             "selected_matches":[list(row) for row in match_inputs],
             "matched_pr_facts":[list(row) for row in matched_pr_facts],
             "current_sow_documents":[list(row) for row in sow_docs],

@@ -107,3 +107,15 @@ def even_pace(term: Semester, window: tuple[date, date], count: int) -> list[dat
     if count <= 0 or not days:
         return []
     return [days[max(0, round((i + 1) * len(days) / count) - 1)] for i in range(count)]
+
+
+def teaching_weeks(term: Semester, window: tuple[date, date]) -> list[tuple[date, date]]:
+    """The window's teaching weeks, Monday to Sunday, as (first, last) teaching day of each.
+
+    A week counts when it has at least one teaching day in the window, so a short week
+    (Thanksgiving's Monday and Tuesday) still needs work, while a full break week does not.
+    """
+    weeks: dict[date, list[date]] = {}
+    for day in term.teaching_days(*window):
+        weeks.setdefault(day - timedelta(days=day.weekday()), []).append(day)
+    return [(days[0], days[-1]) for _, days in sorted(weeks.items())]

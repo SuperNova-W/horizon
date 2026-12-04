@@ -202,7 +202,7 @@ const detail = {
       findingId: 'finding-1',
       type: 'other',
       severity: 'info',
-      summary: 'More PRs merged this week.',
+      summary: 'More PRs merged this week (UI:1).',
       taskKeys: ['UI:1'],
       prRefs: [{ repository: 'beacon/web', number: 16 }],
       reviewStatus: 'open',
@@ -595,10 +595,11 @@ describe('published project pages', () => {
       'href', `/projects?run=${meta.runId}&offset=50&season=SPRING-2027`,
     )
     expect(await screen.findByRole('heading', { name: 'SOW progress' })).toBeInTheDocument()
-    expect(screen.getByText('Prepare the release').closest('details')).toHaveAttribute('open')
-    expect(screen.getByRole('region', { name: 'Risk flags' })).toHaveTextContent(
-      'warning · Two reviews are overdue.',
-    )
+    expect(within(screen.getByRole('complementary', { name: 'SOW timeline' })).getByText('Prepare the release').closest('details')).toHaveAttribute('open')
+    const flags = screen.getByRole('region', { name: 'Risk flags' })
+    expect(flags).toHaveTextContent('1 warning')
+    expect(within(flags).getByText('Review delay')).toBeInTheDocument()
+    expect(within(flags).getByText('Two reviews are overdue.')).toBeInTheDocument()
     const health = screen.getByRole('region', { name: 'Project health' })
     expect(health).toHaveTextContent('68/ 100At risk')
     expect(health).toHaveTextContent('Rubric coverage55%')
@@ -607,8 +608,14 @@ describe('published project pages', () => {
     expect(health).toHaveTextContent('Context')
     expect(health).toHaveTextContent('Ownership source unavailable.')
     expect(health).toHaveTextContent('Not scored: Insufficient source data.')
-    expect(screen.getByText('info · open')).toBeInTheDocument()
-    expect(screen.getByText('More PRs merged this week.')).toBeInTheDocument()
+    const findings = screen.getByRole('region', { name: 'Findings' })
+    expect(within(findings).getByText('Observation')).toBeInTheDocument()
+    expect(await within(findings).findByText('More PRs merged this week.')).toBeInTheDocument()
+    expect(within(findings).getByRole('link', { name: 'Prepare the release' })).toHaveAttribute(
+      'href', expect.stringContaining('#task-UI'),
+    )
+    expect(within(findings).getByText('PR #16')).toBeInTheDocument()
+    expect(findings).not.toHaveTextContent('UI:1')
     expect(screen.queryByText('not rendered')).not.toBeInTheDocument()
     const ownership = screen.getByRole('region', { name: 'Ownership' })
     expect(within(ownership).getByText('0')).toBeInTheDocument()

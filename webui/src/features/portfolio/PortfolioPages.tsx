@@ -33,6 +33,15 @@ const matches = (project: PortfolioProject, filter: string) =>
   project.status === filter ||
   (filter === 'attention' && ['watch', 'risk'].includes(project.status))
 const statuses: PortfolioStatus[] = ['clear', 'watch', 'risk', 'insufficient', 'no_code', 'no_sow']
+function emptyChangesMessage(
+  state: 'computed' | 'no_baseline' | 'unavailable' | undefined,
+): string {
+  if (state === 'computed') return 'No notable changes since last week.'
+  if (state === 'no_baseline')
+    return 'This is the first published week, so there is nothing to compare with yet.'
+  return 'Weekly changes appear after the next pipeline run publishes them.'
+}
+
 export function StatusBadge({ status }: { status: PortfolioStatus }) {
   return <span className={`portfolio-status status-${status}`}>{labels[status]}</span>
 }
@@ -233,7 +242,7 @@ export function PortfolioDashboard() {
             title="Activity snapshot"
             icon={Activity}
             tone="green"
-            description="Available read metrics, never inferred from a status."
+            description="Repository activity from the published pipeline snapshot."
           >
             <div className="activity-grid">
               {(
@@ -263,6 +272,16 @@ export function PortfolioDashboard() {
                         {known.length} / {projects.length} projects reporting; known values only
                       </small>
                     )}
+                    {value === null && (
+                      <small>
+                        {key === 'oldestPrDays' &&
+                        data &&
+                        projects.length > 0 &&
+                        projects.every((project) => project.openPrs === 0)
+                          ? 'No open PRs'
+                          : 'Not available in this snapshot'}
+                      </small>
+                    )}
                   </div>
                 )
               })}
@@ -286,13 +305,13 @@ export function PortfolioDashboard() {
         title="What Changed This Week"
         icon={PublicationStack}
         className="portfolio-weekly"
-        description="Published snapshot notes; not an automated assessment of real projects."
+        description="Computed by the weekly pipeline: health, SOW tasks and risks against last week's published snapshot, and PR activity against the week before."
       >
         <div className="weekly-changes">
           {data?.changes.length ? (
             data.changes.map((change) => <p key={change}>{change}</p>)
           ) : (
-            <p>Change summaries are unavailable until reviewed publications are connected.</p>
+            <p>{emptyChangesMessage(data?.changesState)}</p>
           )}
         </div>
       </Card>

@@ -2,11 +2,11 @@
 
 Everything comes from the current (or requested) projects publication: the T5.8
 health status, risk flags and the latest weekly flow metrics in each project's
-detail document. Fields the published data does not carry (oldest open PR,
-branches ahead, open issues) are null, never estimated.
+detail document, including source activity frozen by the pipeline.
 """
 from __future__ import annotations
 
+import logging
 from datetime import timezone
 from typing import Any
 
@@ -17,6 +17,8 @@ from .projects import (RESPONSE_OPTIONS, Cache, Database, RunQuery, SeasonOption
                        _json, _respond)
 
 router = APIRouter(prefix="/api/v1/portfolio")
+log = logging.getLogger(__name__)
+MAX_CHANGES = 12
 
 STATUS = {"on_track": "clear", "at_risk": "watch", "off_track": "risk", "insufficient_data": "insufficient"}
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
@@ -54,22 +56,54 @@ def portfolio_project(row: dict[str, Any], semester: str) -> dict[str, Any]:
         parts.append("SOW tracked" if row["has_sow"] else "No SOW yet")
     review_hours = _latest(series, "median_time_to_first_review_hours")
     open_prs = _latest(series, "open_prs_end_of_week")
+    activity = detail.get("activity")
     return {
         "id": row["project_pk"], "companyId": row["project_pk"], "company": row["friendly_name"],
         "name": row["friendly_name"], "semester": semester, "status": status,
         "summary": " · ".join(parts),
         "concerns": [f["message"] for f in flags if f.get("severity") in ("critical", "warning")][:3],
         "activityDays": None,
-        "openPrs": int(open_prs) if open_prs is not None else None,
+        "openPrs": activity.get("openPrs") if activity is not None else (int(open_prs) if open_prs is not None else None),
         "reviewLatencyDays": round(review_hours / 24, 1) if review_hours is not None else None,
-        "oldestPrDays": None,
-        "branchesAhead": None,
-        "openIssues": None,
+        "oldestPrDays": (activity or {}).get("oldestPrDays"),
+        "branchesAhead": (activity or {}).get("branchesAhead"),
+        "openIssues": (activity or {}).get("openIssues"),
     }
 
 
 def _validate(rows, run_id, as_of):
     return [dict(row) for row in rows]
+
+
+def weekly_change_lines(rows: list[dict[str, Any]]) -> tuple[list[str], str]:
+    """Dashboard lines and state from published change rows (notable rows plus one baseline row per project).
+
+    State is "unavailable" when the publication has no change rows (published before the stage
+    existed), "no_baseline" when no project had an earlier week to compare with, else "computed".
+    """
+    if not rows:
+        return [], "unavailable"
+    baselines = [row for row in rows if row["change_key"] == "baseline"]
+    notable = sorted((row for row in rows if row["notable"]),
+                     key=lambda row: (row["priority"], row["friendly_name"], row["project_pk"], row["change_key"]))
+    lines = [f"{row['friendly_name']}: {row['message']}" for row in notable[:MAX_CHANGES]]
+    if len(notable) > MAX_CHANGES:
+        lines.append(f"…and {len(notable) - MAX_CHANGES} more changes on the project pages.")
+    state = "no_baseline" if baselines and all(row["baseline_run_id"] is None for row in baselines) else "computed"
+    return lines, state
+
+
+async def _weekly_changes(request, database, cache, selection, run_id: str) -> tuple[list[str], str]:
+    """Never fails the portfolio: a missing table or a newer publication gives "unavailable"."""
+    try:
+        meta, rows = await _base(request, database, selection, cache, "project_weekly_changes",
+                                 lambda m: (m.run_id,), ("portfolio-changes",), _validate)
+    except Exception:  # noqa: BLE001 - the card is optional; the snapshot must still load
+        log.warning("weekly changes unavailable for run %s", run_id, exc_info=True)
+        return [], "unavailable"
+    if meta.run_id != run_id:
+        return [], "unavailable"
+    return weekly_change_lines(rows)
 
 
 @router.get("", responses=RESPONSE_OPTIONS)
@@ -83,11 +117,13 @@ async def portfolio(request: Request, database: Database, cache: Cache,
         semester = None
     projects = [portfolio_project(demo_fill.fill_portfolio_row(row), semester or "") for row in rows]
     meta_json = _json(meta)
+    changes, changes_state = await _weekly_changes(request, database, cache, selection, meta.run_id)
     payload = {
         "snapshotId": meta.run_id,
         "snapshots": [{"id": meta.run_id, "label": f"Published {meta.published_at.astimezone(timezone.utc):%b %d, %Y}"}],
         "projects": projects,
-        "changes": [],
+        "changes": changes,
+        "changesState": changes_state,
         "publication": {"state": "stale" if meta.stale else "current", "publishedAt": meta_json["publishedAt"],
                         "sourceAsOf": meta_json["asOf"], "publicationId": meta.run_id, "runId": meta.run_id},
     }

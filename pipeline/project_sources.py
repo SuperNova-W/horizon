@@ -167,6 +167,8 @@ class PullRequestSources:
     # org/repo -> (PR total Gitea reported, PR rows fetched)
     pull_request_totals: dict[str, tuple[int, int]] = field(default_factory=dict)
     retrieved_at: datetime | None = None
+    # org/repo -> dashboard counts fetched alongside this complete PR snapshot.
+    repository_activity: dict[str, dict[str, int | None]] = field(default_factory=dict)
 
 
 @lru_cache(maxsize=1)

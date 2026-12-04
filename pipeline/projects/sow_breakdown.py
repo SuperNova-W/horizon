@@ -12,8 +12,11 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
-PROMPT_VERSION = "sow-breakdown-v3"  # v3 (2026-12-03): adds a recommended pace on the UMD calendar
-PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v3.md"
+# v3 (2026-12-03): adds a recommended pace on the UMD calendar.
+# v4 (2026-12-03): detailed, week-sized tasks and at least one task due in every teaching week.
+PROMPT_VERSION = "sow-breakdown-v4"
+PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v4.md"
+MAX_OUTPUT_TOKENS = 16384  # a detailed task every week is about 15 to 25 tasks
 MAX_SOW_BYTES = 15 * 1024 * 1024
 
 
@@ -205,12 +208,17 @@ def tool_spec() -> dict[str, Any]:
 
 
 def build_messages(*, file_name: str, content_type: str, content: bytes, project_name: str, window_start: date, window_end: date, today: date,
-                   calendar: str | None = None, schedule_window: tuple[date, date] | None = None) -> tuple[str, list[dict[str, Any]]]:
+                   calendar: str | None = None, schedule_window: tuple[date, date] | None = None,
+                   weeks: list[tuple[date, date]] | None = None) -> tuple[str, list[dict[str, Any]]]:
     instructions = PROMPT_PATH.read_text()
     text = f"Project: {project_name}\nSemester window: {window_start} through {window_end}\nToday's date: {today}\n"
     if calendar and schedule_window:
         text += (f"\nUniversity of Maryland academic calendar:\n{calendar}\n"
                  f"Recommended pace window: {schedule_window[0]} through {schedule_window[1]}\n")
+    if weeks:
+        text += (f"\nTeaching weeks in the pace window ({len(weeks)}; each needs at least one task with its "
+                 "recommended_due_date inside it):\n"
+                 + "\n".join(f"Week {n}: {a:%a %b %d} to {b:%a %b %d}" for n, (a, b) in enumerate(weeks, 1)) + "\n")
     user: list[dict[str, Any]] = [{"type": "text", "text": text + "\nAnalyze the attached SOW."}]
     parsed = document_text(file_name, content_type, content)
     if parsed is None:
@@ -221,35 +229,61 @@ def build_messages(*, file_name: str, content_type: str, content: bytes, project
 
 
 def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], system: str, window_start: date, window_end: date,
-                    used_models: list[str] | None = None) -> tuple[Breakdown, dict[str, Any]]:
-    """``used_models``, when given, collects the model that actually answered each attempt."""
+                    used_models: list[str] | None = None, term: Any = None,
+                    pace_window: tuple[date, date] | None = None) -> tuple[Breakdown, dict[str, Any]]:
+    """``used_models``, when given, collects the model that actually answered each attempt.
+
+    An invalid result is retried once. With ``term`` and ``pace_window``, a valid plan that leaves
+    a teaching week without a task is also sent back once, naming the empty weeks; if the second
+    plan still leaves gaps it is kept with a warning, and ``schedule_tasks`` fills what it can.
+    """
+    from ..academic_calendar import teaching_weeks
+
     last_error: Exception | None = None
-    for attempt in range(2):
-        response = client.messages.create(model=model, max_tokens=8192, system=system, messages=messages, tools=[tool_spec()], tool_choice={"type": "tool", "name": "sow_breakdown"})
+    schema_retries, coverage_retries = 1, 1
+    while True:
+        response = client.messages.create(model=model, max_tokens=MAX_OUTPUT_TOKENS, system=system, messages=messages,
+                                          tools=[tool_spec()], tool_choice={"type": "tool", "name": "sow_breakdown"})
         if used_models is not None:
             used_models.append(str(getattr(response, "model", None) or model))
         blocks = getattr(response, "content", [])
-        raw = next((item.input for item in blocks if getattr(item, "type", None) == "tool_use" and getattr(item, "name", None) == "sow_breakdown"), None)
+        block = next((item for item in blocks if getattr(item, "type", None) == "tool_use" and getattr(item, "name", None) == "sow_breakdown"), None)
+        raw = block.input if block is not None else None
+        result = None
         if raw is None:
             last_error = ValueError("The model response omitted the required sow_breakdown tool result")
         else:
             try:
-                return Breakdown.model_validate(raw).validate_window(window_start, window_end), raw
+                result = Breakdown.model_validate(raw).validate_window(window_start, window_end)
             except Exception as exc:
                 last_error = exc
-        if attempt == 0:
+        if result is None:
+            if schema_retries == 0:
+                raise ValueError("The model returned an invalid SOW breakdown after one retry.") from last_error
+            schema_retries -= 1
             messages = [*messages, {"role": "assistant", "content": "The prior structured result was invalid. Retry once and correct every schema and date error."}]
-    raise ValueError("The model returned an invalid SOW breakdown after one retry.") from last_error
+            continue
+        empty = uncovered_weeks(result.tasks, term, pace_window) if term is not None and pace_window else []
+        if not empty:
+            return result, raw
+        if coverage_retries == 0:
+            result.warnings.append(f"The plan left {len(empty)} teaching week(s) without a task: "
+                                   + ", ".join(f"{a:%b %d}" for a, _ in empty) + ".")
+            return result, raw
+        coverage_retries -= 1
+        tool_id = getattr(block, "id", None) or "sow_breakdown_1"
+        feedback = (f"Not accepted: {len(empty)} teaching week(s) have no task due. Every teaching week needs at least "
+                    f"one task with its recommended_due_date inside it; you returned {len(result.tasks)} task(s) for "
+                    f"{len(teaching_weeks(term, pace_window))} weeks. Weeks without a task: "
+                    + "; ".join(f"{a:%a %b %d} to {b:%a %b %d}" for a, b in empty)
+                    + ". Return the complete breakdown again: split deliverables into their sequential steps and keep "
+                      "every description and acceptance criterion detailed.")
+        messages = [*messages,
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_id, "name": "sow_breakdown", "input": raw}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": True, "content": feedback}]}]
 
 
-def schedule_tasks(tasks: list[Task], term: Any, window: tuple[date, date]) -> list[tuple[date | None, str, str | None]]:
-    """Each task's effective (due_date, schedule_basis, schedule_note).
-
-    A date the SOW states (or that is anchored in it) always wins: basis "sow". Otherwise the
-    model's recommended date is followed, snapped onto a UMD teaching day inside the window;
-    a missing or out-of-window recommendation falls back to an even pace over the teaching days.
-    Without a known UMD semester, undated tasks stay undated.
-    """
+def _planned(tasks: list[Task], term: Any, window: tuple[date, date]) -> list[tuple[date | None, str, str | None]]:
     from ..academic_calendar import even_pace, to_teaching_day
 
     fallback = even_pace(term, window, len(tasks)) if term is not None else []
@@ -267,3 +301,50 @@ def schedule_tasks(tasks: list[Task], term: Any, window: tuple[date, date]) -> l
             scheduled.append((fallback[index] if fallback else None, "recommended_pace",
                               "Even pace over the semester's teaching days (no usable recommendation)."))
     return scheduled
+
+
+def _empty_weeks(dates: list[date | None], weeks: list[tuple[date, date]]) -> list[tuple[date, date]]:
+    return [week for week in weeks if not any(day is not None and week[0] <= day <= week[1] for day in dates)]
+
+
+def uncovered_weeks(tasks: list[Task], term: Any, window: tuple[date, date]) -> list[tuple[date, date]]:
+    """The teaching weeks in which the model's plan has no task due."""
+    from ..academic_calendar import teaching_weeks
+
+    return _empty_weeks([day for day, _, _ in _planned(tasks, term, window)], teaching_weeks(term, window))
+
+
+def schedule_tasks(tasks: list[Task], term: Any, window: tuple[date, date]) -> list[tuple[date | None, str, str | None]]:
+    """Each task's effective (due_date, schedule_basis, schedule_note).
+
+    A date the SOW states (or that is anchored in it) always wins: basis "sow". Otherwise the
+    model's recommended date is followed, snapped onto a UMD teaching day inside the window;
+    a missing or out-of-window recommendation falls back to an even pace over the teaching days.
+    Without a known UMD semester, undated tasks stay undated.
+
+    Every teaching week must have a task due. If the plan leaves one empty and there are enough
+    paced tasks, the paced tasks are re-spread in their planned order so each week the SOW's own
+    dates leave open gets at least one; a too-short plan is left as it is (its breakdown warns).
+    """
+    from ..academic_calendar import teaching_weeks
+
+    scheduled = _planned(tasks, term, window)
+    if term is None:
+        return scheduled
+    weeks = teaching_weeks(term, window)
+    if not _empty_weeks([day for day, _, _ in scheduled], weeks):
+        return scheduled
+    open_weeks = _empty_weeks([day for day, basis, _ in scheduled if basis == "sow"], weeks)
+    paced = sorted((i for i, (_, basis, _) in enumerate(scheduled) if basis == "recommended_pace"),
+                   key=lambda i: (scheduled[i][0] or window[1], i))
+    if not open_weeks or len(paced) < len(open_weeks):
+        return scheduled
+    moved = list(scheduled)
+    for position, index in enumerate(paced):
+        first, last = open_weeks[position * len(open_weeks) // len(paced)]
+        day, basis, note = scheduled[index]
+        if day is not None and first <= day <= last:
+            continue
+        reason = "Moved so every teaching week has a task due."
+        moved[index] = (last, basis, f"{note} {reason}" if note else reason)
+    return moved

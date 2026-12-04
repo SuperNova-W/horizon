@@ -26,6 +26,7 @@ from pipeline.projects.run_metrics import NEW_YORK
 from pipeline.projects.metrics_ownership import OWNERSHIP_METRIC_KEYS, _week_start
 from pipeline.projects.project_risk_asset import latest_asof_override_attributions
 from pipeline.projects.publish_projects_asset import publish_projects, project_publication_integrity
+from pipeline.projects.weekly_changes_asset import project_weekly_changes, project_weekly_changes_cover_every_project
 from pipeline.projects.analysis_contracts import (ProjectRiskSnapshot,SowFindingsSnapshot,canonical_json,canonical_sha256,
     findings_rows_digest,risk_rows_digest)
 from pipeline.projects.assets import ProjectRun
@@ -82,6 +83,14 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         review_week_data.append((number,created_at,review_at))
     current_week_pr_at=datetime.combine(current_week+timedelta(days=1),time(12),tzinfo=NEW_YORK).astimezone(timezone.utc)
     with psycopg.connect(url) as db:
+        # Activity source facts are frozen and published by the real registered chain.
+        db.execute("""INSERT INTO horizon_gt_features.project_source_runs
+            (dagster_run_id,season_type,season_year,status,started_at,completed_at,persisted_counts)
+            VALUES ('activity-source','FALL',2026,'complete',%s,%s,'{}')""", (as_of,as_of))
+        db.execute("""INSERT INTO horizon_gt_features.repository_activity
+            (dagster_run_id,organization,repository,retrieved_at,open_prs,oldest_open_pr_at,branches_ahead,open_issues)
+            VALUES ('activity-source',%s,%s,%s,3,%s,2,0)""",
+            (org,repo,as_of,as_of-timedelta(days=8)))
         db.execute("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=%s WHERE organization=%s AND repository=%s AND number=85",
             (current_week_pr_at,org,repo))
         db.cursor().executemany("UPDATE horizon_gt_features.gitea_pull_requests SET created_at=%s WHERE organization=%s AND repository=%s AND number=%s",
@@ -117,7 +126,8 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
     metric_defs=[project_flow_metrics,project_flow_metric_integrity,project_review_metrics,
         project_review_metric_integrity,project_ownership_metrics,project_ownership_metric_integrity]
     chain_defs=[project_risk_flags,project_risk_flags_integrity,sow_findings,sow_findings_integrity,
-        project_health,project_health_integrity,publish_projects,project_publication_integrity]
+        project_health,project_health_integrity,project_weekly_changes,project_weekly_changes_cover_every_project,
+        publish_projects,project_publication_integrity]
     materialize_args={"resources":{"postgres":postgres,"peopleportal":_Portal(document,content),
         "breakdown_client":_DualAnalysisClient(pr_number,repo,org)},"run_config":run_config,"raise_on_error":False}
     breakdown_client=materialize_args["resources"]["breakdown_client"]
@@ -158,7 +168,31 @@ def test_registered_producer_chain_publishes_real_source_and_no_sow_projects():
         assert db.execute("SELECT count(*) FROM horizon_api.project_detail WHERE run_id=%s",(run_id,)).fetchone()[0]==3
         assert db.execute("SELECT count(*) FROM horizon_api.project_sow_timeline WHERE run_id=%s",(run_id,)).fetchone()[0]==3
         assert db.execute("SELECT has_sow FROM horizon_api.project_summaries WHERE run_id=%s AND project_pk=%s",(run_id,no_sow_pk)).fetchone()==(False,)
+        # Week-over-week changes: stored privately before publication, copied publicly with it.
+        change_cols="project_pk,change_key,category,direction,week_start,baseline_run_id,previous_value,current_value,delta,notable,priority,message,evidence"
+        private_changes=db.execute(f"SELECT {change_cols} FROM horizon_projects.project_weekly_changes WHERE run_id=%s ORDER BY 1,2",(run_id,)).fetchall()
+        public_changes=db.execute(f"SELECT {change_cols} FROM horizon_api.project_weekly_changes WHERE run_id=%s ORDER BY 1,2",(run_id,)).fetchall()
+        assert private_changes and private_changes==public_changes
+        baselines={r[0]:r for r in private_changes if r[1]=="baseline"}
+        assert set(baselines)=={project_pk,no_sow_pk,zero_pk}
+        assert all(r[5] is None and r[12]=={"reason":"no_baseline_run"} for r in baselines.values())
+        if local_as_of.weekday()!=6:  # on Sundays the current week is already the latest complete week
+            review_change=next(r for r in private_changes if r[0]==project_pk and r[1]=="activity:median_time_to_first_review_hours")
+            assert (review_change[4],review_change[6],review_change[7],review_change[3])==(newest_complete_week,73.0,96.0,"worsened")
+            assert review_change[11]==f"Median time to first review rose from 3.0 days to 4.0 days (week of {newest_complete_week:%b} {newest_complete_week.day})."
         detail=db.execute("SELECT document FROM horizon_api.project_detail WHERE run_id=%s AND project_pk=%s",(run_id,project_pk)).fetchone()[0]
+        assert {k:detail['activity'][k] for k in ('openPrs','oldestPrDays','branchesAhead','openIssues')} == {
+            'openPrs':3,'oldestPrDays':8,'branchesAhead':2,'openIssues':0}
+        assert detail['activity']==frozen_input['project_activity'][project_pk]
+        # The dashboard API reads the actual publication under its read-only role.
+        from fastapi.testclient import TestClient
+        from server.app.config import Settings
+        from server.app.main import create_app
+        with TestClient(create_app(Settings(api_database_url=url,_env_file=None))) as client:
+            response=client.get('/api/v1/portfolio')
+            assert response.status_code==200,response.text
+            project=next(p for p in response.json()['projects'] if p['id']==project_pk)
+            assert [project[k] for k in ('openPrs','oldestPrDays','branchesAhead','openIssues')]==[3,8,2,0]
         public_review=next(flag for flag in detail["riskFlags"] if flag["key"]=="review_bottleneck")
         assert public_review["evidence"]["complete_week_medians_hours"]==[73.0,96.0]
         delivery=next(d for d in detail["health"]["dimensions"] if d["key"]=="delivery")

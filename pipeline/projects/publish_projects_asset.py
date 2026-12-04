@@ -177,9 +177,10 @@ def _assert_frozen_source_facts(connection, project_run: ProjectRun, payload: di
             "project_risk_flags":AssetIn(["horizon_projects","project_risk_flags"]),
             "sow_findings":AssetIn(["horizon_projects","sow_findings"]),
             "project_health":AssetIn(["horizon_projects","project_health"])},
+       deps=[AssetKey(["horizon_projects","project_weekly_changes"])],
        group_name="15_project_publication",kinds={"python","postgres"},owners=["team:innovateshah"],
        tags={"spec":"T5.8"},description="Validates project read models and atomically publishes one immutable project snapshot.",
-       metadata={"tables":"horizon_api.project_summaries,project_detail,project_sow_timeline","privacy":"public"})
+       metadata={"tables":"horizon_api.project_summaries,project_detail,project_sow_timeline,project_weekly_changes","privacy":"public"})
 def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,project_risk_flags:ProjectRiskSnapshot,
                      sow_findings:SowFindingsSnapshot,project_health:int,postgres:PostgresResource)->dict:
     risk=ProjectRiskSnapshot.from_mapping(project_risk_flags)
@@ -305,7 +306,8 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                 ownership_json={"busFactor50":ownership_doc["busFactor50"],"topOwnerShare":ownership_doc["topOwnerShare"],"activeContributors":ownership_doc["activeContributors"],"teamSizeEngineering":ownership_doc["teamSizeEngineering"],"unresolvedIdentityShare":ownership_doc["unresolvedIdentityShare"]}
                 detail_doc={"runId":project_run.run_id,"asOf":run[2],"projectPk":pk,"friendlyName":friendly,
                     "metrics":metrics_doc,"ownership":ownership_json,"health":{"rubricVersion":hrow[1],"reportingWeek":hrow[2],"score":hrow[3],"status":hrow[4],"coverage":hrow[5],"dimensions":dimensions},
-                    "riskFlags":risk_docs,"findings":finding_docs}
+                    "riskFlags":risk_docs,"findings":finding_docs,
+                    "activity":payload["input"].get("project_activity",{}).get(pk)}
                 detail=ProjectDetailDocument.model_validate(detail_doc).model_dump(mode="json",by_alias=True)
                 member_rows=connection.execute("""SELECT authentik_user_pk,roles FROM horizon_gt_features.project_members
                     WHERE project_pk=%s ORDER BY authentik_user_pk""",(pk,)).fetchall()
@@ -379,6 +381,15 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                 connection.cursor().executemany(summary_sql,summary_rows)
                 connection.cursor().executemany("INSERT INTO horizon_api.project_detail(run_id,project_pk,document) VALUES(%s,%s,%s)",detail_rows)
                 connection.cursor().executemany("INSERT INTO horizon_api.project_sow_timeline(run_id,project_pk,document) VALUES(%s,%s,%s)",timeline_rows)
+            # Week-over-week changes (stored before publication) become public with this snapshot.
+            connection.execute("DELETE FROM horizon_api.project_weekly_changes WHERE run_id=%s",(project_run.run_id,))
+            connection.execute("""INSERT INTO horizon_api.project_weekly_changes
+                (run_id,project_pk,change_key,category,direction,week_start,baseline_run_id,previous_value,
+                 current_value,delta,notable,priority,message,evidence)
+                SELECT run_id,project_pk,change_key,category,direction,week_start,baseline_run_id,previous_value,
+                       current_value,delta,notable,priority,message,evidence
+                FROM horizon_projects.project_weekly_changes WHERE run_id=%s AND project_pk=ANY(%s)""",
+                (project_run.run_id,list(risk.project_pks)))
             persisted_publication=connection.execute("""SELECT
                 (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.project_pk) FROM horizon_api.project_summaries s WHERE s.run_id=%s),
                 (SELECT jsonb_agg(jsonb_build_array(d.project_pk,d.document) ORDER BY d.project_pk) FROM horizon_api.project_detail d WHERE d.run_id=%s),

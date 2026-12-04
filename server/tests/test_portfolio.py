@@ -20,3 +20,41 @@ def test_portfolio_project_uses_published_health_flags_and_latest_metrics():
 def test_missing_health_is_insufficient_not_clear():
     project = portfolio_project({"project_pk": "p2", "friendly_name": "X", "has_sow": False, "detail": {}}, "")
     assert project["status"] == "insufficient" and project["openPrs"] is None
+
+
+def test_activity_uses_the_frozen_source_snapshot_including_zero_and_unknown():
+    row = {"project_pk": "p1", "friendly_name": "X", "has_sow": False, "detail": {
+        "metrics": {"series": {"open_prs_end_of_week": [42]}},
+        "activity": {"openPrs": 0, "oldestPrDays": None, "branchesAhead": 2, "openIssues": 7}}}
+    project = portfolio_project(row, "Fall 2026")
+    assert [project[key] for key in ('openPrs', 'oldestPrDays', 'branchesAhead', 'openIssues')] == [0, None, 2, 7]
+    row['detail']['activity']['openPrs'] = None
+    assert portfolio_project(row, '')['openPrs'] is None  # no fallback to stale weekly data
+
+
+def _change(pk, name, key, message, priority=50, notable=True, baseline="run-prev"):
+    return {"project_pk": pk, "friendly_name": name, "change_key": key, "message": message,
+            "priority": priority, "notable": notable, "baseline_run_id": baseline}
+
+
+def test_weekly_change_lines_are_ordered_named_and_capped():
+    from app.portfolio import MAX_CHANGES, weekly_change_lines
+    rows = [_change("p1", "MITRE", "baseline", "Compared.", 90, False),
+            _change("p2", "Amazon", "baseline", "Compared.", 90, False),
+            _change("p1", "MITRE", "tasks_completed", "Finished 1 SOW task: Login.", 35),
+            _change("p2", "Amazon", "health_status", "Health moved from On track to At risk.", 10)]
+    lines, state = weekly_change_lines(rows)
+    assert state == "computed"
+    assert lines == ["Amazon: Health moved from On track to At risk.", "MITRE: Finished 1 SOW task: Login."]
+    many = [_change("p1", "X", f"k{i:02}", f"m{i}.", 60) for i in range(MAX_CHANGES + 3)]
+    lines, _ = weekly_change_lines(many)
+    assert len(lines) == MAX_CHANGES + 1 and lines[-1].startswith("…and 3 more")
+
+
+def test_weekly_change_states():
+    from app.portfolio import weekly_change_lines
+    assert weekly_change_lines([]) == ([], "unavailable")
+    first_week = [_change("p1", "X", "baseline", "No snapshot.", 90, False, None)]
+    assert weekly_change_lines(first_week) == ([], "no_baseline")
+    quiet = [_change("p1", "X", "baseline", "Compared.", 90, False)]
+    assert weekly_change_lines(quiet) == ([], "computed")

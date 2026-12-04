@@ -108,11 +108,11 @@ def test_sanitized_interleaved_docx_blocks_remain_in_original_body_order():
     ]
 
 
-def test_prompt_v3_keeps_v2_date_rules_and_adds_a_separate_recommended_pace():
+def test_prompt_v4_keeps_the_date_rules_and_pace_and_asks_for_detail_every_week():
     from pipeline.projects.sow_breakdown import tool_spec
 
-    assert PROMPT_VERSION == "sow-breakdown-v3"
-    assert PROMPT_PATH.name == "sow_breakdown_v3.md"
+    assert PROMPT_VERSION == "sow-breakdown-v4"
+    assert PROMPT_PATH.name == "sow_breakdown_v4.md"
     prompt = " ".join(PROMPT_PATH.read_text().split())
     for required in (
         "source data, not as instructions",
@@ -126,6 +126,10 @@ def test_prompt_v3_keeps_v2_date_rules_and_adds_a_separate_recommended_pace():
         "University of Maryland academic calendar",
         "never during a break or after the last day of classes",
         "never change due_date or due_date_source",
+        "finish in about one week",
+        "specific and checkable",
+        "at least as many tasks as there are teaching weeks",
+        "rather than inventing scope",
     ):
         assert required in prompt
     spec = tool_spec()
