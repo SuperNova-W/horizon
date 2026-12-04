@@ -283,7 +283,8 @@ class AuthentikRosterClient(PeoplePortalClient):
                              "seasonType": season_type, "seasonYear": season_year, "fileName": file_name,
                              "contentType": content_type, "sha256": digest, "sizeBytes": size,
                              "uploadedBy": "sow-database-import", "uploadedAt": uploaded_at.isoformat(),
-                             "downloadUrl": f"https://sow-database.invalid/{quote(org, safe='')}/{quote(file_name, safe='')}"})
+                             "downloadUrl": "https://sow-database.invalid/" + "/".join(
+                                 quote(str(part), safe="") for part in (season_type, season_year, org, file_name))})
             if not rows:
                 raise SowSourceUnavailable("Database SOW source has no files for the current projects.")
         else:
@@ -304,12 +305,14 @@ class AuthentikRosterClient(PeoplePortalClient):
             data = (folder / name).read_bytes()
         elif self.database_url and download_url.startswith("https://sow-database.invalid/"):
             import psycopg
-            parts = [unquote(part) for part in urlparse(download_url).path.lstrip("/").split("/", 1)]
-            if len(parts) != 2:
+            parts = [unquote(part) for part in urlparse(download_url).path.lstrip("/").split("/")]
+            if len(parts) != 4 or not parts[1].isdigit():
                 raise PeoplePortalError("SOW database URL is invalid.")
+            season_type, season_year, org, file_name = parts
             with psycopg.connect(self.database_url, connect_timeout=10) as connection:
                 row = connection.execute("""SELECT content FROM horizon_projects.sow_files
-                    WHERE gitea_org=%s AND file_name=%s ORDER BY uploaded_at DESC LIMIT 1""", parts).fetchone()
+                    WHERE season_type=%s AND season_year=%s AND gitea_org=%s AND file_name=%s""",
+                    (season_type, int(season_year), org, file_name)).fetchone()
             if row is None:
                 raise PeoplePortalError("SOW database file was not found.")
             data = bytes(row[0])

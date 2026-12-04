@@ -53,7 +53,7 @@ def test_upload_and_authentik_client_round_trip(empty_database, tmp_path, monkey
                         "content_type", "sha256", "size_bytes", "uploaded_by", "uploaded_at", "download_url"}
     assert row["project_pk"] == "p1"
     assert row["uploaded_by"] == "sow-database-import"
-    assert row["download_url"] == "https://sow-database.invalid/IonQFALL2026/IonQ.pdf"
+    assert row["download_url"] == "https://sow-database.invalid/FALL/2026/IonQFALL2026/IonQ.pdf"
     assert client.download_sow(row["download_url"]) == b"%PDF changed synthetic fixture"
 
 
