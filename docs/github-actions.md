@@ -52,6 +52,24 @@ private `horizon_projects.sow_files` database table. Import SOWs with
 Preflight validates the selected sources, Gitea and database connectivity before any pipeline
 writes. An absent or unreadable SOW database source fails preflight.
 
+## Loading SOW files (Authentik mode)
+
+SOWs are client contracts: keep them out of git and out of Actions artifacts. Put the season's
+files in one local folder with a map from Gitea org (the Authentik project group name, for example
+`MITREFALL2026`) to file name, then load them:
+
+```bash
+cat > /path/to/sows/sow_map.json <<'JSON'
+{"MITREFALL2026": "MITRE SOW 2026 Fall.docx", "EnosysFALL2026": "SOW_Enosys_UMD_v1.2.docx"}
+JSON
+.venv/bin/python scripts/upload_sows.py /path/to/sows --season-type FALL --season-year 2026
+```
+
+Each org keeps one current file per season: a changed file replaces it (`replaced`), an identical
+one is skipped (`unchanged`). Orgs left out of the map keep what is stored. If the table is empty
+for the season, preflight fails; during a run, an unavailable SOW source leaves the stored current
+SOWs in place instead of marking them removed.
+
 ## Check and run
 
 Open **Actions → Horizon pipeline → Run workflow** and select:

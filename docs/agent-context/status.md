@@ -17,6 +17,15 @@ Branch `pipeline-without-peopleportal` (from `main` 63c68f9). Decided by Yash on
   prompt version, reported as `reused_stale_breakdowns`. No completed breakdown means that project
   fails as before.
 - Surveys stay empty in Authentik mode; rubric v2 has no survey buckets.
+- **Live state, 2026-12-04.** Prod People Portal has no `HORIZON_SERVICE_TOKEN` and its
+  `/api/horizon/*` routes redirect to login, so People Portal mode cannot work yet. People Portal's
+  own Authentik token reads users and groups (200) and is now in local `horizon/.env`; the old
+  Horizon token was expired. `horizon_projects.sow_files` exists in Supabase (no `anon` or
+  `authenticated` access) and holds the six Fall 2026 SOWs (Agroecology, Amazon Kuiper, Booz Allen
+  Hamilton, Children's National, Enosys v1.2, MITRE); IonQ and Structora have none. Local
+  `python -m pipeline.automation --check` in Authentik mode passes every preflight line.
+- **Next:** set the Actions secret `HORIZON_AUTHENTIK_API_TOKEN` to the working token, merge this
+  branch (and `work-2026-12-04` for repository discovery), dispatch `check`, then `run`.
 
 ## Free Vercel/Render deployment preparation — 2026-12-03
 
