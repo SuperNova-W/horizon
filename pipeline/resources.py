@@ -83,6 +83,10 @@ class PeoplePortalError(RuntimeError):
     """People Portal answered, but not with a usable projects payload."""
 
 
+class SowSourceUnavailable(PeoplePortalError):
+    """No SOW source is configured or reachable; callers must keep stored SOWs as they are."""
+
+
 class SowBreakdownClient(ConfigurableResource):
     """Bounded LLM resource for T5.3, T5.4 and T5.9; the client is built only at operation time.
 
@@ -1526,7 +1530,8 @@ def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
         return AuthentikRosterClient(authentik_url=resolved.authentik_url,
                                      authentik_token=resolved.authentik_api_token,
                                      include_archived=resolved.include_archived,
-                                     sow_dir=resolved.sow_dir)
+                                     sow_dir=resolved.sow_dir,
+                                     database_url=resolved.database_url)
     if source != "peopleportal":
         raise PipelineConfigError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
     return PeoplePortalClient(

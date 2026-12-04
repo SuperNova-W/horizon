@@ -7,7 +7,7 @@ import pytest
 from pipeline.authentik_roster import (AuthentikRosterClient, build_roster, normalize_role,
                                        subteam_context)
 from pipeline.config import PipelineSettings
-from pipeline.resources import PeoplePortalClient, build_resources
+from pipeline.resources import PeoplePortalClient, SowSourceUnavailable, build_resources
 
 PROJECT = {"pk": "p1", "name": "IonQFALL2026",
            "attributes": {"seasonType": "FALL", "seasonYear": 2026, "friendlyName": "IonQ",
@@ -99,9 +99,10 @@ def test_get_projects_reads_authentik_and_validates_like_people_portal(monkeypat
     assert sources.role_mapping_version.startswith("authentik-direct")
 
 
-def test_sow_and_survey_are_valid_empty_exports():
+def test_missing_sow_source_is_unavailable_but_survey_is_valid_empty():
     client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="tok")
-    assert client.get_sows("FALL", 2026) == []
+    with pytest.raises(SowSourceUnavailable):
+        client.get_sows("FALL", 2026)
     assert client.get_survey_responses("FALL", 2026) == {"surveyVersion": "not-deployed", "rounds": [], "responses": []}
 
 

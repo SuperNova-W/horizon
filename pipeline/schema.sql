@@ -822,6 +822,21 @@ CREATE TABLE IF NOT EXISTS horizon_api.publications (
 -- document key is immutable; an executive replacement with a new source ID
 -- deactivates (but retains) the old row and all of its breakdown/task history.
 CREATE SCHEMA IF NOT EXISTS horizon_projects;
+-- Imported source files are private. The public API schema receives grants only
+-- for explicitly allowlisted read models below.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_files (
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    gitea_org TEXT NOT NULL,
+    project_name TEXT,
+    file_name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    sha256 TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    content BYTEA NOT NULL,
+    PRIMARY KEY (season_type, season_year, gitea_org)
+);
+REVOKE ALL ON TABLE horizon_projects.sow_files FROM PUBLIC;
 CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
     run_id TEXT PRIMARY KEY,
     season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),

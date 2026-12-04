@@ -27,12 +27,13 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
 from .config import PipelineConfigError
 from .project_sources import PeoplePortalPayloadError, ProjectSources, parse_project_sources
-from .resources import PeoplePortalClient, PeoplePortalError
+from .resources import PeoplePortalClient, PeoplePortalError, SowSourceUnavailable
 
 SOW_CONTENT_TYPES = {".pdf": "application/pdf",
                      ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -160,6 +161,7 @@ class AuthentikRosterClient(PeoplePortalClient):
     # served from a folder: sow_dir holds the files and sow_map.json maps each
     # project's Gitea org (Authentik group name) to its file name.
     sow_dir: str | None = None
+    database_url: str | None = None
 
     def _client(self) -> httpx.Client:
         base = (self.authentik_url or "").strip().rstrip("/")
@@ -240,28 +242,52 @@ class AuthentikRosterClient(PeoplePortalClient):
         return folder, mapping
 
     def get_sows(self, season_type: str, season_year: int) -> list[dict]:
-        """The season's SOWs from sow_dir, in People Portal's T5.2 export shape."""
-        if not self.sow_dir:
-            return []  # SOW upload (T5.2) is not deployed and no SOW folder is configured.
-        folder, mapping = self._sow_files()
+        """The season's SOWs from the configured source, in T5.2 export shape."""
+        if not self.sow_dir and not self.database_url:
+            raise SowSourceUnavailable("No SOW source is configured.")
         projects = _PROJECTS_BY_SEASON.get((season_type, season_year)) or self.get_projects(season_type, season_year)
         by_org = {p.gitea_org: p.project_pk for p in projects.projects}
         rows = []
-        for org, file_name in sorted(mapping.items()):
-            if org not in by_org:
-                continue  # another semester's project
-            path = folder / file_name
-            content = path.read_bytes()
-            content_type = SOW_CONTENT_TYPES.get(path.suffix.lower())
-            if content_type is None:
-                raise PeoplePortalError(f"SOW {file_name} must be a PDF or DOCX.")
-            digest = hashlib.sha256(content).hexdigest()
-            rows.append({"sowId": f"sow-folder-{digest[:16]}", "projectPk": by_org[org],
-                         "seasonType": season_type, "seasonYear": season_year, "fileName": path.name,
-                         "contentType": content_type, "sha256": digest, "sizeBytes": len(content),
-                         "uploadedBy": "sow-folder-import",
-                         "uploadedAt": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
-                         "downloadUrl": f"https://sow-folder.invalid/{path.name}"})
+        if self.sow_dir:
+            folder, mapping = self._sow_files()
+            for org, file_name in sorted(mapping.items()):
+                if org not in by_org:
+                    continue
+                path = folder / file_name
+                content = path.read_bytes()
+                content_type = SOW_CONTENT_TYPES.get(path.suffix.lower())
+                if content_type is None:
+                    raise PeoplePortalError(f"SOW {file_name} must be a PDF or DOCX.")
+                digest = hashlib.sha256(content).hexdigest()
+                rows.append({"sowId": f"sow-folder-{digest[:16]}", "projectPk": by_org[org],
+                             "seasonType": season_type, "seasonYear": season_year, "fileName": path.name,
+                             "contentType": content_type, "sha256": digest, "sizeBytes": len(content),
+                             "uploadedBy": "sow-folder-import",
+                             "uploadedAt": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
+                             "downloadUrl": f"https://sow-folder.invalid/{path.name}"})
+        elif self.database_url:
+            try:
+                import psycopg
+                with psycopg.connect(self.database_url, connect_timeout=10) as connection:
+                    stored = connection.execute("""SELECT gitea_org, file_name, content_type, sha256,
+                        uploaded_at, octet_length(content) FROM horizon_projects.sow_files WHERE season_type=%s AND season_year=%s
+                        ORDER BY gitea_org""", (season_type, season_year)).fetchall()
+            except Exception as exc:
+                raise SowSourceUnavailable("Database SOW source is unavailable.") from exc
+            if not stored:
+                raise SowSourceUnavailable("Database SOW source has no rows for this season.")
+            for org, file_name, content_type, digest, uploaded_at, size in stored:
+                if org not in by_org:
+                    continue
+                rows.append({"sowId": f"sow-database-{digest[:16]}", "projectPk": by_org[org],
+                             "seasonType": season_type, "seasonYear": season_year, "fileName": file_name,
+                             "contentType": content_type, "sha256": digest, "sizeBytes": size,
+                             "uploadedBy": "sow-database-import", "uploadedAt": uploaded_at.isoformat(),
+                             "downloadUrl": f"https://sow-database.invalid/{quote(org, safe='')}/{quote(file_name, safe='')}"})
+            if not rows:
+                raise SowSourceUnavailable("Database SOW source has no files for the current projects.")
+        else:
+            raise SowSourceUnavailable("No SOW source is configured.")
         from .projects.sow_breakdown import parse_sow_export
 
         try:
@@ -270,13 +296,25 @@ class AuthentikRosterClient(PeoplePortalClient):
             raise PeoplePortalError(str(exc)) from exc
 
     def download_sow(self, download_url: str, *, max_bytes: int = 15 * 1024 * 1024) -> bytes:
-        if not self.sow_dir:
-            raise PeoplePortalError("No SOW folder is configured.")
-        folder, mapping = self._sow_files()
-        name = download_url.rsplit("/", 1)[-1]
-        if name not in set(mapping.values()):
-            raise PeoplePortalError("SOW download is not one of the mapped files.")
-        data = (folder / name).read_bytes()
+        if self.sow_dir:
+            folder, mapping = self._sow_files()
+            name = download_url.rsplit("/", 1)[-1]
+            if name not in set(mapping.values()):
+                raise PeoplePortalError("SOW download is not one of the mapped files.")
+            data = (folder / name).read_bytes()
+        elif self.database_url and download_url.startswith("https://sow-database.invalid/"):
+            import psycopg
+            parts = [unquote(part) for part in urlparse(download_url).path.lstrip("/").split("/", 1)]
+            if len(parts) != 2:
+                raise PeoplePortalError("SOW database URL is invalid.")
+            with psycopg.connect(self.database_url, connect_timeout=10) as connection:
+                row = connection.execute("""SELECT content FROM horizon_projects.sow_files
+                    WHERE gitea_org=%s AND file_name=%s ORDER BY uploaded_at DESC LIMIT 1""", parts).fetchone()
+            if row is None:
+                raise PeoplePortalError("SOW database file was not found.")
+            data = bytes(row[0])
+        else:
+            raise PeoplePortalError("No SOW source is configured.")
         if len(data) > max_bytes:
             raise PeoplePortalError("SOW file exceeds the configured size limit.")
         return data

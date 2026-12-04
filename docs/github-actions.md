@@ -22,7 +22,7 @@ In **Settings → Secrets and variables → Actions**, configure these repositor
 | `HORIZON_DATABASE_URL` | Reachable Horizon Postgres connection with the existing pipeline write permissions |
 | `HORIZON_GITEA_API_TOKEN` | Read Gitea API and clone repositories over HTTPS |
 | `HORIZON_AUTHENTIK_API_TOKEN` | Read the full onboarded identity roster used by repository blame |
-| `HORIZON_PEOPLEPORTAL_SERVICE_TOKEN` | People Portal's Horizon service API: project rosters, SOWs and surveys |
+| `HORIZON_PEOPLEPORTAL_SERVICE_TOKEN` | Required only when `HORIZON_ROSTER_SOURCE=peopleportal` |
 | `GEMINI_API_KEY` | Model calls when `HORIZON_LLM_PROVIDER=gemini` (default) |
 | `ANTHROPIC_API_KEY` | Model calls when `HORIZON_LLM_PROVIDER=anthropic` |
 
@@ -32,7 +32,8 @@ Configure these repository variables:
 |---|---|
 | `HORIZON_GITEA_URL` | Required Gitea origin |
 | `HORIZON_AUTHENTIK_URL` | Required Authentik origin |
-| `HORIZON_PEOPLEPORTAL_BASE_URL` | Required deployed People Portal origin |
+| `HORIZON_ROSTER_SOURCE` | `authentik` by default; set to `peopleportal` to use People Portal exports |
+| `HORIZON_PEOPLEPORTAL_BASE_URL` | Required only when `HORIZON_ROSTER_SOURCE=peopleportal` |
 | `HORIZON_SOW_DOWNLOAD_HOSTS` | Additional allowed SOW download hosts, if needed |
 | `HORIZON_SEASON_TYPE` | `FALL` |
 | `HORIZON_SEASON_YEAR` | `2026`; update the season variables for the next semester |
@@ -41,10 +42,15 @@ Configure these repository variables:
 | `HORIZON_GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite` |
 | `HORIZON_ANTHROPIC_MODEL` | `claude-sonnet-5-5` |
 
-People Portal must expose working `/api/horizon/projects`, `/api/horizon/sows` and
-`/api/horizon/survey-responses` service endpoints. Preflight validates their actual contracts,
-Authentik, Gitea, and database connectivity before any pipeline writes. It never substitutes an
-empty fallback roster, a missing SOW directory or a synthetic export for an unavailable source.
+Both modes require Authentik credentials for repository identity resolution. With
+`HORIZON_ROSTER_SOURCE=peopleportal`, People Portal must expose working `/api/horizon/projects`,
+`/api/horizon/sows` and `/api/horizon/survey-responses` endpoints; configure its origin variable
+and service-token secret. With `authentik` (the default), projects are read from Authentik,
+surveys use the valid empty export until survey ingestion is deployed, and SOWs are read from the
+private `horizon_projects.sow_files` database table. Import SOWs with
+`python scripts/upload_sows.py <folder>` using the same database URL and season as the pipeline.
+Preflight validates the selected sources, Gitea and database connectivity before any pipeline
+writes. An absent or unreadable SOW database source fails preflight.
 
 ## Check and run
 

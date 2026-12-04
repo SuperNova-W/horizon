@@ -14,23 +14,28 @@ class AutomationError(RuntimeError):
 
 
 def validate_settings(settings) -> None:
+    source = (settings.roster_source or "peopleportal").strip().lower()
+    if source not in {"peopleportal", "authentik"}:
+        raise AutomationError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
     required = {
         "HORIZON_DATABASE_URL": settings.database_url,
         "HORIZON_GITEA_URL": settings.gitea_url,
         "HORIZON_GITEA_API_TOKEN": settings.gitea_api_token,
         # Repository identity resolution still reads the full onboarded roster.
-        "HORIZON_AUTHENTIK_URL": settings.authentik_url,
-        "HORIZON_AUTHENTIK_API_TOKEN": settings.authentik_api_token,
-        "HORIZON_PEOPLEPORTAL_BASE_URL": settings.peopleportal_base_url,
-        "HORIZON_PEOPLEPORTAL_SERVICE_TOKEN": settings.peopleportal_service_token,
         "GEMINI_API_KEY" if settings.llm_provider == "gemini" else "ANTHROPIC_API_KEY":
             settings.gemini_api_key if settings.llm_provider == "gemini" else settings.anthropic_api_key,
     }
+    if source == "authentik":
+        required.update({"HORIZON_AUTHENTIK_URL": settings.authentik_url,
+                         "HORIZON_AUTHENTIK_API_TOKEN": settings.authentik_api_token})
+    else:
+        required.update({"HORIZON_AUTHENTIK_URL": settings.authentik_url,
+                         "HORIZON_AUTHENTIK_API_TOKEN": settings.authentik_api_token,
+                         "HORIZON_PEOPLEPORTAL_BASE_URL": settings.peopleportal_base_url,
+                         "HORIZON_PEOPLEPORTAL_SERVICE_TOKEN": settings.peopleportal_service_token})
     missing = sorted(name for name, value in required.items() if not (value or "").strip())
     if missing:
         raise AutomationError("Configure GitHub Actions settings: " + ", ".join(missing))
-    if settings.roster_source != "peopleportal":
-        raise AutomationError("Scheduled runs require HORIZON_ROSTER_SOURCE=peopleportal for live SOW and survey ingestion.")
     if settings.git_clone_protocol != "https":
         raise AutomationError("Scheduled runs require HORIZON_GIT_CLONE_PROTOCOL=https.")
     if settings.season_type not in {"FALL", "SPRING"} or not 2000 <= (settings.season_year or 0) <= 2200:
@@ -42,12 +47,13 @@ def preflight(settings, resources) -> None:
     import httpx
 
     validate_settings(settings)
+    client_name = "Authentik" if (settings.roster_source or "peopleportal").strip().lower() == "authentik" else "People Portal"
     checks = {
         "database": lambda: _check_database(resources["postgres"]),
         "Authentik roster": resources["authentik"].get_peopleportal_roster,
-        "People Portal projects": lambda: resources["peopleportal"].get_projects(settings.season_type, settings.season_year),
-        "People Portal SOW export": lambda: resources["peopleportal"].get_sows(settings.season_type, settings.season_year),
-        "People Portal survey export": lambda: resources["peopleportal"].get_survey_responses(settings.season_type, settings.season_year),
+        f"{client_name} projects": lambda: resources["peopleportal"].get_projects(settings.season_type, settings.season_year),
+        "Database SOW export" if client_name == "Authentik" else "People Portal SOW export": lambda: resources["peopleportal"].get_sows(settings.season_type, settings.season_year),
+        f"{client_name} survey export": lambda: resources["peopleportal"].get_survey_responses(settings.season_type, settings.season_year),
     }
     failures = []
     for name, check in checks.items():

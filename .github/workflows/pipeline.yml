@@ -45,7 +45,7 @@ jobs:
     timeout-minutes: 180
     env:
       HORIZON_ENV_FILE: ''
-      HORIZON_ROSTER_SOURCE: peopleportal
+      HORIZON_ROSTER_SOURCE: ${{ vars.HORIZON_ROSTER_SOURCE || 'authentik' }}
       HORIZON_GIT_CLONE_PROTOCOL: https
       HORIZON_SEASON_TYPE: ${{ vars.HORIZON_SEASON_TYPE || 'FALL' }}
       HORIZON_SEASON_YEAR: ${{ vars.HORIZON_SEASON_YEAR || '2026' }}

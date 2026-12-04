@@ -43,8 +43,30 @@ def test_missing_credentials_name_settings_without_echoing_values():
     with pytest.raises(AutomationError, match='HORIZON_PEOPLEPORTAL_SERVICE_TOKEN') as error:
         validate_settings(settings(peopleportal_service_token=None, database_url='private-value'))
     assert 'private-value' not in str(error.value)
-    with pytest.raises(AutomationError, match='live SOW'):
-        validate_settings(settings(roster_source='authentik'))
+    validate_settings(settings(roster_source='authentik', peopleportal_base_url=None,
+                              peopleportal_service_token=None))
+    with pytest.raises(AutomationError, match="peopleportal.*authentik"):
+        validate_settings(settings(roster_source='invalid'))
+
+
+def test_preflight_uses_authentik_client_without_people_portal(monkeypatch):
+    from pipeline import automation
+    calls = []
+    class Sources:
+        def get_peopleportal_roster(self): calls.append('authentik roster')
+    class Client:
+        def get_projects(self, *args): calls.append('projects')
+        def get_sows(self, *args): calls.append('sows')
+        def get_survey_responses(self, *args): calls.append('surveys')
+    class DB:
+        @contextmanager
+        def connect(self): yield SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchone=lambda: (1,)))
+    def fake_get(*args, **kwargs):
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None)
+    monkeypatch.setattr('httpx.get', fake_get)
+    s = settings(roster_source='authentik', peopleportal_base_url=None, peopleportal_service_token=None)
+    automation.preflight(s, {'postgres': DB(), 'authentik': Sources(), 'peopleportal': Client()})
+    assert calls == ['authentik roster', 'projects', 'sows', 'surveys']
 
 
 class Store:

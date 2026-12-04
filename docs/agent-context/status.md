@@ -1,3 +1,15 @@
+## Authentik scheduled roster and database SOW import — 2026-12-04
+
+- Added the `authentik` scheduled-run mode as the workflow default, retaining People Portal as a
+  repository-variable opt-in. Authentik mode reads projects and its deployed empty survey export
+  through the Authentik client and SOWs from private `horizon_projects.sow_files`.
+- Added `scripts/upload_sows.py` for validated PDF/DOCX imports with insert/replace/unchanged
+  summaries. Set `HORIZON_ROSTER_SOURCE=peopleportal` and configure the People Portal origin and
+  service-token secret only when using that mode. Import each season's SOWs before running the
+  scheduled pipeline.
+- Work is on branch `pwp-roster-sowdb`, not yet merged. Full tests: 633 passed, 66 skipped; the
+  database SOW round-trip is gated by `TEST_POSTGRES_URL` and was skipped in this environment.
+
 ## Free Vercel/Render deployment preparation — 2026-12-03
 
 - User explicitly requested frontend deployment to Vercel and backend deployment to Render,
