@@ -122,6 +122,19 @@ class SowBreakdownClient(ConfigurableResource):
 
 
 @dataclass(frozen=True)
+class GiteaRepositoryListing:
+    """One repository from Gitea's instance-wide search, for outside-org discovery."""
+
+    owner: str
+    name: str
+    default_branch: str
+    fork: bool
+    empty: bool
+    archived: bool
+    updated_at: datetime | None
+
+
+@dataclass(frozen=True)
 class OrgRepository:
     """One repository listed for a project's Gitea organization (T1.1)."""
 
@@ -484,6 +497,7 @@ class GiteaClient(ConfigurableResource):
         *,
         params: dict[str, str] | None = None,
         expected_total_out: list[int] | None = None,
+        unwrap: str | None = None,
     ) -> list[dict]:
         """Fetch a complete Gitea list using its count and Link pagination contract.
 
@@ -521,6 +535,8 @@ class GiteaClient(ConfigurableResource):
                 payload = response.json()
             except ValueError as exc:
                 raise GiteaError(f"GET {url} page {page} did not return JSON.") from exc
+            if unwrap is not None and isinstance(payload, dict):
+                payload = payload.get(unwrap)  # e.g. /repos/search wraps its page in {"data": [...]}
             if not isinstance(payload, list) or not all(
                 isinstance(item, dict) for item in payload
             ):
@@ -615,6 +631,41 @@ class GiteaClient(ConfigurableResource):
         if len({repo.name.casefold() for repo in repositories}) != len(repositories):
             raise GiteaError(f"Gitea listed duplicate repositories in {org}.")
         return repositories
+
+    def _paginated(self, path: str, what: str, **kwargs) -> list[dict]:
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, headers=self._headers(),
+                              follow_redirects=True) as client:
+                return self._get_paginated_list(client, self._api_base(), path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise GiteaError(f"Gitea {what} failed: {type(exc).__name__}.") from exc
+
+    def list_organization_names(self) -> set[str]:
+        """Login of every Gitea organization (casefolded)."""
+        return {str(org.get("username") or org.get("name") or "").casefold()
+                for org in self._paginated("/orgs", "organization list")} - {""}
+
+    def list_all_repositories(self) -> list[GiteaRepositoryListing]:
+        """Every repository the token can see (an admin token sees all), paginated and complete."""
+        listings = []
+        for payload in self._paginated("/repos/search", "repository search", unwrap="data"):
+            owner = (payload.get("owner") or {}).get("login")
+            name = payload.get("name")
+            if not isinstance(owner, str) or not owner or not isinstance(name, str) or not name:
+                raise GiteaError("Gitea repository search returned a repository without an owner or name.")
+            updated = payload.get("updated_at")
+            listings.append(GiteaRepositoryListing(
+                owner=owner, name=name, default_branch=str(payload.get("default_branch") or ""),
+                fork=bool(payload.get("fork", False)), empty=bool(payload.get("empty", False)),
+                archived=bool(payload.get("archived", False)) and not self.include_archived,
+                updated_at=datetime.fromisoformat(updated.replace("Z", "+00:00")) if isinstance(updated, str) and updated else None))
+        return listings
+
+    def list_repository_collaborators(self, owner: str, name: str) -> list[str]:
+        """Logins of a repository's collaborators (the owner is not included)."""
+        path = f"/repos/{quote(owner, safe='')}/{quote(name, safe='')}/collaborators"
+        return [str(user["login"]) for user in self._paginated(path, f"collaborators of {owner}/{name}")
+                if isinstance(user.get("login"), str) and user["login"]]
 
     def get_repository_activity(self, org: str, name: str, default_branch: str) -> dict[str, int | None]:
         """Open issues (excluding PRs) and branches with commits ahead of the default.

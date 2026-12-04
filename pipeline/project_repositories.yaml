@@ -1,0 +1,19 @@
+# Manual corrections to how Horizon finds each project's Gitea repositories.
+#
+# Every week Horizon takes the repositories in each project's Gitea org, then finds repositories
+# outside the orgs automatically: a non-fork personal repository whose owner and collaborators
+# are mostly one project's members (see pipeline/repository_discovery.py). You only need this
+# file when that rule gets a repository wrong.
+#
+# include: attach a repository to a project even though the rule would not. The key is the
+#          project's People Portal / Authentik group name (its Gitea org name).
+# exclude: never attach this repository automatically (e.g. a member's unrelated side project).
+#
+# Example:
+# include:
+#   AgroecologyDepartmentFALL2026:
+#     - someone/their-repo
+# exclude:
+#   - someone/side-project
+include: {}
+exclude: []

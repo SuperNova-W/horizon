@@ -512,6 +512,11 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.project_repositories (
 );
 CREATE INDEX IF NOT EXISTS project_repositories_project_idx
     ON horizon_gt_features.project_repositories (project_pk);
+-- 2026-12-04: how each repository was found: 'org' (the project's Gitea org), 'discovered'
+-- (a personal repository whose owner and collaborators are mostly the project's members) or
+-- 'configured' (pipeline/project_repositories.yaml).
+ALTER TABLE horizon_gt_features.project_repositories
+    ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'org';
 
 CREATE TABLE IF NOT EXISTS horizon_gt_features.gitea_pull_requests (
     organization TEXT, repository TEXT, number BIGINT, title TEXT NOT NULL, body TEXT NOT NULL,

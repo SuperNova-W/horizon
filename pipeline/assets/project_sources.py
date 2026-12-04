@@ -28,7 +28,9 @@ from ..project_sources import (
     ProjectRepositoryRow,
     ProjectSources,
     PullRequestSources,
+    load_repository_overrides,
 )
+from ..repository_discovery import OutsideCandidate, decide, roster_logins
 from ..resources import GiteaClient, PeoplePortalClient
 from ..storage import PostgresResource
 
@@ -94,10 +96,13 @@ def peopleportal_projects(
     owners=["yash.ponnaganti@gmail.com"],
     tags={"spec": "T1.1"},
     description=(
-        "T1.1: repositories of each non-archived project's Gitea organization; "
-        "archived and empty repositories are skipped."
+        "T1.1: repositories of each non-archived project's Gitea organization, plus personal "
+        "repositories outside the orgs whose owner and collaborators are mostly that project's "
+        "members (pipeline/repository_discovery.py) or that pipeline/project_repositories.yaml "
+        "includes; forks, archived and empty repositories are skipped."
     ),
-    metadata={"endpoint": "GET /api/v1/orgs/{org}/repos", "table": "project_repositories"},
+    metadata={"endpoint": "GET /api/v1/orgs/{org}/repos, /repos/search, /repos/{owner}/{repo}/collaborators",
+              "table": "project_repositories", "config": "pipeline/project_repositories.yaml"},
 )
 def project_repositories(
     context: AssetExecutionContext,
@@ -107,27 +112,75 @@ def project_repositories(
     context.add_output_metadata({"dagster_run_id": context.run.run_id})
     rows: list[ProjectRepositoryRow] = []
     listed: dict[str, int] = {}
-    for project in peopleportal_projects.projects:
-        if project.archived:
-            continue
+    overrides = load_repository_overrides()
+    active = [project for project in peopleportal_projects.projects if not project.archived]
+    taken: set[str] = set()
+
+    def add(project_pk: str, owner: str, name: str, branch: str, source: str) -> None:
+        rows.append(ProjectRepositoryRow(project_pk=project_pk, organization=owner, repository=name,
+                                         default_branch=branch, source=source))
+        taken.add(f"{owner}/{name}".casefold())
+
+    for project in active:
         repositories = gitea.list_org_repositories(project.gitea_org)
         listed[project.gitea_org] = len(repositories)
         for repo in repositories:
             if repo.archived or repo.empty or not repo.default_branch:
                 continue
-            rows.append(
-                ProjectRepositoryRow(
-                    project_pk=project.project_pk,
-                    organization=repo.org,
-                    repository=repo.name,
-                    default_branch=repo.default_branch,
-                )
-            )
+            add(project.project_pk, repo.org, repo.name, repo.default_branch, "org")
+
+    # Repositories listed by hand. A missing one fails the run rather than publishing "No code yet".
+    configured: dict[str, list[str]] = {}
+    for project in active:
+        for owner, name in overrides.include.get(project.name, ()):
+            if f"{owner}/{name}".casefold() in taken:
+                continue
+            repo = gitea.get_repository(owner, name)
+            if repo.empty:
+                context.log.warning(f"{owner}/{name} (included for {project.name}) is empty; skipped.")
+                continue
+            add(project.project_pk, repo.org, repo.name, repo.default_branch, "configured")
+            configured.setdefault(project.name, []).append(f"{repo.org}/{repo.name}")
+
+    # Personal repositories outside the orgs that belong to one project (repository_discovery).
+    logins = roster_logins(peopleportal_projects.members)
+    everyone = frozenset().union(*logins.values()) if logins else frozenset()
+    organizations = gitea.list_organization_names()
+    discovered: dict[str, list[str]] = {}
+    unclear: list[dict] = []
+    for listing in gitea.list_all_repositories():
+        slug = f"{listing.owner}/{listing.name}"
+        if (listing.owner.casefold() in organizations or listing.fork or listing.empty or listing.archived
+                or not listing.default_branch or slug.casefold() in taken
+                or overrides.excluded(listing.owner, listing.name)
+                or listing.owner.casefold() not in everyone):  # only members' repositories can match
+            continue
+        people = frozenset({listing.owner.casefold()} | {
+            login.casefold() for login in gitea.list_repository_collaborators(listing.owner, listing.name)})
+        decision = decide(OutsideCandidate(listing.owner, listing.name, listing.default_branch,
+                                           listing.updated_at, people), active, logins)
+        if decision is None:
+            continue
+        if decision.project_pk is None:
+            unclear.append({"repository": slug, "project": decision.project_name, "members": decision.members,
+                            "people": len(people), "reason": decision.reason})
+            context.log.warning(f"{slug} may belong to {decision.project_name} ({decision.reason}: "
+                                f"{decision.members} of {len(people)} people are members); not attached. "
+                                "Add it to pipeline/project_repositories.yaml to include or exclude it.")
+            continue
+        add(decision.project_pk, listing.owner, listing.name, listing.default_branch, "discovered")
+        discovered.setdefault(decision.project_name, []).append(slug)
+        context.log.info(f"{slug} attached to {decision.project_name}: {decision.members} of {len(people)} "
+                         "owner/collaborators are project members.")
+
     context.add_output_metadata(
         {
             "repositories": MetadataValue.int(len(rows)),
             "dagster_run_id": MetadataValue.text(context.run_id),
             "listed_per_org": MetadataValue.json(listed),
+            "discovered_outside_org": MetadataValue.json(discovered),
+            "configured_outside_org": MetadataValue.json(configured),
+            "unclear_outside_org": MetadataValue.json(unclear),
         }
     )
     return rows

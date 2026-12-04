@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_
 SeasonType = Literal["FALL", "SPRING"]
 
 _SEMESTERS_FILE = Path(__file__).parent / "semesters.yaml"
+EXTRA_REPOSITORIES_FILE = Path(__file__).parent / "project_repositories.yaml"
 
 
 class PeoplePortalPayloadError(ValueError):
@@ -113,6 +114,9 @@ class ProjectRepositoryRow:
     organization: str
     repository: str
     default_branch: str
+    # How the repository was found: in the project's org, by outside-org discovery, or listed
+    # in pipeline/project_repositories.yaml.
+    source: Literal["org", "discovered", "configured"] = "org"
 
 
 @dataclass(frozen=True)
@@ -281,6 +285,58 @@ def parse_project_sources(
         members=members,
         retrieved_at=retrieved_at,
     )
+
+
+@dataclass(frozen=True)
+class RepositoryOverrides:
+    """Manual corrections to repository discovery (pipeline/project_repositories.yaml)."""
+
+    include: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)  # project name -> (owner, repo)
+    exclude: frozenset[str] = frozenset()  # casefolded owner/repo
+
+    def excluded(self, owner: str, name: str) -> bool:
+        return f"{owner}/{name}".casefold() in self.exclude
+
+
+def _slug(value: object, where: str, file_name: str) -> tuple[str, str]:
+    parts = value.split("/") if isinstance(value, str) else []
+    if len(parts) != 2 or not all(part.strip() and part == part.strip() for part in parts):
+        raise ValueError(f"{file_name}: {value!r} {where} is not owner/repository.")
+    return parts[0], parts[1]
+
+
+def load_repository_overrides(path: Path | None = None) -> RepositoryOverrides:
+    """Read include/exclude corrections. Malformed entries, or one repository claimed twice
+    (by two projects, or both included and excluded), fail loudly: either would silently drop
+    or double-count a team's PRs."""
+    file = path or EXTRA_REPOSITORIES_FILE
+    if not file.exists():
+        return RepositoryOverrides()
+    raw = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
+    if not isinstance(raw, dict) or set(raw) - {"include", "exclude"}:
+        raise ValueError(f"{file.name} may only have 'include' and 'exclude' sections.")
+    include_raw = raw.get("include") or {}
+    exclude_raw = raw.get("exclude") or []
+    if not isinstance(include_raw, dict) or not isinstance(exclude_raw, list):
+        raise ValueError(f"{file.name}: include maps project names to lists; exclude is a list.")
+    exclude = frozenset("/".join(_slug(slug, "under exclude", file.name)).casefold() for slug in exclude_raw)
+    include: dict[str, tuple[tuple[str, str], ...]] = {}
+    claimed: dict[str, str] = {}
+    for project, slugs in include_raw.items():
+        if not isinstance(project, str) or not project.strip() or not isinstance(slugs, list):
+            raise ValueError(f"{file.name}: {project!r} must map to a list of owner/repository.")
+        pairs = []
+        for slug in slugs:
+            owner, name = _slug(slug, f"under {project}", file.name)
+            key = f"{owner}/{name}".casefold()
+            if key in claimed:
+                raise ValueError(f"{file.name}: {slug} is listed for both {claimed[key]} and {project}.")
+            if key in exclude:
+                raise ValueError(f"{file.name}: {slug} is both included and excluded.")
+            claimed[key] = project
+            pairs.append((owner, name))
+        include[project] = tuple(pairs)
+    return RepositoryOverrides(include, exclude)
 
 
 def _error_locations(error: ValueError) -> str:
