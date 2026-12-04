@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from ..config import PipelineConfigError, get_pipeline_settings
 from ..identity import resolve_gitea_login
 from ..monitoring import SOURCE_RETRY_POLICY
-from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient
+from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient, SowSourceUnavailable
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from ..storage import PostgresResource
 from ..academic_calendar import schedule_window, teaching_weeks
@@ -117,7 +117,34 @@ def sow_documents(
 ) -> list[SowDocumentRef]:
     season_type, season_year = _season(config)
     retrieved_at = datetime.now(timezone.utc)
-    export = peopleportal.get_sows(season_type, season_year)
+    try:
+        export = peopleportal.get_sows(season_type, season_year)
+    except SowSourceUnavailable as exc:
+        context.log.warning(
+            f"SOW source unavailable for {season_type}-{season_year}; retaining stored current SOW documents "
+            f"({type(exc).__name__})."
+        )
+        with postgres.connect() as connection:
+            rows = connection.execute(
+                """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
+                          uploaded_by_pk,uploaded_at
+                     FROM horizon_projects.sow_documents
+                    WHERE season_type=%s AND season_year=%s AND is_current ORDER BY project_pk""",
+                (season_type, season_year),
+            ).fetchall()
+        refs = [SowDocumentRef(*row) for row in rows]
+        context.add_output_metadata({
+            "dagster_run_id": MetadataValue.text(context.run.run_id),
+            "season": MetadataValue.text(f"{season_type}-{season_year}"),
+            "source_status": MetadataValue.text("source_unavailable"),
+            "sow_documents": MetadataValue.int(len(refs)),
+            "persisted_sow_documents": MetadataValue.int(len(refs)),
+            "current_sow_documents": MetadataValue.int(len(refs)),
+            "verified_downloads": MetadataValue.int(0),
+            "replay": MetadataValue.bool(False),
+            "raw_files_or_urls_persisted": MetadataValue.bool(False),
+        })
+        return refs
     source_version = _sow_export_version(export)
     if export:
         with postgres.connect() as connection:
@@ -227,6 +254,7 @@ def sow_documents(
                                  "persisted_sow_documents": MetadataValue.int(persisted_docs),
                                  "current_sow_documents": MetadataValue.int(current_docs),
                                  "verified_downloads": MetadataValue.int(len(validated)),
+                                 "source_status": MetadataValue.text("available"),
                                  "replay": MetadataValue.bool(replay),
                                  "raw_files_or_urls_persisted": MetadataValue.bool(False)})
     return refs
@@ -359,7 +387,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
     model = breakdown_client.require_model()
     if project_run.status != "running":
         raise Failure(description=f"Project run {project_run.run_id} is not running; SOW breakdown cannot mutate it.")
-    counts = {"cached": 0, "broken_down": 0, "failed_projects": 0, "tasks": 0,
+    counts = {"cached": 0, "broken_down": 0, "reused_stale": 0, "failed_projects": 0, "tasks": 0,
               "resolved_assignees": 0, "unresolved_assignees": 0}
     newly_inserted_tasks = 0
     failures: list[str] = []
@@ -400,42 +428,69 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
             if cached:
                 counts["cached"] += 1
                 continue
-            fresh = peopleportal.get_sows(season_type, season_year)
+            def reuse_latest_completed() -> bool:
+                with postgres.connect() as connection:
+                    previous = connection.execute(
+                        """SELECT breakdown_id FROM horizon_projects.sow_breakdowns
+                             WHERE sow_id=%s AND sha256=%s AND status='complete'
+                             ORDER BY (prompt_version=%s) DESC,created_at DESC,breakdown_id DESC LIMIT 1""",
+                        (sow_id, sha256, PROMPT_VERSION),
+                    ).fetchone()
+                if previous is None:
+                    return False
+                counts["reused_stale"] += 1
+                context.log.warning(
+                    f"SOW file unavailable for {project_pk}; reusing completed breakdown "
+                    f"{previous[0]} (stale relative to the current source read)."
+                )
+                return True
+
+            try:
+                fresh = peopleportal.get_sows(season_type, season_year)
+            except SowSourceUnavailable:
+                if reuse_latest_completed():
+                    continue
+                raise
             metadata = next((doc for doc in fresh if doc["sow_id"] == sow_id), None)
             if metadata is None or metadata["sha256"] != sha256 or metadata["project_pk"] != project_pk:
                 raise ValueError("Fresh People Portal metadata no longer matches the selected SOW source ID and SHA.")
-            content = peopleportal.download_sow(metadata["download_url"])
-            validate_download(metadata, content)
-            # A uniquely owned short-lived file makes cleanup explicit even if
-            # parsing or the model call raises. No path crosses the asset edge.
-            suffix = Path(file_name).suffix.lower()
-            with tempfile.TemporaryDirectory(prefix="horizon-sow-") as temp_dir:
-                path = Path(temp_dir) / ("source" + suffix)
-                path.write_bytes(content)
-                private_text = document_text(file_name, content_type, path.read_bytes())
-                if private_text is None:
-                    from pypdf import PdfReader
-                    private_text = "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
-                term = academic_semester(project_run.season_type, project_run.season_year)
-                pace_window = schedule_window(term, window_start) if term is not None else None
-                system, messages = build_messages(file_name=file_name, content_type=content_type,
-                    content=path.read_bytes(), project_name=project_name, window_start=window_start,
-                    window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date(),
-                    calendar=term.describe() if term is not None else None, schedule_window=pace_window,
-                    weeks=teaching_weeks(term, pace_window) if term is not None else None)
-                used_models: list[str] = []
-                result, raw = structured_call(breakdown_client.client(), model=model, messages=messages,
-                    system=system, window_start=window_start, window_end=window_end, used_models=used_models,
-                    term=term, pace_window=pace_window)
-                answered_model = used_models[-1] if used_models else model  # a fallback model may have answered
-                task_records = []
-                all_warnings = list(result.warnings)
-                schedule = schedule_tasks(result.tasks, term, pace_window) if term is not None else [
-                    (task.due_date, "sow", None) for task in result.tasks]
-                for order, task in enumerate(result.tasks):
-                    pks, assignee_evidence, assignee_warnings = _resolve_assignees(task, private_text or "", roster)
-                    all_warnings.extend(assignee_warnings)
-                    task_records.append((task, order, pks, assignee_evidence, schedule[order]))
+            try:
+                content = peopleportal.download_sow(metadata["download_url"])
+                validate_download(metadata, content)
+                # A uniquely owned short-lived file makes cleanup explicit even if
+                # parsing or the model call raises. No path crosses the asset edge.
+                suffix = Path(file_name).suffix.lower()
+                with tempfile.TemporaryDirectory(prefix="horizon-sow-") as temp_dir:
+                    path = Path(temp_dir) / ("source" + suffix)
+                    path.write_bytes(content)
+                    private_text = document_text(file_name, content_type, path.read_bytes())
+                    if private_text is None:
+                        from pypdf import PdfReader
+                        private_text = "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
+                    term = academic_semester(project_run.season_type, project_run.season_year)
+                    pace_window = schedule_window(term, window_start) if term is not None else None
+                    system, messages = build_messages(file_name=file_name, content_type=content_type,
+                        content=path.read_bytes(), project_name=project_name, window_start=window_start,
+                        window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date(),
+                        calendar=term.describe() if term is not None else None, schedule_window=pace_window,
+                        weeks=teaching_weeks(term, pace_window) if term is not None else None)
+            except Exception:
+                if reuse_latest_completed():
+                    continue
+                raise
+            used_models: list[str] = []
+            result, raw = structured_call(breakdown_client.client(), model=model, messages=messages,
+                system=system, window_start=window_start, window_end=window_end, used_models=used_models,
+                term=term, pace_window=pace_window)
+            answered_model = used_models[-1] if used_models else model  # a fallback model may have answered
+            task_records = []
+            all_warnings = list(result.warnings)
+            schedule = schedule_tasks(result.tasks, term, pace_window) if term is not None else [
+                (task.due_date, "sow", None) for task in result.tasks]
+            for order, task in enumerate(result.tasks):
+                pks, assignee_evidence, assignee_warnings = _resolve_assignees(task, private_text or "", roster)
+                all_warnings.extend(assignee_warnings)
+                task_records.append((task, order, pks, assignee_evidence, schedule[order]))
             inserted_sow = False
             inserted_task_count = 0
             with postgres.connect() as connection:
@@ -506,8 +561,12 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                          WHERE e->>'status' NOT IN ('resolved','unresolved','ambiguous')))
                  FROM horizon_projects.sow_documents d
                  JOIN horizon_gt_features.projects p USING (project_pk)
-                 LEFT JOIN horizon_projects.sow_breakdowns b
-                   ON b.sow_id=d.sow_id AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+                 LEFT JOIN LATERAL (
+                   SELECT candidate.breakdown_id FROM horizon_projects.sow_breakdowns candidate
+                    WHERE candidate.sow_id=d.sow_id AND candidate.sha256=d.sha256 AND candidate.status='complete'
+                    ORDER BY (candidate.prompt_version=%s) DESC,candidate.created_at DESC,candidate.breakdown_id DESC
+                    LIMIT 1
+                 ) b ON TRUE
                  LEFT JOIN horizon_projects.sow_tasks t ON t.breakdown_id=b.breakdown_id
                 WHERE d.season_type=%s AND d.season_year=%s AND d.is_current AND p.archived=FALSE""",
             (PROMPT_VERSION, project_run.season_type, project_run.season_year),
@@ -534,6 +593,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
     context.add_output_metadata({"run_id": MetadataValue.text(project_run.run_id),
         "current_sows": MetadataValue.int(current_sows), "selected_breakdowns": MetadataValue.int(selected_breakdowns),
         "cached_sha_prompt_matches": MetadataValue.int(counts["cached"]),
+        "reused_stale_breakdowns": MetadataValue.int(counts["reused_stale"]),
         "broken_down": MetadataValue.int(counts["broken_down"]), "failed_projects": MetadataValue.int(counts["failed_projects"]),
         "tasks": MetadataValue.int(selected_tasks), "newly_inserted_tasks": MetadataValue.int(newly_inserted_tasks),
         "missing_breakdowns": MetadataValue.int(missing_breakdowns), "null_due_dates": MetadataValue.int(null_dates),
@@ -556,7 +616,12 @@ def _selected_tasks(connection, project_run: ProjectRun) -> list[dict[str, Any]]
              JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
              JOIN horizon_projects.sow_documents d USING (sow_id)
             WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
-              AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+              AND b.sha256=d.sha256 AND b.status='complete'
+              AND b.breakdown_id=(SELECT candidate.breakdown_id
+                    FROM horizon_projects.sow_breakdowns candidate
+                   WHERE candidate.sow_id=d.sow_id AND candidate.sha256=d.sha256 AND candidate.status='complete'
+                   ORDER BY (candidate.prompt_version=%s) DESC,candidate.created_at DESC,candidate.breakdown_id DESC
+                   LIMIT 1)
             ORDER BY t.project_pk,t.sort_order,t.task_key""",
         (project_run.as_of, project_run.season_type, project_run.season_year, PROMPT_VERSION)).fetchall()
     return [dict(zip(names, row)) for row in rows]

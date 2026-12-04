@@ -15,7 +15,7 @@ from pipeline.projects.sow_breakdown import (
     structured_call, validate_download,
 )
 from pipeline.projects.assets import _resolve_assignees
-from pipeline.resources import PeoplePortalClient, PeoplePortalError
+from pipeline.resources import PeoplePortalClient, PeoplePortalError, SowSourceUnavailable
 
 
 def _pdf(text: str = "API milestone: submit the endpoint by November 20, 2026.") -> bytes:
@@ -233,6 +233,49 @@ def test_peopleportal_download_urls_allow_only_same_origin_loopback_or_configure
     for value in ("https://evil.example.org/file", "https://192.168.1.20/file", "file:///tmp/file"):
         with pytest.raises(PeoplePortalError):
             remote._validate_sow_download_url(value)
+
+
+def test_peopleportal_sow_export_marks_missing_configuration_unavailable():
+    with pytest.raises(SowSourceUnavailable, match="BASE_URL"):
+        PeoplePortalClient(base_url="", service_token="fixture").get_sows("FALL", 2026)
+    with pytest.raises(SowSourceUnavailable, match="SERVICE_TOKEN"):
+        PeoplePortalClient(base_url="https://portal.example.org", service_token="").get_sows("FALL", 2026)
+
+
+def test_peopleportal_sow_export_marks_transport_and_server_failures_unavailable(monkeypatch):
+    import httpx
+
+    class TransportFailure:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get(self, *_args, **_kwargs):
+            raise httpx.ConnectError("fixture offline")
+
+    monkeypatch.setattr(httpx, "Client", lambda **_kwargs: TransportFailure())
+    client = PeoplePortalClient(base_url="https://portal.example.org", service_token="fixture")
+    with pytest.raises(SowSourceUnavailable, match="unreachable"):
+        client.get_sows("FALL", 2026)
+
+    class ServerFailure(TransportFailure):
+        def get(self, *_args, **_kwargs):
+            return SimpleNamespace(status_code=503)
+
+    monkeypatch.setattr(httpx, "Client", lambda **_kwargs: ServerFailure())
+    with pytest.raises(SowSourceUnavailable, match="503"):
+        client.get_sows("FALL", 2026)
+
+    class AuthFailure(TransportFailure):
+        def get(self, *_args, **_kwargs):
+            return SimpleNamespace(status_code=401)
+
+    monkeypatch.setattr(httpx, "Client", lambda **_kwargs: AuthFailure())
+    with pytest.raises(PeoplePortalError) as error:
+        client.get_sows("FALL", 2026)
+    assert type(error.value) is PeoplePortalError
 
 
 def test_anthropic_factory_is_lazy_and_enforces_bounded_configuration():

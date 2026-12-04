@@ -1242,10 +1242,10 @@ class PeoplePortalClient(ConfigurableResource):
         """Fetch and validate the complete T5.2 SOW export for one semester."""
         base = (self.base_url or "").strip().rstrip("/")
         if not base:
-            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_BASE_URL is required for SOW ingestion.")
+            raise SowSourceUnavailable("HORIZON_PEOPLEPORTAL_BASE_URL is required for SOW ingestion.")
         token = (self.service_token or "").strip()
         if not token:
-            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is required for SOW ingestion.")
+            raise SowSourceUnavailable("HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is required for SOW ingestion.")
         url = f"{base}/api/horizon/sows"
         try:
             with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
@@ -1254,9 +1254,17 @@ class PeoplePortalClient(ConfigurableResource):
                     params={"seasonType": season_type, "seasonYear": str(season_year)},
                     headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
                 )
-                response.raise_for_status()
-                payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
+        except httpx.HTTPError as exc:
+            raise SowSourceUnavailable(f"People Portal SOW export is unreachable: {type(exc).__name__}.") from exc
+        if response.status_code >= 500:
+            raise SowSourceUnavailable(f"People Portal SOW export returned {response.status_code}.")
+        if response.status_code >= 400:
+            raise PeoplePortalError(
+                f"GET {url} returned {response.status_code}. Check the URL and service token."
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
             raise PeoplePortalError(f"People Portal SOW export failed: {type(exc).__name__}.") from exc
         from .projects.sow_breakdown import parse_sow_export
 

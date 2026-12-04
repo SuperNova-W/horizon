@@ -1,14 +1,22 @@
-## Authentik scheduled roster and database SOW import — 2026-12-04
+## Scheduled runs without People Portal — 2026-12-04
 
-- Added the `authentik` scheduled-run mode as the workflow default, retaining People Portal as a
-  repository-variable opt-in. Authentik mode reads projects and its deployed empty survey export
-  through the Authentik client and SOWs from private `horizon_projects.sow_files`.
-- Added `scripts/upload_sows.py` for validated PDF/DOCX imports with insert/replace/unchanged
-  summaries. Set `HORIZON_ROSTER_SOURCE=peopleportal` and configure the People Portal origin and
-  service-token secret only when using that mode. Import each season's SOWs before running the
-  scheduled pipeline.
-- Work is on branch `pwp-roster-sowdb`, not yet merged. Full tests: 633 passed, 66 skipped; the
-  database SOW round-trip is gated by `TEST_POSTGRES_URL` and was skipped in this environment.
+Branch `pipeline-without-peopleportal` (from `main` 63c68f9). Decided by Yash on 2026-12-04.
+
+- **Roster from Authentik.** Scheduled runs accept `HORIZON_ROSTER_SOURCE=authentik` (the workflow
+  default via the repository variable `HORIZON_ROSTER_SOURCE`). That mode needs only the Authentik
+  URL and token; the People Portal settings become optional. `peopleportal` keeps its old checks.
+- **SOWs stored in the Horizon database.** Private table `horizon_projects.sow_files` (additive DDL,
+  no `horizon_api` grant). `scripts/upload_sows.py <folder> [--map sow_map.json]` loads files keyed
+  by Gitea org and reports inserted/replaced/unchanged. `AuthentikRosterClient` reads that table in
+  the `HORIZON_SOW_DIR` export shape; `HORIZON_SOW_DIR` still overrides it for local runs.
+- **Stored SOWs are never wiped by a missing source.** `SowSourceUnavailable` (no source configured,
+  database unreadable or empty for the season, People Portal unreachable or 5xx) makes
+  `sow_documents` keep current rows and report `source_unavailable`. A source that answers with an
+  empty list still retires current rows.
+- **Unreadable SOW files reuse the latest completed breakdown** for the same SOW and SHA, from any
+  prompt version, reported as `reused_stale_breakdowns`. No completed breakdown means that project
+  fails as before.
+- Surveys stay empty in Authentik mode; rubric v2 has no survey buckets.
 
 ## Free Vercel/Render deployment preparation — 2026-12-03
 
