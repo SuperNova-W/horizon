@@ -106,6 +106,19 @@ def test_missing_sow_source_is_unavailable_but_survey_is_valid_empty():
     assert client.get_survey_responses("FALL", 2026) == {"surveyVersion": "not-deployed", "rounds": [], "responses": []}
 
 
+def test_unreadable_database_sow_source_is_unavailable(monkeypatch):
+    import psycopg
+    from pipeline import authentik_roster
+    from pipeline.project_sources import ProjectRow, ProjectSources
+    project = ProjectRow("p1", "FALL", 2026, "IonQFALL2026", "IonQFALL2026", "IonQ", None, None, False)
+    monkeypatch.setitem(authentik_roster._PROJECTS_BY_SEASON, ("FALL", 2026),
+                        ProjectSources("FALL", 2026, "v", [project], [], datetime.now(timezone.utc)))
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("db down")))
+    client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="t", database_url="configured")
+    with pytest.raises(SowSourceUnavailable):
+        client.get_sows("FALL", 2026)
+
+
 def test_build_resources_selects_the_roster_source():
     default = build_resources(PipelineSettings(_env_file=None))["peopleportal"]
     assert type(default) is PeoplePortalClient

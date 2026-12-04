@@ -49,6 +49,8 @@ def test_upload_and_authentik_client_round_trip(empty_database, tmp_path, monkey
     client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="t",
                                    database_url=empty_database)
     [row] = client.get_sows("FALL", 2026)
+    assert set(row) == {"sow_id", "project_pk", "season_type", "season_year", "file_name",
+                        "content_type", "sha256", "size_bytes", "uploaded_by", "uploaded_at", "download_url"}
     assert row["project_pk"] == "p1"
     assert row["uploaded_by"] == "sow-database-import"
     assert row["download_url"] == "https://sow-database.invalid/IonQFALL2026/IonQ.pdf"
