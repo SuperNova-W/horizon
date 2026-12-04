@@ -7,10 +7,15 @@ import os
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from dagster import DagsterInstance
+from dagster import DagsterInstance, materialize
 from psycopg import connect
 
-from pipeline.definitions import defs
+from pipeline.assets.persistence import feature_store_schema
+from pipeline.assets.project_sources import (peopleportal_projects, project_repositories,
+    gitea_pull_requests, persist_project_sources)
+from pipeline.checks import (projects_are_non_empty, project_orgs_have_repositories,
+    pull_request_pages_are_complete)
+from pipeline.graph_layout import normalize_assets, normalize_checks
 from pipeline.project_sources import (
     GiteaPRReviewRequestRow,
     GiteaPRReviewRow,
@@ -49,6 +54,9 @@ class FakePeoplePortal:
 
 
 class FakeGitea:
+    def get_repository_activity(self, org: str, name: str, default_branch: str):
+        return {"branches_ahead": 1, "open_issues": 2}
+
     def list_org_repositories(self, org: str) -> list:
         from pipeline.resources import OrgRepository
 
@@ -77,8 +85,13 @@ def main() -> int:
     if not database_url or not loopback:
         raise SystemExit("Set HORIZON_TEST_DATABASE_URL to a local Postgres; remote writes are refused.")
 
-    job = defs.resolve_job_def("ingest_project_sources")
-    result = job.execute_in_process(
+    # Materialize T1.1's real assets with boundary fakes. The full source job also
+    # ingests SOW documents, which this fixture does not supply.
+    assets = [feature_store_schema, peopleportal_projects, project_repositories,
+              gitea_pull_requests, persist_project_sources]
+    checks = [projects_are_non_empty, project_orgs_have_repositories, pull_request_pages_are_complete]
+    result = materialize(
+        [*normalize_assets(assets), *normalize_checks(checks, assets)],
         run_config={
             "ops": {
                 "peopleportal_projects": {
@@ -115,6 +128,11 @@ def main() -> int:
             "SELECT status, persisted_counts FROM horizon_gt_features.project_source_runs "
             "WHERE dagster_run_id = %s", (run_id,),
         ).fetchone()
+        activity = connection.execute("""SELECT open_prs,oldest_open_pr_at,branches_ahead,open_issues
+            FROM horizon_gt_features.repository_activity WHERE dagster_run_id=%s
+              AND organization='fixture-atlas' AND repository='demo'""", (run_id,)).fetchone()
+        if activity != (0, None, 1, 2):
+            raise SystemExit(f"Repository activity was not persisted by source ingestion: {activity}")
     if row is None or row[0] != "complete":
         raise SystemExit("T1.1 run manifest was not complete")
     expected = {

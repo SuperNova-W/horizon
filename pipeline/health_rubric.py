@@ -7,7 +7,12 @@ from datetime import date, timedelta
 from math import isfinite
 from typing import Any
 
-RUBRIC_VERSION = "project-health-v1"
+RUBRIC_VERSION = "project-health-v2"
+# v1 (2026-11-14): Flow and Quality read the last complete week.
+# v2 (2026-12-03): they read the trailing 4 complete weeks, so one quiet week (a break) does not
+# empty them; projects without repositories say so ("no_repository") instead of looking unmeasured.
+RUBRIC_VERSIONS = ("project-health-v1", "project-health-v2")
+TRAILING_WEEKS = 4
 WEIGHTS = {"delivery": 30, "flow": 20, "quality": 15, "ownership": 20, "risk": 15}
 MIN_COVERAGE = 0.60
 ON_TRACK_SCORE = 75
@@ -72,6 +77,54 @@ def _measure(key: str, direction: str, value: float | None, thresholds: tuple[fl
     return Measure(key, direction, value, band, score, reason)
 
 
+def trailing_window_inputs(weeks: list[Any], metric: Any) -> dict[str, float | None]:
+    """Flow and Quality inputs over the trailing weeks (newest first), from weekly rows.
+
+    ``metric(week, key)`` returns ``(value, evidence)`` or ``None``. Counts are summed;
+    PRs merged is the weekly average so the per-week bands still apply; shares are ratios of
+    the summed counts; time to first review is the weekly medians weighted by PRs reviewed;
+    open PRs and their age are point-in-time at the end of the newest week.
+    """
+    def value(week: Any, key: str) -> float | None:
+        row = metric(week, key)
+        return None if row is None or row[0] is None else float(row[0])
+
+    def count(week: Any, key: str, *names: str) -> float:
+        row = metric(week, key)
+        evidence = (row[1] if row else None) or {}
+        for name in names:
+            if isinstance(evidence.get(name), (int, float)) and not isinstance(evidence.get(name), bool):
+                return float(evidence[name])
+        return 0.0
+
+    if not weeks:
+        return {k: None for k in ("prs_touched", "prs_merged", "merged_total", "median_open_pr_age_days",
+                                  "open_prs_end_of_week", "median_time_to_first_review_hours",
+                                  "merged_prs_approved_share", "changes_requested_share")}
+    newest = weeks[0]
+    touched = [value(w, "prs_touched") for w in weeks]
+    merged = [value(w, "prs_merged") for w in weeks]
+    merged_total = sum(m for m in merged if m is not None) if any(m is not None for m in merged) else None
+    review_pairs = [(value(w, "median_time_to_first_review_hours"),
+                     count(w, "median_time_to_first_review_hours", "reviewed_prs", "reviewed")) for w in weeks]
+    review_pairs = [(m, n) for m, n in review_pairs if m is not None and n > 0]
+    merged_n = sum(count(w, "merged_prs_approved_share", "merged_prs", "merged") for w in weeks)
+    approved_n = sum(count(w, "merged_prs_approved_share", "merged_prs_with_premerge_approval", "approved") for w in weeks)
+    reviewed_n = sum(count(w, "changes_requested_share", "reviewed_prs") for w in weeks)
+    changes_n = sum(count(w, "changes_requested_share", "reviewed_prs_with_changes_requested", "changes_requested_prs") for w in weeks)
+    return {
+        "prs_touched": sum(x for x in touched if x is not None) if any(x is not None for x in touched) else None,
+        "prs_merged": merged_total / len(weeks) if merged_total is not None else None,
+        "merged_total": merged_total,
+        "median_open_pr_age_days": value(newest, "median_open_pr_age_days"),
+        "open_prs_end_of_week": value(newest, "open_prs_end_of_week"),
+        "median_time_to_first_review_hours": (sum(m * n for m, n in review_pairs) / sum(n for _, n in review_pairs)
+                                              if review_pairs else None),
+        "merged_prs_approved_share": approved_n / merged_n if merged_n else None,
+        "changes_requested_share": changes_n / reviewed_n if reviewed_n else None,
+    }
+
+
 def compute_delivery(*, tasks: list[dict[str, Any]], has_sow: bool) -> dict[str, Any]:
     due = [t for t in tasks if t.get("due_date") is not None and t["due_date"] <= t["today"]]
     past = [t for t in tasks if t.get("due_date") is not None and t["due_date"] < t["today"]]
@@ -125,7 +178,7 @@ def compute_quality(*, merged: float | None, approved_share: float | None,
 
 def compute_ownership(*, top_owner_share: float | None, former_member_line_share: float | None,
                       active_engineers: float | None, team_size_engineering: float | None,
-                      complete_source: bool, has_members: bool) -> dict[str, Any]:
+                      complete_source: bool, has_members: bool, missing_reason: str | None = None) -> dict[str, Any]:
     small = team_size_engineering is not None and team_size_engineering < 3
     top = Measure("top_owner_share", "lower", None, skipped_reason="small_team") if small else _measure(
         "top_owner_share", "lower", top_owner_share, TOP_OWNER_SHARE_BANDS)
@@ -137,7 +190,7 @@ def compute_ownership(*, top_owner_share: float | None, former_member_line_share
         active = Measure("active_engineer_share", "higher", None, skipped_reason="source_unavailable")
     else:
         active = _measure("active_engineer_share", "higher", active_engineers / team_size_engineering, ACTIVE_ENGINEER_SHARE_BANDS)
-    reason = "no_complete_ownership_source" if not complete_source else ("no_project_members" if not has_members else None)
+    reason = missing_reason or ("no_complete_ownership_source" if not complete_source else ("no_project_members" if not has_members else None))
     return _dimension("ownership", [top, _measure("former_member_line_share", "lower", former_member_line_share, FORMER_MEMBER_SHARE_BANDS), active], reason)
 
 

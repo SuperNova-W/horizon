@@ -26,6 +26,7 @@ import { ReadApiError } from '../../api/client'
 import { percent, shortDate } from '../../format'
 import { SowTimeline } from './SowTimeline'
 import { HealthTile } from './HealthTile'
+import { FindingList, RiskFlagList, SeverityCounts } from './ProjectSignals'
 import './projects.css'
 
 const metricLabels = {
@@ -164,18 +165,14 @@ function ProjectPublication({
                   <Card title="Project health" icon={Activity} tone="blue">
                     <HealthTile health={detail.health} />
                   </Card>
-                  <Card title="Risk flags" icon={ShieldAlert} tone="amber">
-                    {detail.riskFlags.length ? (
-                      <ul>
-                        {detail.riskFlags.map((risk) => (
-                          <li key={risk.key}>
-                            <strong>{risk.severity}</strong> · {risk.message}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>No published risk flags.</p>
-                    )}
+                  <Card
+                    title="Risk flags"
+                    icon={ShieldAlert}
+                    tone="amber"
+                    className="signal-card"
+                    action={<SeverityCounts items={detail.riskFlags} />}
+                  >
+                    <RiskFlagList flags={detail.riskFlags} />
                   </Card>
                   <Card title="Weekly engineering activity" icon={ChartNoAxesCombined} tone="blue">
                     {Object.entries(metricLabels).map(([key, fallbackLabel]) => {
@@ -219,29 +216,20 @@ function ProjectPublication({
                       })}
                     </dl>
                   </Card>
-                  <Card title="Findings" icon={MessageSquareText} tone="amber">
-                    {detail.findings.length ? (
-                      <ul>
-                        {detail.findings.map((finding) => (
-                          <li key={finding.findingId}>
-                            <strong>{finding.severity} · {finding.reviewStatus}</strong>
-                            <p>{finding.summary}</p>
-                            {finding.taskKeys.length > 0 && (
-                              <p>Tasks: {finding.taskKeys.join(', ')}</p>
-                            )}
-                            {finding.prRefs.length > 0 && (
-                              <p>
-                                Pull requests: {finding.prRefs
-                                  .map((pr) => `${pr.repository}#${pr.number}`)
-                                  .join(', ')}
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>No published findings.</p>
-                    )}
+                  <Card
+                    title="Findings"
+                    description="Suggestions for leads to review"
+                    icon={MessageSquareText}
+                    tone="amber"
+                    className="signal-card"
+                    action={<SeverityCounts items={detail.findings} />}
+                  >
+                    <FindingList
+                      findings={detail.findings}
+                      taskTitles={
+                        new Map(timeline.data?.data.tasks.map((task) => [task.taskKey, task.title]))
+                      }
+                    />
                   </Card>
                   <Card title="Publication history" icon={History} tone="green">
                     <QueryState

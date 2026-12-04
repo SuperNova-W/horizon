@@ -19,6 +19,9 @@ from ..monitoring import SOURCE_RETRY_POLICY
 from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from ..storage import PostgresResource
+from ..academic_calendar import schedule_window, teaching_weeks
+from ..academic_calendar import semester as academic_semester
+from .sow_breakdown import schedule_tasks
 from .sow_breakdown import (
     PROMPT_VERSION, Breakdown, SowPayloadError, build_messages, document_text,
     parse_sow_export, structured_call, validate_download,
@@ -382,6 +385,8 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
             if project_pk not in projects:
                 raise ValueError("SOW project is absent from the season project roster")
             project_name, window_start, window_end = projects[project_pk][1:]
+            window_start, window_end = work_window(project_run.season_type, project_run.season_year,
+                                                   window_start, window_end)
             with postgres.connect() as connection:
                 cached = connection.execute(
                     """SELECT breakdown_id FROM horizon_projects.sow_breakdowns
@@ -411,19 +416,26 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                 if private_text is None:
                     from pypdf import PdfReader
                     private_text = "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
+                term = academic_semester(project_run.season_type, project_run.season_year)
+                pace_window = schedule_window(term, window_start) if term is not None else None
                 system, messages = build_messages(file_name=file_name, content_type=content_type,
                     content=path.read_bytes(), project_name=project_name, window_start=window_start,
-                    window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date())
+                    window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date(),
+                    calendar=term.describe() if term is not None else None, schedule_window=pace_window,
+                    weeks=teaching_weeks(term, pace_window) if term is not None else None)
                 used_models: list[str] = []
                 result, raw = structured_call(breakdown_client.client(), model=model, messages=messages,
-                    system=system, window_start=window_start, window_end=window_end, used_models=used_models)
+                    system=system, window_start=window_start, window_end=window_end, used_models=used_models,
+                    term=term, pace_window=pace_window)
                 answered_model = used_models[-1] if used_models else model  # a fallback model may have answered
                 task_records = []
                 all_warnings = list(result.warnings)
+                schedule = schedule_tasks(result.tasks, term, pace_window) if term is not None else [
+                    (task.due_date, "sow", None) for task in result.tasks]
                 for order, task in enumerate(result.tasks):
                     pks, assignee_evidence, assignee_warnings = _resolve_assignees(task, private_text or "", roster)
                     all_warnings.extend(assignee_warnings)
-                    task_records.append((task, order, pks, assignee_evidence))
+                    task_records.append((task, order, pks, assignee_evidence, schedule[order]))
             inserted_sow = False
             inserted_task_count = 0
             with postgres.connect() as connection:
@@ -438,17 +450,19 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                 if inserted:
                     inserted_sow = True
                     breakdown_id = inserted[0]
-                    for task, order, assignee_pks, assignee_evidence in task_records:
+                    for task, order, assignee_pks, assignee_evidence, (due, basis, note) in task_records:
+                        # due_date_source keeps what the SOW says; schedule_basis records when the
+                        # date is Horizon's recommended pace instead (due_date_source is then 'none').
                         connection.execute(
                             """INSERT INTO horizon_projects.sow_tasks
                                (breakdown_id,project_pk,task_key,title,description,acceptance_criteria,
                                 deliverable_type,milestone,due_date,due_date_source,source_ref,sort_order,
-                                assignee_pks,assignee_evidence)
-                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                                assignee_pks,assignee_evidence,schedule_basis,schedule_note)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                             (breakdown_id, project_pk, task.task_key, task.title, task.description,
                              task.acceptance_criteria, task.deliverable_type, task.milestone,
-                             task.due_date, task.due_date_source, task.source_ref, order,
-                             assignee_pks, Jsonb(assignee_evidence)),
+                             due, task.due_date_source, task.source_ref, order,
+                             assignee_pks, Jsonb(assignee_evidence), basis, note),
                         )
                         inserted_task_count += 1
             # Count attempted inserts only after their transaction has
@@ -485,7 +499,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                         SELECT 1 FROM unnest(t.assignee_pks) assigned(pk)
                          WHERE NOT EXISTS (SELECT 1 FROM horizon_gt_features.project_members pm
                                             WHERE pm.project_pk=t.project_pk AND pm.authentik_user_pk=assigned.pk))),
-                      count(t.task_id) FILTER (WHERE t.due_date IS NOT NULL AND
+                      count(t.task_id) FILTER (WHERE t.due_date IS NOT NULL AND t.schedule_basis='sow' AND
                         (t.due_date<p.window_start OR t.due_date>p.window_end)),
                       count(t.task_id) FILTER (WHERE t.task_id IS NOT NULL AND EXISTS (
                         SELECT 1 FROM jsonb_array_elements(t.assignee_evidence) e
@@ -600,13 +614,25 @@ def _validated_status_input(payload: Any, project_run: ProjectRun, tasks: list[d
     return proposals
 
 
+def work_window(season_type: str, season_year: int, window_start, window_end):
+    """The project's window, ending no earlier than UMD's last day of classes.
+
+    Roster team end dates are sometimes wrong (two Fall 2026 projects say Sep 11, three days
+    after they start); a semester-long project's work runs to the end of classes.
+    """
+    term = academic_semester(season_type, season_year)
+    if term is None or window_end is None:
+        return window_start, window_end
+    return window_start, max(window_end, term.last_day)
+
+
 def _candidate_prs(connection, project_run: ProjectRun, project_pk: str) -> list[dict[str, Any]]:
     project = connection.execute(
         "SELECT window_start,window_end FROM horizon_gt_features.projects WHERE project_pk=%s AND archived=FALSE",
         (project_pk,)).fetchone()
     if not project:
         return []
-    start, end = project
+    start, end = work_window(project_run.season_type, project_run.season_year, *project)
     repositories = connection.execute(
         "SELECT organization,repository FROM horizon_gt_features.project_repositories WHERE project_pk=%s ORDER BY organization,repository",
         (project_pk,)).fetchall()
@@ -644,7 +670,7 @@ def _candidate_prs(connection, project_run: ProjectRun, project_pk: str) -> list
 def _matching_call(client: Any, model: str, tasks: list[dict[str, Any]], prs: list[dict[str, Any]]) -> Any:
     import json
     from pathlib import Path
-    prompt = (Path(__file__).parent / "prompts" / "sow_match_v1.md").read_text()
+    prompt = (Path(__file__).parent / "prompts" / "sow_match_v2.md").read_text()
     task_input = [{"task_key": t["task_key"], "title": t["title"], "description": t["description"],
                    "acceptance_criteria": t["acceptance_criteria"],
                    "due_date": t["due_date"].isoformat() if t["due_date"] else None} for t in tasks]

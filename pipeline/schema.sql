@@ -923,6 +923,12 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_tasks (
 );
 CREATE INDEX IF NOT EXISTS sow_tasks_project_idx
     ON horizon_projects.sow_tasks (project_pk, breakdown_id);
+-- 2026-12-03 (sow-breakdown-v3): when a SOW states no date, due_date holds Horizon's
+-- recommended pace on the UMD calendar; due_date_source still says what the SOW states.
+ALTER TABLE horizon_projects.sow_tasks
+    ADD COLUMN IF NOT EXISTS schedule_basis TEXT NOT NULL DEFAULT 'sow'
+        CHECK (schedule_basis IN ('sow', 'recommended_pace'));
+ALTER TABLE horizon_projects.sow_tasks ADD COLUMN IF NOT EXISTS schedule_note TEXT;
 
 CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_matches (
     run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
@@ -1012,6 +1018,32 @@ CREATE TABLE IF NOT EXISTS horizon_projects.project_health (
     PRIMARY KEY (run_id,project_pk),
     CHECK (health_score IS NULL OR (health_score BETWEEN 0 AND 100 AND health_score NOT IN ('NaN'::float8,'Infinity'::float8,'-Infinity'::float8)))
 );
+-- 2026-12-03: week-over-week project changes. One row per comparison per project per run:
+-- health, SOW tasks and risk flags against the last published run from an earlier week
+-- (baseline_run_id), and PR activity for the latest complete week against the week before.
+-- Unchanged and zero comparisons are kept for analytics; notable marks the dashboard rows.
+CREATE TABLE IF NOT EXISTS horizon_projects.project_weekly_changes (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    project_pk TEXT NOT NULL,
+    change_key TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('baseline','health','delivery','risk','activity')),
+    direction TEXT NOT NULL CHECK (direction IN ('improved','worsened','neutral')),
+    week_start DATE NOT NULL,
+    baseline_run_id TEXT,
+    previous_value DOUBLE PRECISION,
+    current_value DOUBLE PRECISION,
+    delta DOUBLE PRECISION,
+    notable BOOLEAN NOT NULL,
+    priority INT NOT NULL,
+    message TEXT NOT NULL,
+    evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (run_id,project_pk,change_key),
+    CHECK (previous_value IS NULL OR previous_value NOT IN ('NaN'::float8,'Infinity'::float8,'-Infinity'::float8)),
+    CHECK (current_value IS NULL OR current_value NOT IN ('NaN'::float8,'Infinity'::float8,'-Infinity'::float8))
+);
+CREATE INDEX IF NOT EXISTS project_weekly_changes_project_week_idx
+    ON horizon_projects.project_weekly_changes (project_pk,week_start,change_key);
 CREATE TABLE IF NOT EXISTS horizon_api.project_summaries (
     run_id TEXT NOT NULL, season_type TEXT NOT NULL, season_year INT NOT NULL, as_of TIMESTAMPTZ NOT NULL,
     project_pk TEXT NOT NULL, friendly_name TEXT NOT NULL, window_start DATE NOT NULL, window_end DATE NOT NULL,
@@ -1037,6 +1069,35 @@ CREATE TABLE IF NOT EXISTS horizon_api.project_sow_timeline (
     PRIMARY KEY (run_id,project_pk)
 );
 
+-- Repository activity observed during source ingestion, retained per source run.
+-- No branch names, issue contents, or member data are needed for the dashboard.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.repository_activity (
+    dagster_run_id TEXT NOT NULL, organization TEXT NOT NULL, repository TEXT NOT NULL,
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    open_prs INTEGER NOT NULL CHECK (open_prs >= 0),
+    oldest_open_pr_at TIMESTAMPTZ,
+    branches_ahead INTEGER CHECK (branches_ahead >= 0),
+    open_issues INTEGER CHECK (open_issues >= 0),
+    PRIMARY KEY (dagster_run_id, organization, repository),
+    CHECK ((open_prs = 0) = (oldest_open_pr_at IS NULL)),
+    CHECK (oldest_open_pr_at <= retrieved_at)
+);
+REVOKE ALL ON horizon_gt_features.repository_activity FROM PUBLIC;
+ALTER TABLE horizon_gt_features.repository_activity ENABLE ROW LEVEL SECURITY;
+
+-- Public copy of horizon_projects.project_weekly_changes, written by publish_projects in the
+-- same transaction as the other project read models.
+CREATE TABLE IF NOT EXISTS horizon_api.project_weekly_changes (
+    run_id TEXT NOT NULL, project_pk TEXT NOT NULL, change_key TEXT NOT NULL, category TEXT NOT NULL,
+    direction TEXT NOT NULL, week_start DATE NOT NULL, baseline_run_id TEXT,
+    previous_value DOUBLE PRECISION, current_value DOUBLE PRECISION, delta DOUBLE PRECISION,
+    notable BOOLEAN NOT NULL, priority INT NOT NULL, message TEXT NOT NULL,
+    evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
+    PRIMARY KEY (run_id,project_pk,change_key)
+);
+CREATE INDEX IF NOT EXISTS api_project_weekly_changes_project_week_idx
+    ON horizon_api.project_weekly_changes (project_pk,week_start);
+
 CREATE SCHEMA IF NOT EXISTS horizon_api;
 CREATE OR REPLACE VIEW horizon_api.pending_sow_task_overrides WITH (security_barrier=true) AS
 SELECT o.override_id,o.task_id,t.project_pk,d.season_type,d.season_year,
@@ -1056,7 +1117,7 @@ BEGIN
         FOREACH read_table IN ARRAY ARRAY[
             'publications', 'publication_runs', 'ranking_leaderboard', 'ranking_member_detail',
             'project_summaries', 'project_detail', 'project_sow_timeline',
-            'pending_sow_task_overrides'
+            'pending_sow_task_overrides', 'project_weekly_changes'
         ] LOOP
             IF EXISTS (
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

@@ -79,6 +79,7 @@ from ..projects.sow_findings_asset import sow_findings, sow_findings_integrity
 from ..projects.project_risk_asset import project_risk_flags, project_risk_flags_integrity
 from ..projects.project_health_asset import project_health, project_health_integrity
 from ..projects.publish_projects_asset import publish_projects, project_publication_integrity
+from ..projects.weekly_changes_asset import project_weekly_changes, project_weekly_changes_cover_every_project
 from .survey import persist_survey_responses, survey_responses
 
 __all__ = [
@@ -156,6 +157,8 @@ __all__ = [
     "project_health",
     "project_health_integrity",
     "publish_projects",
+    "project_weekly_changes",
+    "project_weekly_changes_cover_every_project",
     "project_publication_integrity",
     "sow_findings",
     "sow_findings_integrity",

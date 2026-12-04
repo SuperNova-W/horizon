@@ -1,3 +1,26 @@
+## Free Vercel/Render deployment preparation — 2026-12-03
+
+- User explicitly requested frontend deployment to Vercel and backend deployment to Render,
+  using computer use and free hosting only. This supersedes the older no-hosting scope for this task.
+- Prepared `render.yaml` with one Free Python API service, no Render database/disk/worker,
+  `.python-version` for Python 3.11 and `webui/vercel.json` with a production build and SPA routing.
+  The API proxy rewrite must use Render's actual hostname once the service exists.
+- Frontend lint/build/production checks pass. The API imports without Dagster and its existing
+  process-health/OpenAPI endpoints pass. See `docs/deployment.md` for settings and cost controls.
+- User requested Brave; existing GitHub sign-in worked there for both hosting accounts.
+  Render `horizon-api` is live at `https://horizon-api-utf6.onrender.com` on a Free instance in Ohio.
+  The Render workspace is Hobby with no card on file. Vercel's RoadLens scope is Hobby; the
+  frontend import selects Vite with root directory `webui`.
+- The deployment source includes the current local activity, SOW, project-signal and weekly-change
+  work, plus the two unpublished local commits with their original authorship. Integration-test
+  call-count assertions now account for the SOW teaching-week coverage retry. Pipeline tests:
+  695 passed / 2 skipped; API: 109 passed / 4 fixture-only skips; web: 209 passed plus production
+  build/fixture-exclusion checks. No live database migration or pipeline execution was run.
+- The Vercel API rewrite targets the observed Render hostname and disables rewrite caching.
+  Frontend deployment is waiting for source publication. Adding `HORIZON_API_DATABASE_URL` in
+  Render is waiting for user confirmation before transmitting that credential; data connectivity
+  remains unverified. The API process-health endpoint is live and was checked in Brave.
+
 ## Four-day GitHub Actions pipeline — 2026-12-03
 
 - User requested an automatic pipeline refresh every four days at 11:59 p.m. New York time,
@@ -12,8 +35,104 @@
   and Gemini credentials and the existing database connection were copied into encrypted Actions
   secrets. Live verification still needs People Portal service credentials, a working Authentik
   token and reachable database access. No live full-pipeline run was started.
-- Only the scheduling files are prepared for publication; other uncommitted application work
-  remains local. See `docs/github-actions.md` for variables, secrets and manual checks.
+- Scheduling was merged in `SuperNova-W/horizon` PR #1 after Python/web CI and secret scanning
+  passed. The workflow is active on GitHub `main`. Read-only check run `47177691023` passed its
+  calendar job, installed dependencies and stopped before data writes because the People Portal
+  URL/service token and Authentik token are missing from Actions. The database connection also
+  still needs successful connectivity verification. Other uncommitted application work remains
+  local. See `docs/github-actions.md` for variables, secrets and manual checks.
+
+## Week-over-week project changes, stored in Postgres — 2026-12-03
+
+- **New stage `horizon_projects/project_weekly_changes`** (group `14_project_health`, after health,
+  before publication; `pipeline/projects/weekly_changes.py` + `weekly_changes_asset.py`). It is an
+  addition to T5.8 that is not in the 41 specs.
+  - Health, SOW tasks and risk flags are compared with the **baseline**: the last published run of
+    the season whose `as_of` is before this run's New York calendar week. A Sunday run compares with
+    the previous Sunday; a midweek rerun still compares with last Sunday.
+  - PR activity (merged, opened, open at week end, median time to first review and to merge)
+    compares the latest complete week with the week before, inside the same run.
+  - A new SOW breakdown gives one "broken down again" row instead of false task diffs. A rubric
+    change suppresses the score comparison.
+- **Tables (additive).** `horizon_projects.project_weekly_changes` (private, one row per comparison,
+  including zeros and unchanged values, for analytics) and `horizon_api.project_weekly_changes`
+  (public copy, anon SELECT). `publish_projects` copies the rows in its publication transaction; the
+  publication digest is unchanged, so earlier publications still replay.
+- **Dashboard.** `GET /api/v1/portfolio` returns up to 12 notable lines in `changes` and a new
+  `changesState` (`computed`, `no_baseline`, `unavailable`). If the table is missing, the portfolio
+  still loads with `unavailable`. The card text now describes the computed changes.
+- **First run.** Publications from before this change have no rows, so the first run after
+  deployment shows "no earlier snapshot" plus activity changes; full comparisons start a week later.
+- **Tests.** `tests/test_weekly_changes.py`, `tests/test_weekly_changes_db.py`, the T5.8 end-to-end
+  chain (now runs the stage and checks the public copy), and `server/tests/test_portfolio_changes_api.py`.
+## Dashboard activity connected to pipeline publications — 2026-12-03
+
+- Source ingestion now captures open PR count and oldest open PR timestamp, paginated open
+  issues (excluding PRs), and branches with commits ahead of the default branch. Counts are
+  stored per source run in the additive private `repository_activity` table.
+- Project analysis freezes the latest completed source snapshot at its cutoff; the publisher
+  includes this activity in each immutable project detail document. The portfolio API reads
+  those fields instead of hardcoding three dashboard cards to NULL.
+- Missing repository coverage or failed optional reads stays NULL; observed zeros remain zero.
+  Older publications retain their weekly Open PRs fallback and unavailable new metrics. New
+  source ingestion and project publication are required to populate the new fields.
+- Verification: the T1.1 source fixture persisted activity through the real assets; the
+  registered T5.8 chain published it and the portfolio HTTP endpoint returned it. API tests
+  (109), web tests (209), lint, build and production-output checks passed. The full pipeline run had 642 passed,
+  25 skipped and two existing SOW integration assertions expecting one model call where the
+  weekly-coverage retry now makes two (`test_t53_assets_db`, `test_t54_sow_matching_db`).
+  Verification used disposable local databases and synthetic sources; no live run was started.
+
+## Cleaner risk flags and findings panels — 2026-12-03
+
+- **Web UI.** The project page's Risk flags and Findings panels were redesigned
+  (`webui/src/features/projects/ProjectSignals.tsx`). Each item has a title, a severity dot and
+  muted detail text, sorted by severity, with severity counts in the panel header.
+- **Task names, not keys.** Finding chips show task titles taken from the SOW timeline and link to
+  the task. The UI also strips keys from older summaries (`signal-text.ts`).
+- **Prompt `sow-findings-v2`.** Summaries name tasks by title and never by key; keys stay in
+  `task_keys`. Findings are regenerated on the next weekly run.
+
+## Detailed SOW tasks, one due every teaching week — 2026-12-03
+
+- **Prompt `sow-breakdown-v4`.** Yash asked for detailed SOW tasks and at least one due each week.
+  - Tasks are about one week of work, not 1 to 3 weeks (a deliberate change from the T5.3 spec).
+  - Descriptions name what to build and the main steps; acceptance criteria are checkable.
+  - The message lists the pace window's teaching weeks (`teaching_weeks` in
+    `pipeline/academic_calendar.py`); a team starting Sep 8 has 14, so at least 14 tasks.
+  - When scope is small, deliverables are split into sequential steps rather than new scope.
+- **Enforcement.** A valid plan that leaves a week empty is sent back once with the empty weeks
+  named. A plan still short is kept with a warning. `schedule_tasks` then re-spreads paced tasks in
+  order so every week has one, whenever there are enough; SOW-stated dates never move.
+- **Output budget.** `max_tokens` rose from 8192 to 16384 for the longer breakdowns.
+- **Rerun.** The new prompt version breaks every SOW down again on the next weekly run.
+
+## Project health v2, a UMD-paced SOW schedule and better PR matching — 2026-12-03
+
+- **Rubric `project-health-v2`.** Yash approved it on 2026-12-03 (details in
+  `docs/project-health-rubric.md`).
+  - Flow and Quality read the trailing 4 complete weeks.
+  - Projects with no repository show "No code yet", and projects with no SOW show "No SOW yet",
+    instead of "Insufficient Data".
+- **Recommended pace.** `sow-breakdown-v3` recommends a finish date for every SOW task on the UMD Fall
+  2026 calendar (`pipeline/academic_calendar.py`: classes Aug 31 to Dec 11, Labor Day, Fall Break,
+  Thanksgiving). Delivery and the timeline follow it. SOW-stated dates win, and member ranking uses
+  only stated dates.
+- **Matching prompt.** `sow-match-v2` asks for every contributing PR; on the same MITRE input,
+  Flash-Lite went from 1 match to 8–14.
+- **Work window.** Matching uses the roster window but never ends it before UMD's last day of
+  classes.
+- **Data issue.** The roster gives Amazon Leo and Booz Allen Hamilton a team end date of
+  2026-09-11, which kept all their PRs out of matching. Fix those team end dates in People Portal.
+- **Live result** (Gemini Flash-Lite, the only Gemini model with quota on the current key):
+  - Amazon and Booz Allen: Watch (60).
+  - Children's National: At Risk (23).
+  - MITRE: At Risk (8).
+  - Agroecology, Enosys and Structora: No code yet.
+  - IonQ: No SOW yet.
+- **Known limitation.** Flash-Lite's PR matching varies from run to run (3 to 14 matches on the
+  same input, even at temperature 0). Expect steadier Delivery scores with gemini-3.8-flash or
+  Claude.
 
 ## Pluggable LLM provider and a full Gemini run — 2026-12-03
 

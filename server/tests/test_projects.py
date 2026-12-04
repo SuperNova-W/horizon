@@ -15,6 +15,7 @@ from pipeline.projects.read_models import ProjectDetailDocument, ProjectTimeline
 
 PROJECTS = "/api/v1/projects"
 DETAIL = {
+    "activity": None,
     "runId": "project-run-current",
     "asOf": "2026-11-01T12:00:00Z",
     "projectPk": "project-a",

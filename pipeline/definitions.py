@@ -65,6 +65,8 @@ from .assets import (
     project_health_integrity,
     publish_projects,
     project_publication_integrity,
+    project_weekly_changes,
+    project_weekly_changes_cover_every_project,
     sow_findings,
     sow_findings_integrity,
     gitea_pull_requests,
@@ -165,6 +167,7 @@ _ORIGINAL_ASSETS = [
         project_risk_flags,
         project_health,
         sow_findings,
+        project_weekly_changes,
         publish_projects,
     ]
 (
@@ -224,6 +227,7 @@ _ORIGINAL_ASSETS = [
     project_risk_flags,
     project_health,
     sow_findings,
+    project_weekly_changes,
     publish_projects,
 ) = normalize_assets(_ORIGINAL_ASSETS)
 ALL_ASSETS = [
@@ -283,6 +287,7 @@ ALL_ASSETS = [
     project_risk_flags,
     project_health,
     sow_findings,
+    project_weekly_changes,
     publish_projects,
 ]
 ALL_CHECKS = normalize_checks([
@@ -314,6 +319,7 @@ ALL_CHECKS = normalize_checks([
         project_risk_flags_integrity,
         project_health_integrity,
         project_publication_integrity,
+        project_weekly_changes_cover_every_project,
         sow_findings_integrity,
         member_scores_integrity,
         publish_ranking_integrity,
@@ -330,7 +336,7 @@ SURVEY_SOURCE_ASSETS = [survey_responses, persist_survey_responses]
 
 PROJECT_CALCULATION_ASSETS = [project_run, sow_tasks, sow_task_matches, sow_task_status,
                               project_flow_metrics, project_review_metrics, project_ownership_metrics,
-                              project_risk_flags, sow_findings, project_health, publish_projects]
+                              project_risk_flags, sow_findings, project_health, project_weekly_changes, publish_projects]
 
 # T1.1: season-wide project roster and PR source tables.
 ingest_project_sources = define_asset_job(
@@ -348,7 +354,7 @@ weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
 weekly_projects = define_asset_job(
     "weekly_projects",
-    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, project_risk_flags, sow_findings, project_health, publish_projects),
+    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, project_risk_flags, sow_findings, project_health, project_weekly_changes, publish_projects),
     description=("Weekly step 3 of 4 (T5.3–T5.9): SOW tasks, PR matching, project metrics, risk flags, "
                  "findings and health, then one atomic project publication."),
 )

@@ -31,6 +31,13 @@ cp .env.example .env          # fill in locally; never commit it
 (cd webui && npm ci)
 ```
 
+## Try it locally
+
+`bash scripts/run_local.sh` starts a private Postgres (pgserver, nothing installed
+system-wide), the API on port 8054 and the web app on port 5174, then opens the browser.
+Ctrl-C stops all three. Pass a pipeline-run export to load real data; exports hold member data,
+so keep them outside the repository.
+
 ## Run
 
 ```bash

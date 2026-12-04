@@ -79,7 +79,11 @@ const Task = memo(function Task({
             ) : (
               'No date'
             )}
-            {task.dueDate && task.dueDateSource !== 'none' && ` · ${task.dueDateSource} date`}
+            {task.dueDate &&
+              task.dueDateSource !== 'none' &&
+              (task.dueDateSource === 'recommended'
+                ? ' · recommended pace'
+                : ` · ${task.dueDateSource} date`)}
             {' · '}
             {task.owners.length ? task.owners.map((owner) => owner.name).join(', ') : 'Unassigned'}
           </span>
@@ -101,7 +105,14 @@ const Task = memo(function Task({
                     const label = `${pr.repository} #${pr.number}`
                     return (
                       <li key={`${pr.repository}:${pr.number}`}>
-                        {url ? <a href={url} rel="noreferrer">{label}</a> : label} · {pr.confidence} confidence
+                        {url ? (
+                          <a href={url} rel="noreferrer">
+                            {label}
+                          </a>
+                        ) : (
+                          label
+                        )}{' '}
+                        · {pr.confidence} confidence
                         {pr.merged && ' · merged'}
                         <p>{pr.reason}</p>
                       </li>
@@ -119,7 +130,8 @@ const Task = memo(function Task({
             {pending && (
               <p>
                 Pending next run
-                {pending.completion !== null && ` · completion ${completionLabel(pending.completion)}`}
+                {pending.completion !== null &&
+                  ` · completion ${completionLabel(pending.completion)}`}
                 {ownerChange && ` · ${ownerChange}`}
                 {pending.reason && ` · ${pending.reason}`}
               </p>
@@ -132,9 +144,7 @@ const Task = memo(function Task({
 })
 
 function todayBoundary(tasks: SowTask[], todayKey: string) {
-  const firstFuture = tasks.findIndex(
-    (task) => task.dueDate !== null && task.dueDate >= todayKey,
-  )
+  const firstFuture = tasks.findIndex((task) => task.dueDate !== null && task.dueDate >= todayKey)
   if (firstFuture >= 0) return firstFuture
   let lastDated = -1
   tasks.forEach((task, index) => {
@@ -173,8 +183,7 @@ export function SowTimeline({
     return () => observer.disconnect()
   }, [document])
   useEffect(() => {
-    if (anchor)
-      window.document.getElementById(anchor)?.scrollIntoView?.({ block: 'nearest' })
+    if (anchor) window.document.getElementById(anchor)?.scrollIntoView?.({ block: 'nearest' })
   }, [anchor, document])
 
   if (document.sow === null) {
@@ -221,12 +230,7 @@ export function SowTimeline({
     )
   })
   return (
-    <Card
-      title="SOW progress"
-      icon={ListTodo}
-      tone="green"
-      description={document.sow.fileName}
-    >
+    <Card title="SOW progress" icon={ListTodo} tone="green" description={document.sow.fileName}>
       <progress
         className="sow-overall"
         aria-label="SOW completion"
@@ -234,8 +238,8 @@ export function SowTimeline({
         max={1}
       />
       <p>
-        {percent.format(progress.percentComplete)} complete · {progress.done} / {progress.total} done ·{' '}
-        {progress.overdue} overdue
+        {percent.format(progress.percentComplete)} complete · {progress.done} / {progress.total}{' '}
+        done · {progress.overdue} overdue
       </p>
       {tasks.length === 0 ? (
         <EmptyState title="No SOW tasks" description="This published SOW has no timeline tasks." />
@@ -243,11 +247,7 @@ export function SowTimeline({
         <ol ref={rail} className="sow-timeline" aria-label="SOW tasks">
           {marker === null
             ? taskNodes
-            : [
-                ...taskNodes.slice(0, marker),
-                todayMarker,
-                ...taskNodes.slice(marker),
-              ]}
+            : [...taskNodes.slice(0, marker), todayMarker, ...taskNodes.slice(marker)]}
         </ol>
       )}
     </Card>

@@ -70,6 +70,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_projects", "sow_findings"]),
     AssetKey(["horizon_projects", "project_risk_flags"]),
     AssetKey(["horizon_projects", "project_health"]),
+    AssetKey(["horizon_projects", "project_weekly_changes"]),
     AssetKey(["horizon_projects", "publish_projects"]),
 }
 SOURCE_ASSET_KEYS = set()
@@ -185,6 +186,9 @@ def test_t58_risk_health_publication_feed_actual_t59_findings():
             AssetKey(["horizon_projects", "project_ownership_metrics"])} <= assets[risk_key].asset_deps[risk_key]
     assert {risk_key, key} <= assets[health_key].asset_deps[health_key]
     assert {risk_key, key, health_key} <= assets[publisher_key].asset_deps[publisher_key]
+    changes_key = AssetKey(["horizon_projects", "project_weekly_changes"])
+    assert health_key in assets[changes_key].asset_deps[changes_key]
+    assert changes_key in assets[publisher_key].asset_deps[publisher_key]
     assert assets[risk_key].get_asset_spec(risk_key).group_name == "13_project_risk"
     assert assets[key].get_asset_spec(key).group_name == "13_sow_findings"
     assert assets[health_key].get_asset_spec(health_key).group_name == "14_project_health"
@@ -220,6 +224,7 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert groups["sow_findings"] == "13_sow_findings"
     assert groups["project_risk_flags"] == "13_project_risk"
     assert groups["project_health"] == "14_project_health"
+    assert groups["project_weekly_changes"] == "14_project_health"
     assert groups["publish_projects"] == "15_project_publication"
     assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
     assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
@@ -269,6 +274,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_projects", "project_risk_flags"]), "project_risk_flags_integrity"),
         (AssetKey(["horizon_projects", "project_health"]), "project_health_integrity"),
         (AssetKey(["horizon_projects", "publish_projects"]), "project_publication_integrity"),
+        (AssetKey(["horizon_projects", "project_weekly_changes"]), "project_weekly_changes_cover_every_project"),
     }
     source_check_names = {
         "projects_are_non_empty",

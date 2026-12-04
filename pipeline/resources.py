@@ -616,6 +616,55 @@ class GiteaClient(ConfigurableResource):
             raise GiteaError(f"Gitea listed duplicate repositories in {org}.")
         return repositories
 
+    def get_repository_activity(self, org: str, name: str, default_branch: str) -> dict[str, int | None]:
+        """Open issues (excluding PRs) and branches with commits ahead of the default.
+
+        These optional reads fail independently: an unavailable issue tracker or
+        branch comparison is unknown, never a zero or a partial repository total.
+        """
+        path = f"/repos/{quote(org, safe='')}/{quote(name, safe='')}"
+        result = {"open_issues": None, "branches_ahead": None}
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, headers=self._headers(),
+                              follow_redirects=True) as client:
+                issues = self._get_paginated_list(client, self._api_base(), f"{path}/issues",
+                                                  params={"state": "open", "type": "issues"})
+            numbers = [issue.get("number") for issue in issues]
+            if (any(type(n) is not int or n <= 0 for n in numbers)
+                    or len(set(numbers)) != len(numbers)
+                    or any(issue.get("pull_request") or issue.get("state") != "open" for issue in issues)):
+                raise GiteaError("Invalid open issue snapshot.")
+            result["open_issues"] = len(issues)
+        except (GiteaError, httpx.HTTPError):
+            pass
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, headers=self._headers(),
+                              follow_redirects=True) as client:
+                branches = self._get_paginated_list(client, self._api_base(), f"{path}/branches")
+            names = [branch.get("name") for branch in branches]
+            if (any(not isinstance(n, str) or not n for n in names)
+                    or len(set(names)) != len(names) or default_branch not in names
+                    or any(not isinstance(branch.get("commit"), dict) for branch in branches)):
+                raise GiteaError("Invalid branch snapshot.")
+            # Compare immutable commit IDs, so branch movement cannot mix revisions.
+            commits = {branch["name"]: (branch.get("commit") or {}).get("id") for branch in branches}
+            if any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40,64}", sha)
+                   for sha in commits.values()):
+                raise GiteaError("Invalid branch commit.")
+            ahead = 0
+            for branch, sha in commits.items():
+                if branch == default_branch or sha == commits[default_branch]:
+                    continue
+                comparison = self._get_json(f"{path}/compare/{commits[default_branch]}...{sha}")
+                count = comparison.get("total_commits")
+                if type(count) is not int or count < 0:
+                    raise GiteaError("Invalid branch comparison count.")
+                ahead += count > 0
+            result["branches_ahead"] = ahead
+        except (GiteaError, httpx.HTTPError):
+            pass
+        return result
+
     def get_repository_pull_requests(
         self, org: str, name: str
     ) -> RepositoryPullRequests:

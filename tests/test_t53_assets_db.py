@@ -254,7 +254,7 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
         assert connection.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND status='failed'", (sow_bad,)).fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM horizon_projects.project_runs WHERE run_id=%s AND status='running'", (first_run_id,)).fetchone()[0] == 1
     success_calls = sum("Synthetic API Project" in call["messages"][0]["content"][0]["text"] for call in breakdown.messages.calls)
-    assert success_calls == 1
+    assert success_calls == 2  # The short fixture plan receives one teaching-week coverage retry.
 
     before_downloads, before_calls = len(portal.download_urls), len(breakdown.messages.calls)
     retry = _run(url, portal, breakdown, year)
@@ -263,7 +263,7 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
     assert retry_task_metadata["selected_breakdowns"].value == 2
     assert retry_task_metadata["cached_sha_prompt_matches"].value == 1
     assert len(portal.download_urls) == before_downloads + 3  # two source validations; failed SOW retries one fresh download
-    assert len(breakdown.messages.calls) == before_calls + 1  # only failed project retries
+    assert len(breakdown.messages.calls) == before_calls + 2  # only failed project retries, including its coverage retry
     with psycopg.connect(url) as connection:
         assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks WHERE project_pk=%s", (project_ok,)).fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='sows'", (retry.run_id,)).fetchone()[0] == 1

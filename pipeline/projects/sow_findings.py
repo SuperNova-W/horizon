@@ -7,8 +7,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 
-PROMPT_VERSION = "sow-findings-v1"
-PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_findings_v1.md"
+PROMPT_VERSION = "sow-findings-v2"  # v2 (2026-12-03): summaries name tasks by title, never by key
+PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_findings_v2.md"
 FINDING_TYPES = frozenset({"milestone_risk", "uncovered_scope", "unplanned_work", "evidence_gap", "other"})
 SEVERITIES = frozenset({"info", "warning", "critical"})
 MAX_FINDINGS = 5

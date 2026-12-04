@@ -35,9 +35,13 @@ function positiveCount(value: unknown) {
 
 function query(parameters: Record<string, string | number | undefined>) {
   const values = Object.fromEntries(
-    Object.entries(parameters).filter((entry): entry is [string, string | number] => entry[1] !== undefined),
+    Object.entries(parameters).filter(
+      (entry): entry is [string, string | number] => entry[1] !== undefined,
+    ),
   )
-  return new URLSearchParams(Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]))).toString()
+  return new URLSearchParams(
+    Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)])),
+  ).toString()
 }
 
 function parseMeta(value: unknown) {
@@ -59,8 +63,8 @@ function publication<T>(parse: (value: unknown) => T) {
     const publicationData = object(data)
     const detail = 'detail' in publicationData ? object(publicationData.detail) : publicationData
     if (
-      'runId' in detail && detail.runId !== meta.runId ||
-      'asOf' in detail && Date.parse(string(detail.asOf)) !== Date.parse(meta.asOf)
+      ('runId' in detail && detail.runId !== meta.runId) ||
+      ('asOf' in detail && Date.parse(string(detail.asOf)) !== Date.parse(meta.asOf))
     )
       throw new Error('Invalid API response')
     return { meta, data }
@@ -96,6 +100,8 @@ function parseSummary(value: unknown) {
 
 export type ProjectSummary = ReturnType<typeof parseSummary>
 export type ProjectMeta = ReturnType<typeof parseMeta>
+export type RiskFlag = ReturnType<typeof parseRisk>
+export type Finding = ReturnType<typeof parseFinding>
 
 function parseMetricSeries(value: unknown) {
   const metrics = object(value)
@@ -139,7 +145,9 @@ function parseHealthMeasure(value: unknown) {
     key: string(measure.key),
     direction: oneOf(measure.direction, ['higher', 'lower', 'context', 'unavailable']),
     value: requiredNullable(number)(measure.value),
-    band: requiredNullable((item) => oneOf(item, ['on_track', 'at_risk', 'off_track']))(measure.band),
+    band: requiredNullable((item) => oneOf(item, ['on_track', 'at_risk', 'off_track']))(
+      measure.band,
+    ),
     score: requiredNullable(number)(measure.score),
     skippedReason: requiredNullable(string)(measure.skippedReason),
   }
@@ -182,7 +190,13 @@ function parseFinding(value: unknown) {
   const finding = object(value)
   return {
     findingId: string(finding.findingId),
-    type: oneOf(finding.type, ['milestone_risk', 'uncovered_scope', 'unplanned_work', 'evidence_gap', 'other']),
+    type: oneOf(finding.type, [
+      'milestone_risk',
+      'uncovered_scope',
+      'unplanned_work',
+      'evidence_gap',
+      'other',
+    ]),
     severity: oneOf(finding.severity, ['info', 'warning', 'critical']),
     summary: string(finding.summary),
     taskKeys: array(finding.taskKeys, string),
@@ -216,7 +230,9 @@ function parseDetail(value: unknown) {
 function parseAppliedOverride(value: unknown) {
   const override = object(value)
   return {
-    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
+    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(
+      override.completion,
+    ),
     reason: requiredNullable(string)(override.reason),
     setBy: requiredNullable(string)(override.setBy),
     setAt: requiredNullable(date)(override.setAt),
@@ -226,7 +242,9 @@ function parseAppliedOverride(value: unknown) {
 function parsePendingOverride(value: unknown) {
   const override = object(value)
   return {
-    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(override.completion),
+    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(
+      override.completion,
+    ),
     ownerPks: requiredNullable((item) => array(item, string))(override.ownerPks),
     reason: requiredNullable(string)(override.reason),
     setAt: date(override.setAt),
@@ -243,10 +261,12 @@ function parseTask(value: unknown) {
     acceptanceCriteria: string(task.acceptanceCriteria),
     milestone: requiredNullable(string)(task.milestone),
     dueDate: requiredNullable(date)(task.dueDate),
-    dueDateSource: oneOf(task.dueDateSource, ['stated', 'inferred', 'none']),
+    dueDateSource: oneOf(task.dueDateSource, ['stated', 'inferred', 'recommended', 'none']),
     sourceRef: requiredNullable(string)(task.sourceRef),
     timelineStatus: oneOf(task.timelineStatus, ['done', 'in_progress', 'not_started', 'overdue']),
-    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(task.completion),
+    completion: requiredNullable((item) => oneOf(item, ['done', 'partial', 'not_done']))(
+      task.completion,
+    ),
     evidenceState: oneOf(task.evidenceState, ['supported', 'uncertain', 'none']),
     completedAt: requiredNullable(date)(task.completedAt),
     owners: array(task.owners, (value) => {

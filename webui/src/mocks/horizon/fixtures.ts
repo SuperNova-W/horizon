@@ -527,24 +527,64 @@ function fixtureFor(season: string) {
           riskFlags: project.hasSow
             ? [
                 {
-                  key: 'review_delay',
+                  key: 'overdue_tasks',
+                  severity: 'critical',
+                  message: 'Review 3 overdue tasks among 6 tasks due before today.',
+                  evidence: {},
+                },
+                {
+                  key: 'review_bottleneck',
                   severity: 'warning',
-                  message: 'Two tasks are waiting for review.',
+                  message:
+                    'Review the first-response queue because the latest complete weeks measured 52 and 61 hours median against a 48-hour threshold.',
+                  evidence: {},
+                },
+                {
+                  key: 'unresolved_identities',
+                  severity: 'info',
+                  message: 'Review unresolved contributor identities because 18% of eligible activity is unresolved.',
                   evidence: {},
                 },
               ]
+            : [
+                {
+                  key: 'no_sow',
+                  severity: 'warning',
+                  message: 'Upload a statement of work for this project, which has been active for 21 days.',
+                  evidence: {},
+                },
+              ],
+          findings: project.hasSow
+            ? [
+                {
+                  findingId: `${project.projectPk}-finding-1`,
+                  type: 'milestone_risk',
+                  severity: 'warning',
+                  summary: 'Review keyboard interactions (SOW-6) passed its target date with no matching PR found, and SOW-7 depends on it.',
+                  taskKeys: ['SOW-6', 'SOW-7'],
+                  prRefs: [],
+                  reviewStatus: 'open',
+                },
+                {
+                  findingId: `${project.projectPk}-finding-2`,
+                  type: 'evidence_gap',
+                  severity: 'info',
+                  summary: 'Test mobile sign-in (SOW-8) has backend support in a merged PR but no frontend work linked yet.',
+                  taskKeys: ['SOW-8'],
+                  prRefs: [{ repository: 'demo/beacon', number: 14 }],
+                  reviewStatus: 'open',
+                },
+                {
+                  findingId: `${project.projectPk}-finding-3`,
+                  type: 'unplanned_work',
+                  severity: 'info',
+                  summary: 'CI and deployment work is not in the SOW; it supports delivery but is unplanned scope.',
+                  taskKeys: [],
+                  prRefs: [3, 9, 11].map((number) => ({ repository: 'demo/beacon', number })),
+                  reviewStatus: 'accepted',
+                },
+              ]
             : [],
-          findings: [
-            {
-              findingId: `${project.projectPk}-finding-1`,
-              type: 'other',
-              severity: 'info',
-              summary: 'Median time to first review fell across the last three weeks.',
-              taskKeys: [],
-              prRefs: [],
-              reviewStatus: 'open',
-            },
-          ],
         },
       },
     }

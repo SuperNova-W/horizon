@@ -761,7 +761,7 @@ def sow_task_integrity(
         row = connection.execute(
             """SELECT count(DISTINCT d.sow_id),count(DISTINCT b.breakdown_id),count(t.task_id),
                       count(DISTINCT d.sow_id) FILTER (WHERE b.breakdown_id IS NULL),
-                      count(t.task_id) FILTER (WHERE t.due_date IS NOT NULL AND
+                      count(t.task_id) FILTER (WHERE t.due_date IS NOT NULL AND t.schedule_basis='sow' AND
                         (t.due_date<p.window_start OR t.due_date>p.window_end)),
                       count(t.task_id) FILTER (WHERE t.task_id IS NOT NULL AND EXISTS (
                         SELECT 1 FROM unnest(t.assignee_pks) assigned(pk)
@@ -798,10 +798,16 @@ def sow_task_integrity(
 def sow_matches_integrity(context: AssetCheckExecutionContext, sow_task_matches: dict,
                           project_run: ProjectRun, postgres: PostgresResource) -> AssetCheckResult:
     del sow_task_matches
+    from .academic_calendar import semester as academic_semester
+
+    # Same work window as matching: the roster window, ending no earlier than UMD's last day of classes.
+    term = academic_semester(project_run.season_type, project_run.season_year)
+    classes_end = term.last_day if term is not None else None
     with postgres.connect() as connection:
         row = connection.execute("""SELECT count(*),
           count(*) FILTER (WHERE t.task_id IS NULL OR p.organization IS NULL OR pr.number IS NULL
-            OR d.sow_id IS NULL OR pr.created_at>%s OR pr.created_at::date NOT BETWEEN project.window_start AND project.window_end
+            OR d.sow_id IS NULL OR pr.created_at>%s OR pr.created_at::date NOT BETWEEN project.window_start
+               AND GREATEST(project.window_end, COALESCE(%s::date, project.window_end))
             OR project.project_pk IS NULL
             OR (r.source_runs->>(m.organization||'/'||m.repository)) IS NULL),
           count(*) FILTER (WHERE pr.number IS NOT NULL AND pr.created_at>%s)
@@ -817,7 +823,7 @@ def sow_matches_integrity(context: AssetCheckExecutionContext, sow_task_matches:
             AND d.uploaded_at<=r.as_of AND b.sha256=d.sha256 AND b.prompt_version=%s
           LEFT JOIN horizon_gt_features.projects project ON project.project_pk=t.project_pk
             AND project.season_type=r.season_type AND project.season_year=r.season_year AND NOT project.archived
-          WHERE m.run_id=%s""", (project_run.as_of, project_run.as_of, PROMPT_VERSION,
+          WHERE m.run_id=%s""", (project_run.as_of, classes_end, project_run.as_of, PROMPT_VERSION,
                                      project_run.run_id)).fetchone()
         count, invalid, future = map(int, row)
         invalid_owners = connection.execute("""SELECT count(*) FROM horizon_projects.sow_task_matches m

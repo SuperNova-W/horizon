@@ -373,3 +373,52 @@ details[open] > summary .health-chevron { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   .health-ring-fill, .health-bar > span, .health-chevron { transition: none; }
 }
+
+/* Risk flags and findings */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.signal-card .card-heading { align-items: center; }
+.signal-card .card-heading > div { flex: 1; }
+.signal-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.signal-count {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--text-muted); background: var(--surface-secondary); border: 1px solid var(--border-subtle);
+}
+.signal-count::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.signal-count[data-severity='critical'] { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-border); }
+.signal-count[data-severity='warning'] { color: var(--warning); background: var(--warning-surface); border-color: var(--warning-border); }
+
+.signal-list { list-style: none; margin: 0; padding: 0; }
+.signal-item {
+  display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 12px;
+  padding-block: 12px; border-top: 1px solid var(--border-subtle);
+}
+.signal-item:first-child { border-top: 0; padding-top: 0; }
+.signal-item:last-child { padding-bottom: 0; }
+.signal-mark { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--chart-muted); }
+.signal-mark[data-severity='critical'] { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-surface); }
+.signal-mark[data-severity='warning'] { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-surface); }
+.signal-body { display: grid; gap: 2px; min-width: 0; }
+.signal-body p { margin: 0; }
+.signal-title { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; font-weight: 600; color: var(--text); }
+.signal-text { font-size: 0.82rem; line-height: 1.45; color: var(--text-muted); text-wrap: pretty; }
+.signal-status {
+  font-size: 0.7rem; font-weight: 500; color: var(--text-muted); padding: 0 6px;
+  border: 1px solid var(--border-subtle); border-radius: 999px;
+}
+.signal-item[data-resolved] .signal-title,
+.signal-item[data-resolved] .signal-text { opacity: 0.7; }
+.signal-refs { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 5px 0 0; padding: 0; }
+.signal-refs li {
+  font-family: var(--portal-mono, monospace); font-size: 0.7rem; line-height: 1.5; color: var(--text-muted);
+  padding: 0 6px; border-radius: 4px; background: var(--surface-secondary); border: 1px solid var(--border-subtle);
+}
+.signal-empty { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+.signal-refs li.signal-ref-task { font-family: inherit; font-size: 0.75rem; max-width: 100%; }
+.signal-ref-task > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.signal-ref-task a { color: var(--accent-text); text-decoration: none; }
+.signal-ref-task a:hover { text-decoration: underline; }
+.signal-ref-task a:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; border-radius: 2px; }

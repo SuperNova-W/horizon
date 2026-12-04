@@ -158,8 +158,13 @@ def gitea_pull_requests(
     context.add_output_metadata({"dagster_run_id": context.run.run_id})
     roster = peopleportal_projects.members
     pulls, reviews, requests, totals = [], [], [], {}
+    activity = {}
     for repo in project_repositories:
         fetched = gitea.get_repository_pull_requests(repo.organization, repo.repository)
+        slug = f"{repo.organization}/{repo.repository}"
+        activity[slug] = gitea.get_repository_activity(repo.organization, repo.repository, repo.default_branch)
+        if any(value is None for value in activity[slug].values()):
+            context.log.warning(f"Repository activity is partially unavailable for {slug}; missing counts stay NULL.")
         totals[f"{repo.organization}/{repo.repository}"] = (
             fetched.pull_request_total,
             len(fetched.pull_requests),
@@ -196,6 +201,7 @@ def gitea_pull_requests(
         review_requests=requests,
         pull_request_totals=totals,
         retrieved_at=datetime.now(timezone.utc),
+        repository_activity=activity,
     )
 
 

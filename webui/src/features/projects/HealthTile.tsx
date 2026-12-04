@@ -30,7 +30,11 @@ export type ProjectHealthData = {
 }
 
 const DIMENSION_LABELS: Record<string, string> = {
-  delivery: 'Delivery', flow: 'Flow', quality: 'Quality', ownership: 'Ownership', risk: 'Risk',
+  delivery: 'Delivery',
+  flow: 'Flow',
+  quality: 'Quality',
+  ownership: 'Ownership',
+  risk: 'Risk',
 }
 const DIMENSION_HINTS: Record<string, string> = {
   delivery: 'SOW tasks backed by evidence',
@@ -40,18 +44,31 @@ const DIMENSION_HINTS: Record<string, string> = {
   risk: 'Change in open risk flags',
 }
 const STATUS_LABELS: Record<string, string> = {
-  on_track: 'On track', at_risk: 'At risk', off_track: 'Off track', insufficient_data: 'Insufficient data',
+  on_track: 'On track',
+  at_risk: 'At risk',
+  off_track: 'Off track',
+  insufficient_data: 'Insufficient data',
 }
 
 type Format = 'share' | 'hours' | 'days' | 'count' | 'ratio'
 const MEASURES: Record<string, { label: string; format: Format; unit?: string }> = {
   supported_share: { label: 'Tasks with supporting evidence', format: 'share' },
-  evidence_gap_past_due: { label: 'Past-due tasks without evidence', format: 'count', unit: 'tasks' },
+  evidence_gap_past_due: {
+    label: 'Past-due tasks without evidence',
+    format: 'count',
+    unit: 'tasks',
+  },
   median_open_pr_age_days: { label: 'Median open PR age', format: 'days' },
-  median_time_to_first_review_hours: { label: 'Median time to first review', format: 'hours' },
-  prs_merged: { label: 'PRs merged this week', format: 'count', unit: 'PRs' },
+  median_time_to_first_review_hours: {
+    label: 'Time to first review (last 4 weeks)',
+    format: 'hours',
+  },
+  prs_merged: { label: 'PRs merged per week (last 4 weeks)', format: 'ratio' },
   open_prs_per_active_contributor: { label: 'Open PRs per active contributor', format: 'ratio' },
-  merged_prs_approved_share: { label: 'Merged PRs with an approval', format: 'share' },
+  merged_prs_approved_share: {
+    label: 'Merged PRs with an approval (last 4 weeks)',
+    format: 'share',
+  },
   changes_requested_share: { label: 'PRs with changes requested', format: 'share' },
   build_success_rate: { label: 'Build success rate', format: 'share' },
   incident_count: { label: 'Incidents', format: 'count' },
@@ -63,7 +80,10 @@ const MEASURES: Record<string, { label: string; format: Format; unit?: string }>
 
 const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 const twoDecimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
-const wholePercent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 })
+const wholePercent = new Intl.NumberFormat(undefined, {
+  style: 'percent',
+  maximumFractionDigits: 0,
+})
 
 function humanize(key: string) {
   const text = key.replaceAll('_', ' ')
@@ -84,16 +104,21 @@ function formatMeasure(measure: Measure) {
   const spec = MEASURES[measure.key]
   const value = measure.value
   switch (spec?.format) {
-    case 'share': return wholePercent.format(value)
-    case 'hours': return value >= 48 ? `${oneDecimal.format(value / 24)} days` : `${oneDecimal.format(value)} h`
-    case 'days': return `${oneDecimal.format(value)} ${value === 1 ? 'day' : 'days'}`
+    case 'share':
+      return wholePercent.format(value)
+    case 'hours':
+      return value >= 48 ? `${oneDecimal.format(value / 24)} days` : `${oneDecimal.format(value)} h`
+    case 'days':
+      return `${oneDecimal.format(value)} ${value === 1 ? 'day' : 'days'}`
     case 'count': {
       const n = Math.round(value)
       if (!spec.unit) return String(n)
       return `${n} ${n === 1 ? spec.unit.replace(/s$/, '') : spec.unit}`
     }
-    case 'ratio': return twoDecimals.format(value)
-    default: return twoDecimals.format(value)
+    case 'ratio':
+      return twoDecimals.format(value)
+    default:
+      return twoDecimals.format(value)
   }
 }
 
@@ -105,7 +130,13 @@ function worstBand(measures: Measure[]): Band | null {
 }
 
 function tone(status: string | null) {
-  return status === 'on_track' ? 'good' : status === 'at_risk' ? 'watch' : status === 'off_track' ? 'bad' : 'none'
+  return status === 'on_track'
+    ? 'good'
+    : status === 'at_risk'
+      ? 'watch'
+      : status === 'off_track'
+        ? 'bad'
+        : 'none'
 }
 
 function ScoreRing({ score, status }: { score: number | null; status: string }) {
@@ -118,7 +149,9 @@ function ScoreRing({ score, status }: { score: number | null; status: string }) 
         <circle className="health-ring-track" cx="40" cy="40" r={radius} />
         <circle
           className="health-ring-fill"
-          cx="40" cy="40" r={radius}
+          cx="40"
+          cy="40"
+          r={radius}
           strokeDasharray={`${filled} ${circumference}`}
           transform="rotate(-90 40 40)"
         />
@@ -131,15 +164,23 @@ function ScoreRing({ score, status }: { score: number | null; status: string }) 
   )
 }
 
+/** Say why a project has no score when the reason is a missing input, not thin data. */
+function healthLabel(health: ProjectHealthData) {
+  if (health.score === null) {
+    const reasons = new Set(health.dimensions.map((dimension) => dimension.missingReason))
+    if (reasons.has('no_repository')) return 'No code yet'
+    if (reasons.has('no_sow')) return 'No SOW yet'
+  }
+  return STATUS_LABELS[health.status] ?? health.status
+}
+
 export function HealthTile({ health }: { health: ProjectHealthData }) {
   return (
     <div className="health-tile">
       <div className="health-summary">
         <ScoreRing score={health.score} status={health.status} />
         <div className="health-summary-text">
-          <span className={`health-pill tone-${tone(health.status)}`}>
-            {STATUS_LABELS[health.status] ?? health.status}
-          </span>
+          <span className={`health-pill tone-${tone(health.status)}`}>{healthLabel(health)}</span>
           <p className="health-week">Week of {shortDate.format(new Date(health.reportingWeek))}</p>
           <div className="health-coverage" title="Share of the health rubric that has data">
             <span>Rubric coverage</span>
@@ -173,7 +214,10 @@ export function HealthTile({ health }: { health: ProjectHealthData }) {
                   <span className="health-dimension-score">
                     {dimension.score === null ? '—' : Math.round(dimension.score)}
                   </span>
-                  <span className={`health-dot tone-${tone(band)}`} title={band ? STATUS_LABELS[band] : 'No band'} />
+                  <span
+                    className={`health-dot tone-${tone(band)}`}
+                    title={band ? STATUS_LABELS[band] : 'No band'}
+                  />
                 </summary>
                 <div className="health-measures">
                   {DIMENSION_HINTS[dimension.key] && (
@@ -184,17 +228,24 @@ export function HealthTile({ health }: { health: ProjectHealthData }) {
                   )}
                   <dl>
                     {dimension.measures.map((measure) => {
-                      const muted = measure.direction === 'context' || measure.direction === 'unavailable' || measure.value === null
+                      const muted =
+                        measure.direction === 'context' ||
+                        measure.direction === 'unavailable' ||
+                        measure.value === null
                       return (
                         <div key={measure.key} className={muted ? 'is-muted' : undefined}>
                           <dt>
                             {MEASURES[measure.key]?.label ?? humanize(measure.key)}
-                            {measure.skippedReason && <small>{reasonText(measure.skippedReason)}</small>}
+                            {measure.skippedReason && (
+                              <small>{reasonText(measure.skippedReason)}</small>
+                            )}
                           </dt>
                           <dd>
                             <span>{formatMeasure(measure)}</span>
                             {measure.band ? (
-                              <span className={`health-tag tone-${tone(measure.band)}`}>{STATUS_LABELS[measure.band]}</span>
+                              <span className={`health-tag tone-${tone(measure.band)}`}>
+                                {STATUS_LABELS[measure.band]}
+                              </span>
                             ) : (
                               <span className="health-tag tone-none">
                                 {measure.direction === 'context' ? 'Context' : 'Not scored'}

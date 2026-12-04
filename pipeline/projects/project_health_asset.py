@@ -7,9 +7,9 @@ from psycopg.types.json import Jsonb
 from ..storage import PostgresResource
 from .analysis_contracts import ProjectRiskSnapshot, SowFindingsSnapshot, canonical_json, canonical_sha256
 from .assets import ProjectRun, _selected_tasks
-from ..health_rubric import (RUBRIC_VERSION, combine_dimensions, compute_delivery, compute_flow,
-                            compute_ownership, compute_quality, compute_risk, latest_complete_week_anchor,
-                            WEIGHTS)
+from ..health_rubric import (RUBRIC_VERSION, RUBRIC_VERSIONS, TRAILING_WEEKS, combine_dimensions, compute_delivery,
+                            compute_flow, compute_ownership, compute_quality, compute_risk,
+                            latest_complete_week_anchor, trailing_window_inputs, WEIGHTS)
 from .read_models import ProjectDetailDocument
 from .run_metrics import NEW_YORK
 from .sow_breakdown import PROMPT_VERSION as SOW_BREAKDOWN_PROMPT_VERSION
@@ -22,7 +22,7 @@ from .project_risk_asset import (frozen_timeline_task_facts, latest_asof_overrid
             "project_risk_flags":AssetIn(["horizon_projects","project_risk_flags"]),
             "sow_findings":AssetIn(["horizon_projects","sow_findings"])},
        group_name="14_project_health",kinds={"python","postgres"},owners=["team:innovateshah"],
-       tags={"spec":"T5.8"},description="Computes project-health-v1 from the run snapshot, risk findings, and prior public project state.",
+       tags={"spec":"T5.8"},description="Computes project health (rubric project-health-v2) from the run snapshot, risk findings, and prior public project state.",
        metadata={"table":"horizon_projects.project_health","privacy":"private"})
 def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_risk_flags:ProjectRiskSnapshot,
                    sow_findings:SowFindingsSnapshot,postgres:PostgresResource)->int:
@@ -57,7 +57,7 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
                 FROM horizon_projects.project_health WHERE run_id=%s ORDER BY project_pk""",(project_run.run_id,)).fetchall()
             frozen_project_pks=tuple(row[0] for row in payload["input"].get("project_roster",[]))
             if (tuple(r[0] for r in frozen_rows)!=frozen_project_pks or any(
-                r[1]!=RUBRIC_VERSION or not isinstance(r[6],list) or
+                r[1] not in RUBRIC_VERSIONS or not isinstance(r[6],list) or
                 {d.get("key") for d in r[6] if isinstance(d,dict)}!=set(WEIGHTS) or not 0<=r[5]<=1 or
                 (r[3] is not None and not 0<=r[3]<=100) for r in frozen_rows)):
                 raise Failure(description="T5.8 terminal health SQL does not match its frozen roster or rubric.")
@@ -122,6 +122,11 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             raise Failure(description="T5.8 health metrics changed after the risk input was frozen.")
         by_metric={}
         for pk,week,key,value,reason in metrics: by_metric[(pk,week,key)]=(value,reason)
+        # v2: Flow and Quality read the trailing complete weeks (newest first), with each week's counts.
+        window_weeks=[r[0] for r in flow_week_rows[:TRAILING_WEEKS]]
+        metric_evidence={(pk,week,key):ev for pk,week,key,ev in connection.execute("""SELECT project_pk,week_start,metric_key,evidence
+            FROM horizon_projects.project_metrics WHERE run_id=%s AND week_start=ANY(%s)""",
+            (project_run.run_id,window_weeks)).fetchall()} if window_weeks else {}
         if run[8] is None or set(findings.project_counts)!=set(risk.project_pks):
             raise Failure(description="T5.8 requires T5.9 project completion proof for the exact season roster.")
         tasks=connection.execute("""SELECT t.project_pk,t.task_id,t.due_date,s.completion,s.completion_value,s.evidence_state
@@ -148,21 +153,21 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             project_metrics={(week,key):value for (p,week,key),(value,_) in by_metric.items() if p==pk}
             due_tasks=[{**t,"today":today} for t in task_by_project.get(pk,[])]
             delivery=compute_delivery(tasks=due_tasks,has_sow=(pk not in no_sow_projects))
-            f={key:project_metrics.get((reporting_week,key)) for key in
-                ("median_open_pr_age_days","median_time_to_first_review_hours","prs_merged","open_prs_end_of_week","prs_touched")}
+            f=trailing_window_inputs(window_weeks,lambda week,key,pk=pk:(
+                (by_metric[(pk,week,key)][0],metric_evidence.get((pk,week,key))) if (pk,week,key) in by_metric else None))
             own_week=today-timedelta(days=today.weekday())
             own={key:project_metrics.get((own_week,key)) for key in ("active_contributors","team_size_engineering","active_engineers","top_owner_share","former_member_line_share")}
-            flow=compute_flow(values=f,prs_touched=f["prs_touched"],active_contributors=own["active_contributors"],
-                missing_reason="no_reporting_week" if no_reporting_week else None)
-            approved=project_metrics.get((reporting_week,"merged_prs_approved_share"))
-            changes=project_metrics.get((reporting_week,"changes_requested_share"))
-            quality=compute_quality(merged=f["prs_merged"],approved_share=approved,changes_requested_share=changes,
-                missing_reason="no_reporting_week" if no_reporting_week else None)
             project_repo_slugs={f"{r[1]}/{r[2]}" for r in repo_rows if r[0]==pk}
+            no_code="no_repository" if not project_repo_slugs else None
+            window_reason=no_code or ("no_reporting_week" if no_reporting_week else None)
+            flow=compute_flow(values=f,prs_touched=f["prs_touched"],active_contributors=own["active_contributors"],
+                missing_reason=window_reason)
+            quality=compute_quality(merged=f["merged_total"],approved_share=f["merged_prs_approved_share"],
+                changes_requested_share=f["changes_requested_share"],missing_reason=window_reason)
             complete=bool(project_repo_slugs) and all(slug in project_run.source_runs for slug in project_repo_slugs)
             ownership=compute_ownership(top_owner_share=own["top_owner_share"],former_member_line_share=own["former_member_line_share"],
                 active_engineers=own["active_engineers"],team_size_engineering=own["team_size_engineering"],
-                complete_source=complete,has_members=pk in members)
+                complete_source=complete,has_members=pk in members,missing_reason=no_code)
             baseline_doc=prior_docs.get(pk)
             prev_count=None
             if baseline_doc is not None:
@@ -213,5 +218,5 @@ def project_health_integrity(context:AssetCheckExecutionContext,project_health:i
         health_status=r[4],coverage=r[5],dimensions=r[6]) for r in rows])
     expected_digest=payload[0].get("outputs",{}).get("health_rows_sha256") if payload and isinstance(payload[0],dict) else None
     passed=(isinstance(frozen_pks,list) and tuple(r[0] for r in rows)==tuple(frozen_pks)
-        and all(r[1]==RUBRIC_VERSION for r in rows) and digest==expected_digest)
-    return AssetCheckResult(passed=passed,description="One project-health-v1 row exists per frozen season project." if passed else "Health rows do not reconcile to the frozen project roster.")
+        and all(r[1] in RUBRIC_VERSIONS for r in rows) and digest==expected_digest)
+    return AssetCheckResult(passed=passed,description="One project-health row exists per frozen season project." if passed else "Health rows do not reconcile to the frozen project roster.")

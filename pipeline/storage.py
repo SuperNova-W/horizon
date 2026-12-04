@@ -1108,6 +1108,24 @@ class PostgresResource(ConfigurableResource):
                     for r in pull_requests.review_requests
                 ],
             )
+            activity_rows = []
+            for repo in repositories:
+                activity = pull_requests.repository_activity.get(f"{repo.organization}/{repo.repository}")
+                if activity is None:
+                    continue  # Older exports/fixtures did not collect repository activity.
+                open_pulls = [p for p in pull_requests.pull_requests
+                              if (p.organization, p.repository) == (repo.organization, repo.repository)
+                              and p.state == "open" and not p.merged]
+                activity_rows.append((dagster_run_id, repo.organization, repo.repository, pr_at,
+                    len(open_pulls), min((p.created_at for p in open_pulls), default=None),
+                    activity["branches_ahead"], activity["open_issues"]))
+            cursor.executemany("""INSERT INTO horizon_gt_features.repository_activity
+                (dagster_run_id,organization,repository,retrieved_at,open_prs,oldest_open_pr_at,branches_ahead,open_issues)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (dagster_run_id,organization,repository) DO UPDATE SET
+                    retrieved_at=EXCLUDED.retrieved_at,open_prs=EXCLUDED.open_prs,
+                    oldest_open_pr_at=EXCLUDED.oldest_open_pr_at,branches_ahead=EXCLUDED.branches_ahead,
+                    open_issues=EXCLUDED.open_issues""", activity_rows)
             repo_orgs = [org for org, _ in repo_keys]
             repo_names = [repo for _, repo in repo_keys]
             def persisted_count(table: str, predicate: str, params: tuple) -> int:
