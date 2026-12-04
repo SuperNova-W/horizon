@@ -1,3 +1,17 @@
+## Preserve stored SOWs during source outages — 2026-12-04
+
+- `SowSourceUnavailable` now distinguishes a missing or unreachable SOW source from a reachable
+  empty export. `sow_documents` reports `source_unavailable`, returns stored current rows and
+  leaves source-fetch proof and current markers untouched; an answered empty list still retires
+  current rows.
+- SOW breakdowns reuse the latest completed record for the same SOW and SHA when source access or
+  file reading fails. Prior prompt versions remain selectable by project calculation and matching;
+  materialization metadata reports stale reuse. No completed record means that project remains a
+  failed breakdown.
+- Verification: `HORIZON_ENV_FILE='' .venv/bin/python -m pytest -q` passed (634 passed, 68
+  database-backed tests skipped because no local Postgres URL or running Docker daemon was
+  available). Targeted T5.3 tests passed (13 passed, 10 skipped).
+
 ## Free Vercel/Render deployment preparation — 2026-12-03
 
 - User explicitly requested frontend deployment to Vercel and backend deployment to Render,
