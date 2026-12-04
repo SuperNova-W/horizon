@@ -56,9 +56,22 @@ Provider references: [Vercel Hobby](https://vercel.com/docs/plans/hobby),
 [Render Free](https://render.com/docs/free),
 [Vercel external rewrites](https://vercel.com/docs/routing/rewrites#rewrites-to-external-origins).
 
-Status on 2026-12-03: Brave sign-in succeeded for both providers. Render service `horizon-api`
-(`srv-dc91q3e8bjmc73fk99o0`) is live at https://horizon-api-utf6.onrender.com on the Free instance
-in Ohio. The workspace is Hobby with no card on file. The Vercel import uses the existing RoadLens
-Hobby scope, Vite and root directory `webui`; frontend deployment is pending source publication.
-The database environment variable has not been supplied to Render, pending credential-sharing
-confirmation. No database migration or pipeline run has been started by the hosting deployment.
+Status on 2026-12-03: The frontend is live at https://horizon-livid-gamma.vercel.app on
+Vercel's RoadLens Hobby scope, with Vite and root directory `webui`. Render service `horizon-api`
+(`srv-dc91q3e8bjmc73fk99o0`) is live at https://horizon-api-utf6.onrender.com on Free in Ohio.
+The Render workspace is Hobby with no card on file. Both use main commit
+`63c68f9682ef201cb65bc3f7acff100bc8ef7601` from merged PR #2.
+
+The user resumed the existing Horizon Supabase Free project. After explicit user approval, its
+connection from local `.env` was saved as `HORIZON_API_DATABASE_URL` in Render through Brave.
+Environment deploy `dep-dc92ifvavr4c73brbk0g` succeeded at approximately 21:46 New York time.
+Supabase reported restoration complete and Healthy; the original connection works again.
+A read-only connection under `anon` confirmed Fall 2026 project and ranking publications.
+Vercel-proxied semesters, portfolio, projects and ranking-run endpoints all returned HTTP 200.
+Brave showed eight dashboard projects, 42 open PRs and populated member ranking tables.
+
+The project snapshot is from November 15; the ranking snapshot is from November 21 (published
+November 20 New York time). Missing activity fields and weekly changes still require a new
+pipeline publication. The app correctly marks existing publications stale. No database migration
+or pipeline materialization was started by this hosting repair. Both temporary local PostgreSQL
+test clusters were stopped and removed.

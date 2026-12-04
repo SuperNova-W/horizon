@@ -1,10 +1,57 @@
-## Free Vercel/Render deployment preparation — 2026-12-03
+> **Start with [`handoff-2026-12-04.md`](handoff-2026-12-04.md)**: live deployment state, why the
+> scheduled pipeline cannot run yet, and the agreed next step (Authentik roster + SOWs stored in the
+> Horizon database).
+
+## Repositories outside project orgs are found automatically — 2026-12-04
+
+- **Problem.** `project_repositories` only listed each project's own Gitea org. Agroecology Lab's
+  org is empty; the team works in `rparikh6/Agroecology-Lab-OARS-Project` (67 PRs), so it was
+  published as "No code yet". Children's National also works in `eriedy/CNH-F26-TackleVision`
+  besides its org repos.
+- **Fix: automatic discovery** (`pipeline/repository_discovery.py`). Each source run also searches
+  every Gitea repository (the token is a Gitea admin). It attaches a personal, non-fork, non-empty
+  repository to project P when its owner is on P's roster, at least 2 of its owner and
+  collaborators are P's members, they are more than half of those people, no other project ties,
+  and it was updated after P's window started. On 2026-12-04 live data this attaches the two
+  repositories above (15/15 and 6/6 members) and skips one-person sandboxes and forks. Near misses
+  (tie, owner not a member, minority) are logged and listed in `unclear_outside_org` metadata.
+- **Overrides.** `pipeline/project_repositories.yaml` has `include` (project name → owner/repo) and
+  `exclude` lists for when the rule is wrong. A missing included repository fails the run.
+- **Provenance.** `project_repositories.source` (additive column): `org`, `discovered` or
+  `configured`.
+- **Takes effect** on the next source run. **Tests:** `tests/test_outside_org_repositories.py`;
+  pipeline suite 704 passed; the T1.1 fixture run persisted `source`.
+
+## Source credential follow-up — 2026-12-04
+
+- User requested reuse of the existing local Authentik token, explaining its expiration config
+  was changed. Copied that token into the GitHub Actions secret `HORIZON_AUTHENTIK_API_TOKEN`
+  without displaying its value. A fresh authenticated `GET /api/v3/core/users/` still returned
+  HTTP 403 with JSON detail `Token invalid/expired`; successful roster access is not verified.
+- User supplied `https://corp.appdevclub.com/org/people`. Set the GitHub Actions variable and
+  local `.env` setting `HORIZON_PEOPLEPORTAL_BASE_URL=https://corp.appdevclub.com`; `/org/people`
+  is the UI path. Unauthenticated Horizon API endpoint requests redirect to `/api/auth/login`.
+- Actions still lacks `HORIZON_PEOPLEPORTAL_SERVICE_TOKEN`. No full pipeline rerun or data write
+  was started while that source credential remains absent.
+
+## Manual pipeline refresh attempt — 2026-12-03
+
+- User requested a pipeline trigger. Dispatched `Horizon pipeline` on GitHub `main` with
+  `mode=run`: https://github.com/SuperNova-W/horizon/actions/runs/47258929973.
+- Calendar and dependency installation passed. Configuration preflight stopped before source
+  ingestion, model calls or database writes because Actions is missing secret
+  `HORIZON_AUTHENTIK_API_TOKEN`, variable `HORIZON_PEOPLEPORTAL_BASE_URL`, and secret
+  `HORIZON_PEOPLEPORTAL_SERVICE_TOKEN`. Existing published snapshots were unchanged.
+- Add those source settings, then dispatch `mode=run` again. The existing local Authentik token
+  previously returned HTTP 403; do not copy that invalid token into Actions as a workaround.
+
+## Free Vercel/Render deployment — 2026-12-03
 
 - User explicitly requested frontend deployment to Vercel and backend deployment to Render,
   using computer use and free hosting only. This supersedes the older no-hosting scope for this task.
 - Prepared `render.yaml` with one Free Python API service, no Render database/disk/worker,
   `.python-version` for Python 3.11 and `webui/vercel.json` with a production build and SPA routing.
-  The API proxy rewrite must use Render's actual hostname once the service exists.
+  The API proxy rewrite uses the observed Render hostname.
 - Frontend lint/build/production checks pass. The API imports without Dagster and its existing
   process-health/OpenAPI endpoints pass. See `docs/deployment.md` for settings and cost controls.
 - User requested Brave; existing GitHub sign-in worked there for both hosting accounts.
@@ -17,9 +64,19 @@
   695 passed / 2 skipped; API: 109 passed / 4 fixture-only skips; web: 209 passed plus production
   build/fixture-exclusion checks. No live database migration or pipeline execution was run.
 - The Vercel API rewrite targets the observed Render hostname and disables rewrite caching.
-  Frontend deployment is waiting for source publication. Adding `HORIZON_API_DATABASE_URL` in
-  Render is waiting for user confirmation before transmitting that credential; data connectivity
-  remains unverified. The API process-health endpoint is live and was checked in Brave.
+  PR #2 is merged; main commit `63c68f9682ef201cb65bc3f7acff100bc8ef7601` passed CI and is
+  live on Render. The frontend is live at `https://horizon-livid-gamma.vercel.app`.
+- The user resumed the existing Horizon Supabase Free project and explicitly approved storing
+  the local database connection as `HORIZON_API_DATABASE_URL` in Render. Environment deploy
+  `dep-dc92ifvavr4c73brbk0g` succeeded at approximately 21:46 New York time. Supabase is Healthy;
+  a read-only `anon` connection verified Fall 2026 project and ranking publications. The prior
+  pooler ENOTFOUND error was caused by the paused project and has cleared.
+- Verified HTTP 200 through Vercel for semesters, portfolio, projects and ranking-run endpoints.
+  Brave shows eight dashboard projects, 42 open PRs and populated member rankings. Existing
+  snapshots remain stale: projects November 15, rankings November 21. Missing activity fields
+  and weekly changes need a new pipeline publication. No live schema migration/materialization
+  was run by the hosting repair. Temporary test PostgreSQL clusters were stopped and removed.
+
 
 ## Four-day GitHub Actions pipeline — 2026-12-03
 
@@ -34,13 +91,15 @@
 - 30 focused tests and all four real Dagster job configurations validated. Working local Gitea
   and Gemini credentials and the existing database connection were copied into encrypted Actions
   secrets. Live verification still needs People Portal service credentials, a working Authentik
-  token and reachable database access. No live full-pipeline run was started.
+  token. The resumed database connection now works locally and from Render; no live full-pipeline
+  run was started.
 - Scheduling was merged in `SuperNova-W/horizon` PR #1 after Python/web CI and secret scanning
   passed. The workflow is active on GitHub `main`. Read-only check run `47177691023` passed its
   calendar job, installed dependencies and stopped before data writes because the People Portal
   URL/service token and Authentik token are missing from Actions. The database connection also
-  still needs successful connectivity verification. Other uncommitted application work remains
-  local. See `docs/github-actions.md` for variables, secrets and manual checks.
+  now connects after the user resumed Supabase. The application updates were subsequently
+  published in PR #2 using an isolated worktree; the original workspace edits are preserved.
+  See `docs/github-actions.md` for variables, secrets and manual checks.
 
 ## Week-over-week project changes, stored in Postgres — 2026-12-03
 
