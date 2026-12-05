@@ -23,6 +23,17 @@ class FakeClock:
         self.now += duration
 
 
+@pytest.fixture(autouse=True)
+def _isolated_policy_state():
+    """Each test starts with fresh limiters and settings, so env overrides never leak."""
+    from pipeline.config import get_pipeline_settings
+    safe_http.clear_stats()
+    get_pipeline_settings.cache_clear()
+    yield
+    safe_http.clear_stats()
+    get_pipeline_settings.cache_clear()
+
+
 def _response(code=200, headers=None):
     return httpx.Response(code, headers=headers or {}, request=httpx.Request("GET", "https://fake.test/"))
 
@@ -61,24 +72,55 @@ def test_paces_request_starts_and_serializes_threads():
 
 
 def test_backoff_jitter_bounds_and_five_attempt_limit():
+    # 429 is backpressure: retried up to five attempts, never trips the breaker.
     limiter, clock = _limiter(jitter=lambda: 0.75)
     sends = 0
 
     def send():
         nonlocal sends
         sends += 1
-        return _response(503 if sends < 5 else 200)
+        return _response(429 if sends < 5 else 200)
 
     assert limiter.request(send).status_code == 200
-    # Four inter-attempt waits: 2, 4, 8, 16 seconds, each plus <= 1s jitter.
-    assert len(clock.waits) == 4
-    assert all(base <= wait <= base + 1 for base, wait in zip((2, 4, 8, 16), clock.waits))
-    assert sends == 5 and limiter.stats.retries == 4
+    backoffs = [w for w in clock.waits if w >= 2]
+    assert len(backoffs) == 4
+    assert all(base <= wait <= base + 1 for base, wait in zip((2, 4, 8, 16), backoffs))
+    assert sends == 5 and limiter.stats.retries == 4 and not limiter.stats.breaker_open
 
     limiter, clock = _limiter()
-    response = limiter.request(lambda: _response(503))
-    assert response.status_code == 503
-    assert limiter.stats.requests == 5
+    response = limiter.request(lambda: _response(429))
+    assert response.status_code == 429
+    assert limiter.stats.requests == 5 and not limiter.stats.breaker_open
+
+
+def test_three_server_errors_in_a_row_open_the_breaker():
+    limiter, clock = _limiter()
+    sends = 0
+
+    def send():
+        nonlocal sends
+        sends += 1
+        return _response(503)
+
+    with pytest.raises(UpstreamProtectionAbort):
+        limiter.request(send)
+    assert sends == 3 and limiter.stats.breaker_open
+    with pytest.raises(UpstreamProtectionAbort):
+        limiter.request(send)
+    assert sends == 3  # nothing more is sent once the breaker is open
+
+
+def test_client_errors_do_not_trip_the_breaker():
+    limiter, clock = _limiter()
+    for _ in range(6):
+        assert limiter.request(lambda: _response(404)).status_code == 404
+    assert limiter.stats.requests == 6 and not limiter.stats.breaker_open
+
+
+def test_server_500_is_a_failure_and_not_retried():
+    limiter, clock = _limiter()
+    assert limiter.request(lambda: _response(500)).status_code == 500
+    assert limiter.stats.requests == 1 and limiter.stats.consecutive_failures == 1
 
 
 def test_timeout_and_connection_errors_are_retried():

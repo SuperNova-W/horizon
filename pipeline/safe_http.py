@@ -87,23 +87,32 @@ class HostLimiter:
             self.sleep(duration)
             self.stats.total_wait += duration
 
+    def _fail(self, error: BaseException | None = None) -> None:
+        """Count one failed attempt; three in a row open the breaker and stop the phase."""
+        self.stats.consecutive_failures += 1
+        if self.stats.consecutive_failures >= 3:
+            self.stats.breaker_open = True
+            raise UpstreamProtectionAbort(f"{self.target} circuit breaker opened after 3 failed attempts.") from error
+
     def request(self, send: Callable[[], httpx.Response]) -> httpx.Response:
+        """Send one GET under the host policy.
+
+        Failures are timeouts, connection errors and 5xx: three failed attempts in a row
+        open the breaker, so a struggling server sees at most three tries. 429 is
+        backpressure, not failure: honor Retry-After, double the interval, up to five
+        attempts. Other 4xx mean the server is healthy and go straight to the caller.
+        """
         with self.lock:
             stats = self.stats
             if stats.breaker_open:
                 raise UpstreamProtectionAbort(f"{self.target} circuit breaker is open.")
-            if stats.requests >= self.request_budget:
-                raise UpstreamProtectionAbort(f"{self.target} request budget exceeded.")
-
             for attempt in range(1, 6):
                 if stats.requests >= self.request_budget:
                     raise UpstreamProtectionAbort(f"{self.target} request budget exceeded.")
-                now = self.clock()
                 if stats.last_started is not None:
-                    self._wait(stats.current_interval - (now - stats.last_started))
-                stats.last_started = self.clock()
+                    self._wait(stats.current_interval - (self.clock() - stats.last_started))
+                stats.last_started = started = self.clock()
                 stats.requests += 1
-                started = self.clock()
                 response: httpx.Response | None = None
                 error: BaseException | None = None
                 try:
@@ -115,38 +124,26 @@ class HostLimiter:
                 if latency > self.abort_latency:
                     stats.breaker_open = True
                     raise UpstreamProtectionAbort(
-                        f"{self.target} response exceeded latency safety limit ({latency:.2f}s)."
-                    )
+                        f"{self.target} response exceeded latency safety limit ({latency:.2f}s).") from error
 
-                retryable = error is not None or (response is not None and response.status_code in RETRY_STATUSES)
-                if not retryable:
-                    if error is not None:
-                        stats.consecutive_failures += 1
-                        if stats.consecutive_failures >= 3:
-                            stats.breaker_open = True
-                            raise UpstreamProtectionAbort(f"{self.target} circuit breaker opened.") from error
-                        raise error
-                    if response is not None and response.status_code >= 400:
-                        stats.consecutive_failures += 1
-                        if stats.consecutive_failures >= 3:
-                            stats.breaker_open = True
-                            raise UpstreamProtectionAbort(f"{self.target} circuit breaker opened.")
-                    else:
-                        stats.consecutive_failures = 0
+                status = response.status_code if response is not None else None
+                if error is None and status is not None and status < 500 and status != 429:
+                    stats.consecutive_failures = 0  # the server answered: healthy
+                    if status < 400:
                         self._observe_latency(latency)
-                    return response  # type: ignore[return-value]
-
-                stats.retries += 1
-                if attempt == 5:
-                    stats.consecutive_failures += 1
-                    if stats.consecutive_failures >= 3:
-                        stats.breaker_open = True
-                        raise UpstreamProtectionAbort(f"{self.target} circuit breaker opened.") from error
+                    return response
+                if status == 429:
+                    stats.current_interval = min(8.0, max(self.minimum_interval, stats.current_interval * 2))
+                    stats.normal_responses = 0
+                else:
+                    self._fail(error)  # raises once three attempts in a row have failed
+                if attempt == 5 or status == 500:
                     if error is not None:
                         raise error
-                    return response  # caller reports final retryable status
-                backoff = min(60.0, float(2 ** attempt)) + min(1.0, max(0.0, self.jitter()))
+                    return response  # type: ignore[return-value]  # caller reports the final status
+                stats.retries += 1
                 retry_after = self._retry_after(response, self.wall_clock()) if response is not None else None
+                backoff = min(60.0, float(2 ** attempt)) + min(1.0, max(0.0, self.jitter()))
                 self._wait(min(120.0, retry_after) if retry_after is not None else backoff)
             raise AssertionError("unreachable")
 
