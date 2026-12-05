@@ -24,8 +24,10 @@ Branch `pipeline-without-peopleportal` (from `main` 63c68f9). Decided by Yash on
   `authenticated` access) and holds the six Fall 2026 SOWs (Agroecology, Amazon Kuiper, Booz Allen
   Hamilton, Children's National, Enosys v1.2, MITRE); IonQ and Structora have none. Local
   `python -m pipeline.automation --check` in Authentik mode passes every preflight line.
-- **Next:** set the Actions secret `HORIZON_AUTHENTIK_API_TOKEN` to the working token, merge this
-  branch (and `work-2026-12-04` for repository discovery), dispatch `check`, then `run`.
+- The Actions secret `HORIZON_AUTHENTIK_API_TOKEN` already works: a one-request ping from Actions
+  on 2026-12-05 (run 47489431520) returned 200. No secret changes are needed.
+- **Next:** merge this branch (and `work-2026-12-04` for repository discovery), dispatch `check`,
+  then `run`.
 
 ## Free Vercel/Render deployment preparation — 2026-12-03
 
