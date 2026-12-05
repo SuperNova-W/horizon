@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from dagster import Backoff, AssetKey, DagsterEvent, DagsterEventType, DagsterInstance, build_run_status_sensor_context, job, op
+from dagster import AssetKey, DagsterEvent, DagsterEventType, DagsterInstance, build_run_status_sensor_context, job, op
 
 from pipeline.monitoring import (
     SOURCE_RETRY_POLICY,
@@ -21,10 +21,8 @@ from pipeline.sensors import horizon_run_failure_sensor, horizon_logical_failure
 AS_OF = datetime(2026, 11, 14, tzinfo=timezone.utc)
 
 
-def test_source_retry_policy_is_three_exponential_attempts():
-    assert SOURCE_RETRY_POLICY.max_retries == 3
-    assert SOURCE_RETRY_POLICY.delay == 30
-    assert SOURCE_RETRY_POLICY.backoff == Backoff.EXPONENTIAL
+def test_source_retry_policy_is_disabled_to_avoid_repeating_source_load():
+    assert SOURCE_RETRY_POLICY is None
     asset_defs = defs.get_repository_def().assets_defs_by_key
     network_assets = (
         AssetKey(["horizon_gt_features", "gitea_repository"]), AssetKey(["horizon_gt_features", "authentik_users"]),

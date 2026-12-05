@@ -7,13 +7,10 @@ from datetime import datetime, timedelta, timezone
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from dagster import Backoff, RetryPolicy
 from psycopg import sql
 
 
-SOURCE_RETRY_POLICY = RetryPolicy(
-    max_retries=3, delay=30, backoff=Backoff.EXPONENTIAL
-)
+SOURCE_RETRY_POLICY = None
 FRESHNESS_WINDOW = timedelta(days=8)
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 _SAFE_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")

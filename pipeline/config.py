@@ -138,6 +138,15 @@ class PipelineSettings(BaseSettings):
         description="Number of newest complete blame line runs retained per repository.",
     )
 
+    authentik_min_interval_seconds: float = Field(1.0, validation_alias=AliasChoices("HORIZON_AUTHENTIK_MIN_INTERVAL_SECONDS"))
+    gitea_min_interval_seconds: float = Field(0.5, validation_alias=AliasChoices("HORIZON_GITEA_MIN_INTERVAL_SECONDS"))
+    authentik_max_requests: int = Field(300, validation_alias=AliasChoices("HORIZON_AUTHENTIK_MAX_REQUESTS"))
+    gitea_max_requests: int = Field(20_000, validation_alias=AliasChoices("HORIZON_GITEA_MAX_REQUESTS"))
+    http_abort_latency_seconds: float = Field(10.0, validation_alias=AliasChoices("HORIZON_HTTP_ABORT_LATENCY_SECONDS"))
+    http_request_timeout_seconds: float = Field(30.0, validation_alias=AliasChoices("HORIZON_HTTP_REQUEST_TIMEOUT_SECONDS"))
+    http_max_pages: int = Field(500, validation_alias=AliasChoices("HORIZON_HTTP_MAX_PAGES"))
+    git_clone_min_interval_seconds: float = Field(5.0, validation_alias=AliasChoices("HORIZON_GIT_CLONE_MIN_INTERVAL_SECONDS"))
+
     include_archived: bool = Field(
         default=False,
         validation_alias=AliasChoices("HORIZON_INCLUDE_ARCHIVED"),
