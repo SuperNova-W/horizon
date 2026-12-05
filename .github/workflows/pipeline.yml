@@ -2,15 +2,14 @@ name: Horizon pipeline
 
 on:
   schedule:
-    # A date gate maintains four-day intervals across month/year boundaries.
     - cron: '59 23 * * *'
       timezone: America/New_York
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Check credentials, or run and publish the full pipeline'
+        description: 'Check prerequisites or run either/both pipeline stages'
         type: choice
-        options: [check, run]
+        options: [check, pool, signals, run]
         default: check
         required: true
 
@@ -38,11 +37,11 @@ jobs:
             python -m pipeline.automation_schedule
           fi
 
-  pipeline:
+  check:
     needs: calendar
-    if: needs.calendar.outputs.due == 'true'
+    if: needs.calendar.outputs.due == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'check'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 15
     env:
       HORIZON_ENV_FILE: ''
       HORIZON_ROSTER_SOURCE: ${{ vars.HORIZON_ROSTER_SOURCE || 'authentik' }}
@@ -63,7 +62,6 @@ jobs:
       HORIZON_GEMINI_FALLBACK_MODELS: ${{ vars.HORIZON_GEMINI_FALLBACK_MODELS || 'gemini-3.5-flash-lite' }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       HORIZON_ANTHROPIC_MODEL: ${{ vars.HORIZON_ANTHROPIC_MODEL || 'claude-sonnet-5-5' }}
-      RUN_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'run' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,12 +69,66 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: pyproject.toml
-      - name: Install pipeline
-        run: python -m pip install -e '.[pipeline,orchestration]'
-      - name: Check or run pipeline
-        run: |
-          if [ "$RUN_MODE" = check ]; then
-            python -m pipeline.automation --check
-          else
-            python -m pipeline.automation --run
-          fi
+      - run: python -m pip install -e '.[pipeline,orchestration]'
+      - run: python -m pipeline.automation --check
+
+  pool:
+    needs: calendar
+    if: needs.calendar.outputs.due == 'true' && (github.event_name == 'schedule' || inputs.mode == 'pool' || inputs.mode == 'run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      HORIZON_ENV_FILE: ''
+      HORIZON_PIPELINE_STAGE: pool
+      HORIZON_ROSTER_SOURCE: ${{ vars.HORIZON_ROSTER_SOURCE || 'authentik' }}
+      HORIZON_GIT_CLONE_PROTOCOL: https
+      HORIZON_SEASON_TYPE: ${{ vars.HORIZON_SEASON_TYPE || 'FALL' }}
+      HORIZON_SEASON_YEAR: ${{ vars.HORIZON_SEASON_YEAR || '2026' }}
+      HORIZON_GITEA_URL: ${{ vars.HORIZON_GITEA_URL }}
+      HORIZON_GITEA_API_TOKEN: ${{ secrets.HORIZON_GITEA_API_TOKEN }}
+      HORIZON_AUTHENTIK_URL: ${{ vars.HORIZON_AUTHENTIK_URL }}
+      HORIZON_AUTHENTIK_API_TOKEN: ${{ secrets.HORIZON_AUTHENTIK_API_TOKEN }}
+      HORIZON_PEOPLEPORTAL_BASE_URL: ${{ vars.HORIZON_PEOPLEPORTAL_BASE_URL }}
+      HORIZON_PEOPLEPORTAL_SERVICE_TOKEN: ${{ secrets.HORIZON_PEOPLEPORTAL_SERVICE_TOKEN }}
+      HORIZON_SOW_DOWNLOAD_HOSTS: ${{ vars.HORIZON_SOW_DOWNLOAD_HOSTS }}
+      HORIZON_DATABASE_URL: ${{ secrets.HORIZON_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e '.[pipeline,orchestration]'
+      - run: python -m pipeline.automation --pool
+
+  signals:
+    needs: [calendar, pool]
+    if: >-
+      always() && needs.calendar.outputs.due == 'true' &&
+      (github.event_name == 'schedule' || inputs.mode == 'signals' || inputs.mode == 'run') &&
+      (inputs.mode == 'signals' || needs.pool.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HORIZON_ENV_FILE: ''
+      HORIZON_PIPELINE_STAGE: signals
+      HORIZON_SEASON_TYPE: ${{ vars.HORIZON_SEASON_TYPE || 'FALL' }}
+      HORIZON_SEASON_YEAR: ${{ vars.HORIZON_SEASON_YEAR || '2026' }}
+      HORIZON_DATABASE_URL: ${{ secrets.HORIZON_DATABASE_URL }}
+      HORIZON_POOL_MAX_AGE_HOURS: ${{ vars.HORIZON_POOL_MAX_AGE_HOURS || '24' }}
+      HORIZON_LLM_PROVIDER: ${{ vars.HORIZON_LLM_PROVIDER || 'gemini' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      HORIZON_GEMINI_MODEL: ${{ vars.HORIZON_GEMINI_MODEL || 'gemini-3.8-flash' }}
+      HORIZON_GEMINI_FALLBACK_MODELS: ${{ vars.HORIZON_GEMINI_FALLBACK_MODELS || 'gemini-3.5-flash-lite' }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      HORIZON_ANTHROPIC_MODEL: ${{ vars.HORIZON_ANTHROPIC_MODEL || 'claude-sonnet-5-5' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e '.[pipeline,orchestration]'
+      - run: python -m pipeline.automation --signals

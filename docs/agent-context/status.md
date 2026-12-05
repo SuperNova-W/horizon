@@ -1,3 +1,13 @@
+## Two-stage scheduled pipeline — 2026-12-05
+
+- Split scheduled execution into `pool` and `signals` jobs. Pool gathers upstream data and writes a
+  complete marker after all repository manifests pass; signals receives only database and LLM
+  settings, requires a fresh unconsumed marker, and records pool provenance on project runs.
+- Dispatch modes are `check`, `pool`, `signals` and `run`. Signals reads SOW metadata and file bytes
+  from persisted tables and has local guards instead of Authentik, Gitea, People Portal and git
+  resources. See `docs/github-actions.md` for configuration and job boundaries.
+- No production endpoints or credentials were used during implementation.
+
 ## Scheduled runs without People Portal — 2026-12-04
 
 Branch `pipeline-without-peopleportal` (from `main` 63c68f9). Decided by Yash on 2026-12-04.
