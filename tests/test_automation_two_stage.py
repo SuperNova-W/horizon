@@ -110,6 +110,109 @@ def test_signals_preflight_checks_only_database_and_settings():
                            "peopleportal": SimpleNamespace(ping=forbidden)}, stage="signals")
 
 
+def test_preflight_stops_at_unhealthy_source_and_keeps_auth_errors_ordinary():
+    from pipeline.resources import AuthentikError
+    from pipeline.safe_http import UpstreamUnhealthy
+
+    calls = []
+
+    class Database:
+        @contextmanager
+        def connect(self):
+            yield SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchone=lambda: (1,)))
+
+    class Unhealthy:
+        def ping(self):
+            calls.append("authentik")
+            raise UpstreamUnhealthy("Authentik")
+
+    class Later:
+        def ping(self):
+            calls.append("later")
+
+    args = settings(gitea_url="https://gitea.invalid", gitea_api_token="token",
+                    authentik_url="https://auth.invalid", authentik_api_token="token")
+    with pytest.raises(UpstreamUnhealthy, match="Authentik"):
+        preflight(args, {"postgres": Database(), "authentik": Unhealthy(),
+                         "gitea": Later(), "peopleportal": Later()})
+    assert calls == ["authentik"]
+
+    class Unauthorized:
+        def ping(self):
+            raise AuthentikError("invalid credentials")
+
+    with pytest.raises(AutomationError, match=r"Authentik \(AuthentikError\)"):
+        preflight(args, {"postgres": Database(), "authentik": Unauthorized(),
+                         "gitea": Later(), "peopleportal": Later()})
+
+
+def test_authentik_ping_separates_unhealthy_status_from_bad_credentials(monkeypatch):
+    from contextlib import contextmanager
+    from pipeline import resources
+    from pipeline.resources import AuthentikClient, AuthentikError
+    from pipeline.safe_http import UpstreamUnhealthy
+
+    statuses = [503]
+    paths = []
+    class Response:
+        def __init__(self, status_code): self.status_code = status_code
+    class Client:
+        def get(self, url, **_kwargs):
+            paths.append(url)
+            return Response(statuses.pop(0))
+    @contextmanager
+    def fake_safe_client(*_args, **_kwargs):
+        yield Client()
+    monkeypatch.setattr(resources, "safe_client", fake_safe_client)
+
+    client = AuthentikClient(base_url="https://auth.invalid", api_token="token")
+    with pytest.raises(UpstreamUnhealthy, match="Authentik"):
+        client.ping()
+    assert paths == ["https://auth.invalid/-/health/live/"]
+
+    statuses[:] = [200, 401]
+    paths.clear()
+    with pytest.raises(AuthentikError, match="401"):
+        client.ping()
+    assert len(paths) == 2
+
+
+def test_peopleportal_ping_uses_head_and_classifies_source_status(monkeypatch):
+    from contextlib import contextmanager
+    import httpx
+    from pipeline import resources
+    from pipeline.resources import PeoplePortalClient, PeoplePortalError
+    from pipeline.safe_http import UpstreamUnhealthy
+
+    statuses = [503]
+    requests = []
+    class Response:
+        def __init__(self, status_code): self.status_code = status_code
+    class Client:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def head(self, url, **kwargs):
+            requests.append((url, kwargs))
+            return Response(statuses.pop(0))
+    monkeypatch.setattr(resources.httpx, "Client", lambda **_kwargs: Client())
+
+    client = PeoplePortalClient(base_url="https://portal.invalid", service_token="token")
+    with pytest.raises(UpstreamUnhealthy, match="roster source"):
+        client.ping()
+    assert requests[0][0] == "https://portal.invalid/api/horizon/projects"
+    assert requests[0][1]["headers"]["Authorization"] == "Bearer token"
+
+    statuses[:] = [403]
+    with pytest.raises(PeoplePortalError, match="403"):
+        client.ping()
+
+    class BrokenClient(Client):
+        def head(self, *_args, **_kwargs): raise httpx.ConnectError("connect failed")
+    monkeypatch.setattr(resources.httpx, "Client", lambda **_kwargs: BrokenClient())
+    with pytest.raises(httpx.ConnectError):
+        client.ping()
+
+
 @pytest.mark.parametrize("mode", ["--check", "--pool", "--signals", "--run"])
 def test_cli_accepts_all_modes(mode):
     parsed = build_parser().parse_args([mode])
@@ -270,3 +373,64 @@ def test_local_run_mode_runs_pool_then_signals(monkeypatch):
 
     assert automation.main() == 0
     assert order == ["preflight", "pool", "preflight", "signals"]
+
+
+def test_main_records_unhealthy_pool_as_skip_without_writes(monkeypatch, tmp_path, capsys):
+    import sys
+    from pipeline import automation, config, resources as resources_module
+    from pipeline.safe_http import UpstreamUnhealthy
+
+    class Database:
+        @contextmanager
+        def connect(self):
+            yield SimpleNamespace(execute=lambda sql: SimpleNamespace(fetchone=lambda: (1,)))
+    class Fake:
+        def ping(self):
+            raise UpstreamUnhealthy("Authentik")
+
+    monkeypatch.setattr(sys, "argv", ["automation", "--pool"])
+    monkeypatch.setattr(config, "get_pipeline_settings", lambda: settings(
+        gitea_url="https://gitea.invalid", gitea_api_token="token",
+        authentik_url="https://auth.invalid", authentik_api_token="token"))
+    monkeypatch.setattr(resources_module, "build_resources", lambda *_a, **_k: {
+        "postgres": Database(), "authentik": Fake(), "gitea": Fake(), "peopleportal": Fake()})
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+
+    assert automation.main() == 78
+    assert capsys.readouterr().out.strip().endswith("Skipped: upstream unhealthy (Authentik)")
+    assert summary.read_text() == "Skipped: upstream unhealthy (Authentik)\n"
+
+
+def test_main_reports_mid_pool_protection_abort_as_failure(monkeypatch, capsys):
+    import sys
+    from pipeline import automation, config, resources as resources_module
+    from pipeline.safe_http import UpstreamProtectionAbort
+
+    monkeypatch.setattr(sys, "argv", ["automation", "--pool"])
+    monkeypatch.setattr(config, "get_pipeline_settings", lambda: settings())
+    monkeypatch.setattr(resources_module, "build_resources", lambda *_a, **_k: {"postgres": object()})
+    monkeypatch.setattr(automation, "preflight", lambda *_a, **_k: None)
+    def aborted(*_a, **_k):
+        raise UpstreamProtectionAbort("Gitea request budget exceeded.")
+    monkeypatch.setattr(automation, "execute_pool", aborted)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    assert automation.main() == 1
+    assert "Stopped: upstream protection (Gitea request budget exceeded.)" in capsys.readouterr().out
+
+
+def test_mid_pool_protection_abort_never_writes_pool_marker():
+    from pipeline.safe_http import UpstreamProtectionAbort
+
+    class FailedSourceJob:
+        def execute_in_process(self, **_kwargs):
+            raise UpstreamProtectionAbort("Gitea circuit breaker opened.")
+
+    class Definitions:
+        def resolve_job_def(self, _name): return FailedSourceJob()
+
+    database = PoolDatabase()
+    with pytest.raises(UpstreamProtectionAbort, match="circuit breaker"):
+        execute_pool(Definitions(), database, object(), settings(), resources={})
+    assert database.marker_writes == []

@@ -42,7 +42,7 @@ from .project_sources import (
     parse_project_sources,
 )
 from .storage import PostgresResource
-from .safe_http import UpstreamProtectionAbort, max_pages, paced_clone, safe_client
+from .safe_http import UpstreamProtectionAbort, UpstreamUnhealthy, max_pages, paced_clone, safe_client
 
 # The blame invocation, in one place because two things depend on it agreeing:
 # the flags git is run with, and the header line written above each captured
@@ -348,7 +348,9 @@ class GiteaClient(ConfigurableResource):
         with safe_client("gitea", timeout=30, headers=self._headers()) as client:
             for path in ("/version", "/user"):
                 response = client.get(f"{api_base}{path}")
-                if response.status_code >= 400:
+                if response.status_code >= 500:
+                    raise UpstreamUnhealthy("Gitea")
+                if not 200 <= response.status_code < 300:
                     raise GiteaError(f"Gitea ping endpoint {path} returned {response.status_code}.")
 
     def get_repository(self, org: str, name: str) -> Repository:
@@ -665,8 +667,8 @@ class GiteaClient(ConfigurableResource):
 
     def _paginated(self, path: str, what: str, **kwargs) -> list[dict]:
         try:
-            with httpx.Client(timeout=self.timeout_seconds, headers=self._headers(),
-                              follow_redirects=True) as client:
+            with safe_client("gitea", timeout=self.timeout_seconds, headers=self._headers(),
+                             follow_redirects=False) as client:
                 return self._get_paginated_list(client, self._api_base(), path, **kwargs)
         except httpx.HTTPError as exc:
             raise GiteaError(f"Gitea {what} failed: {type(exc).__name__}.") from exc
@@ -1120,13 +1122,17 @@ class AuthentikClient(ConfigurableResource):
             raise PipelineConfigError("HORIZON_AUTHENTIK_URL is not set.")
         with safe_client("authentik", timeout=30, follow_redirects=False) as client:
             response = client.get(f"{base}/-/health/live/")
-            if response.status_code >= 400:
+            if response.status_code in (401, 403):
                 raise AuthentikError(f"Authentik liveness ping returned {response.status_code}.")
+            if not 200 <= response.status_code < 300:
+                raise UpstreamUnhealthy("Authentik")
             response = client.get(
                 f"{base}/api/v3/core/users/", params={"page_size": 1},
                 headers={"Accept": "application/json", "Authorization": f"Bearer {self._require_api_token()}"},
             )
-            if response.status_code >= 400:
+            if response.status_code >= 500:
+                raise UpstreamUnhealthy("Authentik")
+            if not 200 <= response.status_code < 300:
                 raise AuthentikError(f"Authentik API ping returned {response.status_code}.")
 
     @_synchronize_roster
@@ -1278,6 +1284,26 @@ class PeoplePortalClient(ConfigurableResource):
     service_token: str | None = None
     timeout_seconds: float = 30.0
     sow_download_hosts: str | None = None
+
+    def ping(self) -> None:
+        """Check the authenticated roster endpoint without downloading its payload."""
+        base = (self.base_url or "").strip().rstrip("/")
+        token = (self.service_token or "").strip()
+        if not base or not token:
+            raise PipelineConfigError(
+                "People Portal preflight needs HORIZON_PEOPLEPORTAL_BASE_URL and "
+                "HORIZON_PEOPLEPORTAL_SERVICE_TOKEN."
+            )
+        url = f"{base}/api/horizon/projects"
+        with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+            response = client.head(
+                url,
+                headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+            )
+        if response.status_code >= 500:
+            raise UpstreamUnhealthy("roster source")
+        if not 200 <= response.status_code < 300:
+            raise PeoplePortalError(f"People Portal preflight returned {response.status_code}.")
 
     def _validate_sow_download_url(self, value: str) -> None:
         parsed = urlparse(value)

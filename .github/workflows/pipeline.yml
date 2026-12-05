@@ -77,6 +77,8 @@ jobs:
     if: needs.calendar.outputs.due == 'true' && (github.event_name == 'schedule' || inputs.mode == 'pool' || inputs.mode == 'run')
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    outputs:
+      skipped: ${{ steps.run_pool.outputs.skipped }}
     env:
       HORIZON_ENV_FILE: ''
       HORIZON_PIPELINE_STAGE: pool
@@ -100,14 +102,25 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e '.[pipeline,orchestration]'
-      - run: python -m pipeline.automation --pool
+      - id: run_pool
+        shell: bash
+        run: |
+          set +e
+          python -m pipeline.automation --pool
+          status=$?
+          set -e
+          if [ "$status" -eq 78 ]; then
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$status"
 
   signals:
     needs: [calendar, pool]
     if: >-
       always() && needs.calendar.outputs.due == 'true' &&
       (github.event_name == 'schedule' || inputs.mode == 'signals' || inputs.mode == 'run') &&
-      (inputs.mode == 'signals' || needs.pool.result == 'success')
+      (inputs.mode == 'signals' || (needs.pool.result == 'success' && needs.pool.outputs.skipped != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:

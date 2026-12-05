@@ -36,7 +36,7 @@ import httpx
 from .config import PipelineConfigError
 from .project_sources import PeoplePortalPayloadError, ProjectSources, parse_project_sources
 from .resources import PeoplePortalClient, PeoplePortalError, SowSourceUnavailable
-from .safe_http import UpstreamProtectionAbort, max_pages, safe_client
+from .safe_http import UpstreamProtectionAbort, UpstreamUnhealthy, max_pages, safe_client
 
 SOW_CONTENT_TYPES = {".pdf": "application/pdf",
                      ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -197,10 +197,16 @@ class AuthentikRosterClient(PeoplePortalClient):
         base = (self.authentik_url or "").strip().rstrip("/")
         with safe_client("authentik", timeout=30, follow_redirects=False) as health:
             response = health.get(f"{base}/-/health/live/")
-            if response.status_code >= 400:
+            if response.status_code in (401, 403):
                 raise PeoplePortalError(f"Authentik liveness ping returned {response.status_code}.")
+            if not 200 <= response.status_code < 300:
+                raise UpstreamUnhealthy("Authentik")
         with client:
             response = client.get("/api/v3/core/users/", params={"page_size": 1})
+            if response.status_code >= 500:
+                raise UpstreamUnhealthy("Authentik")
+            if not 200 <= response.status_code < 300:
+                raise PeoplePortalError(f"Authentik {response.request.url.path} returned {response.status_code}.")
             self._json(response)
 
     @staticmethod

@@ -92,15 +92,22 @@ def preflight(settings, resources, stage: str = "pool") -> None:
         checks.update({"Authentik": lambda: resources["authentik"].ping(),
                        "Gitea": lambda: resources["gitea"].ping(),
                        "roster source": lambda: resources["peopleportal"].ping()})
-    failures = []
     for name, check in checks.items():
         try:
             check()
             print(f"Preflight: {name} OK", flush=True)
         except Exception as error:
-            failures.append(f"{name} ({type(error).__name__})")
-    if failures:
-        raise AutomationError(f"{stage.capitalize()} preflight failed before pipeline writes: " + "; ".join(failures))
+            from .safe_http import UpstreamProtectionAbort, UpstreamUnhealthy
+            import httpx
+
+            if name != "database" and isinstance(
+                error, (UpstreamProtectionAbort, UpstreamUnhealthy, httpx.TimeoutException, httpx.NetworkError)
+            ):
+                raise UpstreamUnhealthy(name) from error
+            raise AutomationError(
+                f"{stage.capitalize()} preflight failed before pipeline writes: "
+                f"{name} ({type(error).__name__})"
+            ) from error
 
 
 def _check_database(postgres) -> None:
@@ -131,7 +138,7 @@ def _run_job(definitions, resources, instance, name, config, phase, tags):
                             if key.path[-1] != "prune_blame_lines"), key=lambda key: key.to_user_string())
     result = job.execute_in_process(instance=instance, run_config=config,
                                     tags={**tags, "horizon/phase": phase},
-                                    asset_selection=selection, resources=resources, raise_on_error=False)
+                                    asset_selection=selection, resources=resources, raise_on_error=True)
     if not result.success:
         raise AutomationError(f"Pipeline phase {phase} failed; later phases were not started.")
     errors = [check for check in result.get_asset_check_evaluations()
@@ -321,12 +328,42 @@ def main() -> int:
                 encoding="utf-8")
         print("Pipeline phase completed.")
         return 0
-    except AutomationError as error:
-        print(str(error), flush=True)
-        return 1
     except Exception as error:
+        from .safe_http import UpstreamProtectionAbort, UpstreamUnhealthy
+
+        cause = _wrapped_exception(error)
+        if isinstance(cause, UpstreamUnhealthy):
+            line = f"Skipped: upstream unhealthy ({cause.service})"
+            print(line, flush=True)
+            if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+                Path(summary).write_text(line + "\n", encoding="utf-8")
+            return 78
+        if isinstance(cause, UpstreamProtectionAbort):
+            print(f"Stopped: upstream protection ({cause})", flush=True)
+            return 1
+        if isinstance(error, AutomationError):
+            print(str(error), flush=True)
+            return 1
         print(f"Pipeline setup failed ({type(error).__name__}); check the configured Actions settings.", flush=True)
         return 1
+
+
+def _wrapped_exception(error: BaseException) -> BaseException:
+    """Find an original source exception wrapped by Dagster's execution error."""
+    seen: set[int] = set()
+    pending = [error]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if type(current).__name__ in {"UpstreamProtectionAbort", "UpstreamUnhealthy"}:
+            return current
+        pending.extend(item for item in (current.__cause__, current.__context__) if item is not None)
+        original = getattr(current, "original_exc_info", None)
+        if isinstance(original, tuple) and len(original) > 1 and isinstance(original[1], BaseException):
+            pending.append(original[1])
+    return error
 
 
 if __name__ == "__main__":

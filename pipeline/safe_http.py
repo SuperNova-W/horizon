@@ -24,6 +24,14 @@ class UpstreamProtectionAbort(RuntimeError):
     """An upstream is unhealthy or a safety cap was reached; stop this phase."""
 
 
+class UpstreamUnhealthy(RuntimeError):
+    """A preflight health check found an unavailable source service."""
+
+    def __init__(self, service: str):
+        self.service = service
+        super().__init__(service)
+
+
 def _setting(name: str, default: float | int) -> float | int:
     raw = os.environ.get(name)
     if raw is not None and raw.strip():

@@ -3,6 +3,19 @@
 What was done, in order, and why. Newest last. Add to it when you make a decision or hit
 something surprising.
 
+## 2026-12-05: pool source health and write guards
+
+- Added a distinct unhealthy-upstream preflight result and fail-fast source checks. Authentik health
+  endpoint failures, source connection failures and protection aborts skip before source work;
+  401/403 and configuration errors remain ordinary failures. Mid-pool protection aborts print a
+  stop line and remain nonzero.
+- Routed Gitea shared pagination through `safe_http`; the existing source/storage design stages
+  complete inputs before its one-transaction asset writer. Project/SOW deletion decisions depend
+  on completed successful listings or exports, and repository run completion stays last.
+- GitHub Actions turns only pool exit 78 into a successful job output `skipped=true`, which prevents
+  the downstream signals job from running. No real source service or database was contacted.
+- Fakes-only checks: full suite 692 passed / 70 skipped; Ruff and workflow YAML parsing passed.
+
 ## 2026-11-08: specs rewrite
 
 - All 41 feature specs (T1.1 to T7.D) were rewritten with Yash so each can be handed to an

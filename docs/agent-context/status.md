@@ -2,6 +2,18 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Source health and write guards — 2026-12-05
+
+- Pool preflight now stops on unhealthy upstream health/connection/protection errors with a
+  dedicated skip result; credential and configuration failures remain failures. Mid-pool
+  protection aborts remain visible failures and cannot write a complete pool marker.
+- Gitea's shared pagination helper now routes through `safe_http`. Existing source assets stage
+  complete listings before persistence; write helpers use a single transaction per asset, while
+  repository blame manifests become complete only after every persistence asset succeeds.
+- Actions maps only exit 78 to a successful pool job with `skipped=true`, and gates signals on that
+  output. Fakes-only verification: full suite 692 passed / 70 skipped; Ruff and workflow YAML parse
+  passed. No production service or database was contacted.
+
 ## Two-stage scheduled pipeline — 2026-12-05
 
 - Split scheduled execution into `pool` and `signals` jobs. Pool gathers upstream data and writes a

@@ -33,6 +33,10 @@ itself to retry analysis against a pool without contacting the source servers. `
 events run pool followed by signals. A complete pool is consumed once; a failed signals attempt can
 be retried against that same pool. The jobs remain serialized by workflow concurrency.
 
+Pool preflight reports an unhealthy upstream with exit code `78`. The pool step converts only that
+code to a successful job with output `skipped=true`; the signals condition checks that output and
+does not run after the skipped pool. Other pool errors keep a failing job.
+
 ## Repository configuration
 
 In **Settings → Secrets and variables → Actions**, configure these repository secrets:

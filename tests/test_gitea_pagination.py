@@ -40,3 +40,30 @@ def test_paginated_gitea_list_rejects_a_truncated_snapshot():
             client._get_paginated_list(
                 http_client, "https://git.example/api/v1", "/items"
             )
+
+
+def test_shared_pagination_uses_safe_http_and_discards_failed_partial_listing(monkeypatch):
+    from contextlib import contextmanager
+    from pipeline import resources
+
+    calls = []
+    class Response:
+        status_code = 200
+        headers = {"X-Total-Count": "2", "X-Page": "1"}
+        def json(self): return [{"id": 1}]
+
+    class Client:
+        def get(self, *_args, **_kwargs):
+            calls.append("request")
+            return Response()
+
+    @contextmanager
+    def fake_safe_client(target, **_kwargs):
+        calls.append(target)
+        yield Client()
+
+    monkeypatch.setattr(resources, "safe_client", fake_safe_client)
+    client = GiteaClient(base_url="https://git.example")
+    with pytest.raises(GiteaError, match="ended after 1 of 2"):
+        client._paginated("/orgs", "organization list")
+    assert calls == ["gitea", "request"]
