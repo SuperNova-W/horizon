@@ -22,6 +22,7 @@ from ..resources import (
     GiteaClient,
     Repository,
 )
+from ..storage import PostgresResource
 
 REPOSITORY_SCHEMA = table_schema_from(
     Repository,
@@ -112,9 +113,27 @@ AUTHENTIK_USER_SCHEMA = table_schema_from(
 def authentik_users(
     context: AssetExecutionContext,
     authentik: AuthentikClient,
+    postgres: PostgresResource,
 ) -> AuthentikRoster:
     context.add_output_metadata({"dagster_run_id": context.run.run_id})
-    roster = authentik.get_peopleportal_roster()
+    source_run_id = context.run.tags.get("horizon/source_run_id")
+    if source_run_id:
+        with postgres.connect() as connection:
+            rows = connection.execute(
+                """SELECT authentik_user_pk,username,email,display_name,is_active,retrieved_at
+                     FROM horizon_gt_features.member_roster_snapshot WHERE run_id=%s
+                    ORDER BY authentik_user_pk""", (source_run_id,),
+            ).fetchall()
+        if not rows:
+            raise RuntimeError("The source run has no persisted full Authentik roster snapshot.")
+        retrieved_at = rows[0][5]
+        roster = AuthentikRoster(
+            users=[AuthentikUser(authentik_user_pk=row[0], username=row[1], email=row[2],
+                                 name=row[3], active=row[4], retrieved_at=row[5]) for row in rows],
+            retrieved_at=retrieved_at,
+        )
+    else:
+        roster = authentik.get_peopleportal_roster()
     context.add_output_metadata(
         {
             "users": MetadataValue.int(len(roster.users)),

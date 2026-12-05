@@ -3,6 +3,29 @@
 -- another. Consumers should use only runs with status = 'complete'.
 
 CREATE SCHEMA IF NOT EXISTS horizon_gt_features;
+-- A pool marker is committed only after the source snapshot and every
+-- repository capture have passed their completeness checks.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.pool_runs (
+    pool_run_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    source_dagster_run_id TEXT NOT NULL,
+    repository_run_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at TIMESTAMPTZ,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed')),
+    request_stats JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS pool_runs_season_completed_idx
+    ON horizon_gt_features.pool_runs (season_type, season_year, completed_at DESC)
+    WHERE status='complete';
+CREATE TABLE IF NOT EXISTS horizon_gt_features.pool_consumptions (
+    pool_run_id UUID PRIMARY KEY REFERENCES horizon_gt_features.pool_runs(pool_run_id),
+    signals_dagster_run_id TEXT NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at TIMESTAMPTZ,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed'))
+);
 
 -- Successful optional-source exports, including legitimately empty batches.
 -- Callers write this evidence in the same transaction as their source rows.
@@ -848,6 +871,8 @@ CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_at TIMESTAMPTZ
 );
+ALTER TABLE horizon_projects.project_runs
+    ADD COLUMN IF NOT EXISTS pool_run_id UUID;
 -- T5.9 owns these additive, private provenance fields for the staged
 -- risk → findings → health contract. T5.8 reuses them; it must not add copies.
 ALTER TABLE horizon_projects.project_runs

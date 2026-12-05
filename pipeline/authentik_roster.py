@@ -281,8 +281,21 @@ class AuthentikRosterClient(PeoplePortalClient):
         """The season's SOWs from the configured source, in T5.2 export shape."""
         if not self.sow_dir and not self.database_url:
             raise SowSourceUnavailable("No SOW source is configured.")
-        projects = _PROJECTS_BY_SEASON.get((season_type, season_year)) or self.get_projects(season_type, season_year)
-        by_org = {p.gitea_org: p.project_pk for p in projects.projects}
+        if self.database_url:
+            try:
+                import psycopg
+                with psycopg.connect(self.database_url, connect_timeout=10) as connection:
+                    persisted = connection.execute(
+                        """SELECT gitea_org,project_pk FROM horizon_gt_features.projects
+                            WHERE season_type=%s AND season_year=%s""",
+                        (season_type, season_year),
+                    ).fetchall()
+            except Exception as exc:
+                raise SowSourceUnavailable("Persisted season project mapping is unavailable.") from exc
+            by_org = {org: project_pk for org, project_pk in persisted}
+        else:
+            projects = _PROJECTS_BY_SEASON.get((season_type, season_year)) or self.get_projects(season_type, season_year)
+            by_org = {p.gitea_org: p.project_pk for p in projects.projects}
         rows = []
         if self.sow_dir:
             folder, mapping = self._sow_files()

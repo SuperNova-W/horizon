@@ -1608,6 +1608,8 @@ def _llm_resource(resolved: PipelineSettings) -> SowBreakdownClient:
 
 def build_resources(
     settings: PipelineSettings | None = None,
+    *,
+    stage: str = "pool",
 ) -> dict[str, ConfigurableResource]:
     """Build the resource map from the environment.
 
@@ -1617,6 +1619,19 @@ def build_resources(
     """
 
     resolved = settings or get_pipeline_settings()
+    if stage == "signals":
+        # These objects satisfy the full Definitions resource map without
+        # configuring an HTTP or git client. A mistaken stage-2 call fails
+        # locally before it can open a connection to an upstream service.
+        return {
+            "gitea": Stage2ForbiddenResource("Gitea"),
+            "authentik": Stage2ForbiddenResource("Authentik"),
+            "peopleportal": Stage2ForbiddenResource("People Portal"),
+            "workspace": Stage2ForbiddenResource("git"),
+            "breakdown_client": _llm_resource(resolved),
+            "postgres": PostgresResource(database_url=resolved.database_url,
+                                          blame_line_retention_runs=getattr(resolved, "blame_line_retention_runs", 1)),
+        }
     return {
         "gitea": GiteaClient(
             base_url=resolved.gitea_url,
@@ -1632,5 +1647,22 @@ def build_resources(
         "workspace": GitWorkspace(clone_protocol=resolved.git_clone_protocol,
                                   https_token=resolved.gitea_api_token),
         "postgres": PostgresResource(database_url=resolved.database_url,
-                                      blame_line_retention_runs=resolved.blame_line_retention_runs),
+                                      blame_line_retention_runs=getattr(resolved, "blame_line_retention_runs", 1)),
     }
+
+
+@dataclass(frozen=True)
+class Stage2ForbiddenResource:
+    """A stage-2 resource guard that cannot initialize or reach an upstream."""
+
+    service: str
+    stage2_offline: bool = True
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        def forbidden(*_args, **_kwargs):
+            raise RuntimeError(f"stage 2 may not call {self.service}")
+
+        return forbidden

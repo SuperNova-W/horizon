@@ -84,6 +84,33 @@ def _sow_export_version(export: list[dict[str, Any]]) -> str:
     return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _persisted_sow_documents(postgres, season_type: str, season_year: int) -> list[tuple]:
+    with postgres.connect() as connection:
+        return connection.execute(
+            """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
+                      uploaded_by_pk,uploaded_at
+                 FROM horizon_projects.sow_documents
+                WHERE season_type=%s AND season_year=%s AND is_current ORDER BY project_pk""",
+            (season_type, season_year),
+        ).fetchall()
+
+
+def _read_pool_sow_file(postgres, project_pk: str, season_type: str, season_year: int,
+                        sha256: str) -> bytes:
+    """Read the pool's private SOW bytes using the persisted project/org mapping."""
+    with postgres.connect() as connection:
+        row = connection.execute(
+            """SELECT f.content FROM horizon_projects.sow_files f
+                 JOIN horizon_gt_features.projects p ON p.gitea_org=f.gitea_org
+                WHERE p.project_pk=%s AND f.season_type=%s AND f.season_year=%s
+                  AND f.sha256=%s""",
+            (project_pk, season_type, season_year, sha256),
+        ).fetchone()
+    if row is None:
+        raise SowSourceUnavailable("Persisted SOW file is unavailable for this pool.")
+    return bytes(row[0])
+
+
 def _aware_as_of(value: Optional[str]) -> datetime:
     if value is None:
         return datetime.now(timezone.utc)
@@ -117,6 +144,23 @@ def sow_documents(
 ) -> list[SowDocumentRef]:
     season_type, season_year = _season(config)
     retrieved_at = datetime.now(timezone.utc)
+    # The signals job runs with an explicit offline roster resource. Its only
+    # SOW authority is the metadata captured by the pool phase.
+    if getattr(peopleportal, "stage2_offline", False):
+        rows = _persisted_sow_documents(postgres, season_type, season_year)
+        refs = [SowDocumentRef(*row) for row in rows]
+        context.add_output_metadata({
+            "dagster_run_id": MetadataValue.text(context.run.run_id),
+            "season": MetadataValue.text(f"{season_type}-{season_year}"),
+            "source_status": MetadataValue.text("persisted_pool"),
+            "sow_documents": MetadataValue.int(len(refs)),
+            "persisted_sow_documents": MetadataValue.int(len(refs)),
+            "current_sow_documents": MetadataValue.int(len(refs)),
+            "verified_downloads": MetadataValue.int(0),
+            "replay": MetadataValue.bool(False),
+            "raw_files_or_urls_persisted": MetadataValue.bool(False),
+        })
+        return refs
     try:
         export = peopleportal.get_sows(season_type, season_year)
     except SowSourceUnavailable as exc:
@@ -195,6 +239,25 @@ def sow_documents(
             # marker reconciliation and source proof. A retrieval that began
             # before a newer completed export cannot rewind that export.
             for item, _content in validated:
+                project = connection.execute(
+                    """SELECT gitea_org,friendly_name FROM horizon_gt_features.projects
+                         WHERE project_pk=%s AND season_type=%s AND season_year=%s""",
+                    (item["project_pk"], season_type, season_year),
+                ).fetchone()
+                if project is None:
+                    raise Failure(description="SOW export project mapping is absent from the persisted project roster.")
+                content = next(data for candidate, data in validated if candidate["sow_id"] == item["sow_id"])
+                connection.execute(
+                    """INSERT INTO horizon_projects.sow_files
+                       (season_type,season_year,gitea_org,project_name,file_name,content_type,sha256,content)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT (season_type,season_year,gitea_org) DO UPDATE SET
+                         project_name=EXCLUDED.project_name,file_name=EXCLUDED.file_name,
+                         content_type=EXCLUDED.content_type,sha256=EXCLUDED.sha256,
+                         uploaded_at=now(),content=EXCLUDED.content""",
+                    (season_type, season_year, project[0], project[1], item["file_name"],
+                     item["content_type"], item["sha256"], content),
+                )
                 existing = connection.execute(
                     """SELECT project_pk,season_type,season_year,file_name,content_type,sha256,
                               uploaded_by_pk,uploaded_at
@@ -307,11 +370,13 @@ def project_run(context: AssetExecutionContext, config: ProjectRunConfig,
                 (requested_as_of, config.season_type, config.season_year),
             ).fetchall()
             source_runs = {f"{org}/{repo}": run_id for org, repo, run_id in rows}
+            pool_run_id = context.run.tags.get("horizon/pool_run_id")
             connection.execute(
                 """INSERT INTO horizon_projects.project_runs
-                   (run_id,season_type,season_year,as_of,source_runs,status)
-                   VALUES (%s,%s,%s,%s,%s,'running')""",
-                (context.run.run_id, config.season_type, config.season_year, requested_as_of, Jsonb(source_runs)),
+                   (run_id,season_type,season_year,as_of,source_runs,status,pool_run_id)
+                   VALUES (%s,%s,%s,%s,%s,'running',%s)""",
+                (context.run.run_id, config.season_type, config.season_year, requested_as_of,
+                 Jsonb(source_runs), pool_run_id),
             )
             record = ProjectRun(context.run.run_id, config.season_type, config.season_year,
                                 requested_as_of, source_runs, "running")
@@ -446,17 +511,18 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                 return True
 
             try:
-                fresh = peopleportal.get_sows(season_type, season_year)
-            except SowSourceUnavailable:
-                if reuse_latest_completed():
-                    continue
-                raise
-            metadata = next((doc for doc in fresh if doc["sow_id"] == sow_id), None)
-            if metadata is None or metadata["sha256"] != sha256 or metadata["project_pk"] != project_pk:
-                raise ValueError("Fresh People Portal metadata no longer matches the selected SOW source ID and SHA.")
-            try:
-                content = peopleportal.download_sow(metadata["download_url"])
-                validate_download(metadata, content)
+                if getattr(peopleportal, "stage2_offline", False):
+                    content = _read_pool_sow_file(postgres, project_pk, season_type, season_year, sha256)
+                    validate_download({"sow_id": sow_id, "file_name": file_name,
+                                       "content_type": content_type, "sha256": sha256,
+                                       "size_bytes": len(content)}, content)
+                else:
+                    fresh = peopleportal.get_sows(season_type, season_year)
+                    metadata = next((doc for doc in fresh if doc["sow_id"] == sow_id), None)
+                    if metadata is None or metadata["sha256"] != sha256 or metadata["project_pk"] != project_pk:
+                        raise ValueError("Fresh People Portal metadata no longer matches the selected SOW source ID and SHA.")
+                    content = peopleportal.download_sow(metadata["download_url"])
+                    validate_download(metadata, content)
                 # A uniquely owned short-lived file makes cleanup explicit even if
                 # parsing or the model call raises. No path crosses the asset edge.
                 suffix = Path(file_name).suffix.lower()

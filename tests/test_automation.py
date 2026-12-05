@@ -53,20 +53,17 @@ def test_preflight_uses_authentik_client_without_people_portal(monkeypatch):
     from pipeline import automation
     calls = []
     class Sources:
-        def get_peopleportal_roster(self): calls.append('authentik roster')
+        def ping(self): calls.append('authentik ping')
     class Client:
-        def get_projects(self, *args): calls.append('projects')
-        def get_sows(self, *args): calls.append('sows')
-        def get_survey_responses(self, *args): calls.append('surveys')
+        def ping(self): calls.append('roster source ping')
+    class Gitea:
+        def ping(self): calls.append('gitea ping')
     class DB:
         @contextmanager
         def connect(self): yield SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchone=lambda: (1,)))
-    def fake_get(*args, **kwargs):
-        return SimpleNamespace(status_code=200, raise_for_status=lambda: None)
-    monkeypatch.setattr('httpx.get', fake_get)
     s = settings(roster_source='authentik', peopleportal_base_url=None, peopleportal_service_token=None)
-    automation.preflight(s, {'postgres': DB(), 'authentik': Sources(), 'peopleportal': Client()})
-    assert calls == ['authentik roster', 'projects', 'sows', 'surveys']
+    automation.preflight(s, {'postgres': DB(), 'authentik': Sources(), 'peopleportal': Client(), 'gitea': Gitea()})
+    assert calls == ['authentik ping', 'gitea ping', 'roster source ping']
 
 
 class Store:
@@ -74,15 +71,33 @@ class Store:
         self.status, self.ranking, self.complete = status, ranking, complete
     def read_project_repositories(self, *args):
         return [('org', 'one'), ('org', 'two')]
+    def write_authentik_roster_snapshot(self, *_):
+        pass
     def read_project_run_for_executions(self, *args):
         return True, 'project-run', self.status
     def read_project_publication_for_run(self, *args):
         return True, 'project-run'
     @contextmanager
     def connect(self):
-        yield SimpleNamespace(execute=lambda *args: SimpleNamespace(
-            fetchone=lambda: ('ranking-run',) if self.ranking else None,
-            fetchall=lambda: self.read_project_repositories() if self.complete else []))
+        def execute(sql, *args):
+            if 'pool_runs p' in sql:
+                row = ('pool-id', 'sources-id')
+            elif 'ranking_runs r' in sql:
+                row = ('ranking-run',) if self.ranking else None
+            else:
+                row = ('pool-id',)
+            return SimpleNamespace(fetchone=lambda: row,
+                                   fetchall=lambda: self.read_project_repositories() if self.complete else [])
+        yield SimpleNamespace(execute=execute)
+
+
+class AuthentikRoster:
+    def get_peopleportal_roster(self):
+        return 'fake-roster'
+
+
+def fake_resources(store):
+    return {'postgres': store, 'authentik': AuthentikRoster()}
 
 
 class Definitions:
@@ -105,7 +120,8 @@ class Definitions:
 
 def test_every_repository_precedes_publications_and_warning_checks_do_not_block():
     definitions = Definitions(severity='WARN')
-    execute_pipeline(definitions, Store(), object(), settings())
+    store = Store()
+    execute_pipeline(definitions, store, object(), settings(), fake_resources(store))
     assert [name for name, _ in definitions.calls] == [
         'weekly_sources', 'blame_ownership', 'blame_ownership', 'weekly_projects', 'weekly_ranking']
     repos = [config for name, config in definitions.calls if name == 'blame_ownership']
@@ -117,7 +133,8 @@ def test_every_repository_precedes_publications_and_warning_checks_do_not_block(
 def test_failed_stage_stops_later_publication(failure):
     definitions = Definitions(failed=failure)
     with pytest.raises(AutomationError):
-        execute_pipeline(definitions, Store(), object(), settings())
+        store = Store()
+        execute_pipeline(definitions, store, object(), settings(), fake_resources(store))
     assert definitions.calls[-1][0] == failure
     assert 'weekly_ranking' not in [name for name, _ in definitions.calls]
 
@@ -125,15 +142,19 @@ def test_failed_stage_stops_later_publication(failure):
 def test_error_checks_and_logical_failures_cannot_report_success():
     definitions = Definitions(severity='ERROR')
     with pytest.raises(AutomationError, match='ERROR integrity'):
-        execute_pipeline(definitions, Store(), object(), settings())
+        store = Store()
+        execute_pipeline(definitions, store, object(), settings(), fake_resources(store))
     assert len(definitions.calls) == 1
     definitions = Definitions()
     with pytest.raises(AutomationError, match='did not publish its business run'):
-        execute_pipeline(definitions, Store(status='failed'), object(), settings())
+        store = Store(status='failed')
+        execute_pipeline(definitions, store, object(), settings(), fake_resources(store))
     assert definitions.calls[-1][0] == 'weekly_projects'
     with pytest.raises(AutomationError, match='Ranking phase did not publish'):
-        execute_pipeline(Definitions(), Store(ranking=False), object(), settings())
+        store = Store(ranking=False)
+        execute_pipeline(Definitions(), store, object(), settings(), fake_resources(store))
     definitions = Definitions()
     with pytest.raises(AutomationError, match='complete source manifests'):
-        execute_pipeline(definitions, Store(complete=False), object(), settings())
+        store = Store(complete=False)
+        execute_pipeline(definitions, store, object(), settings(), fake_resources(store))
     assert definitions.calls[-1][0] == 'blame_ownership'

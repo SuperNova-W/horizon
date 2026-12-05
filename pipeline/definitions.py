@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dagster import AssetSelection, Definitions, define_asset_job, schedule, RunRequest
 from zoneinfo import ZoneInfo
 
@@ -354,7 +355,7 @@ weekly_ranking_sensor = make_weekly_ranking_sensor(target_job=weekly_ranking)
 
 weekly_projects = define_asset_job(
     "weekly_projects",
-    selection=AssetSelection.assets(feature_store_schema, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, project_risk_flags, sow_findings, project_health, project_weekly_changes, publish_projects),
+    selection=AssetSelection.assets(feature_store_schema, sow_documents, project_run, sow_tasks, sow_task_matches, sow_task_status, project_flow_metrics, project_review_metrics, project_ownership_metrics, project_risk_flags, sow_findings, project_health, project_weekly_changes, publish_projects),
     description=("Weekly step 3 of 4 (T5.3–T5.9): SOW tasks, PR matching, project metrics, risk flags, "
                  "findings and health, then one atomic project publication."),
 )
@@ -446,7 +447,7 @@ defs = Definitions(
 jobs=[ingest_project_sources, weekly_ranking, weekly_projects, blame_ownership, backfill_blame_commit_summary, weekly_sources, horizon_weekly],
     assets=ALL_ASSETS,
     asset_checks=ALL_CHECKS,
-    resources=build_resources(),
+    resources=build_resources(stage=os.environ.get("HORIZON_PIPELINE_STAGE", "pool")),
     sensors=[horizon_run_failure_sensor, horizon_logical_failure_sensor, weekly_repository_fanout_sensor, weekly_projects_sensor, weekly_ranking_sensor],
     schedules=[weekly_sources_schedule],
 )
