@@ -244,3 +244,29 @@ def test_stage2_sow_assets_read_only_the_persisted_database():
     assert _read_pool_sow_file(database, "project-1", "FALL", 2026, "a" * 64) == b"persisted pdf"
     assert any("sow_documents" in sql for sql in statements)
     assert any("sow_files" in sql and "horizon_gt_features.projects" in sql for sql in statements)
+
+
+def test_local_run_mode_runs_pool_then_signals(monkeypatch):
+    """--run (local only) chains the two stages and returns every phase record."""
+    import sys
+    from contextlib import nullcontext
+
+    from pipeline import automation, config, resources as resources_module
+
+    order = []
+    monkeypatch.setattr(sys, "argv", ["automation", "--run"])
+    monkeypatch.setattr(config, "get_pipeline_settings", lambda: settings())
+    monkeypatch.setattr(resources_module, "build_resources", lambda _s, stage: {"postgres": object(), "stage": stage})
+    monkeypatch.setattr(automation, "preflight", lambda *_a, **_k: order.append("preflight"))
+    monkeypatch.setattr(automation, "_local_signals_settings", lambda s: s)
+    monkeypatch.setattr(automation, "execute_pool",
+                        lambda *_a, **_k: order.append("pool") or {"pool_run_id": "p"})
+    monkeypatch.setattr(automation, "execute_signals",
+                        lambda *_a, **_k: order.append("signals") or [{"phase": "projects"}, {"phase": "ranking"}])
+    monkeypatch.setitem(sys.modules, "pipeline.definitions", SimpleNamespace(defs=object()))
+    import dagster
+    monkeypatch.setattr(dagster.DagsterInstance, "ephemeral", staticmethod(lambda: nullcontext(object())))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    assert automation.main() == 0
+    assert order == ["preflight", "pool", "preflight", "signals"]

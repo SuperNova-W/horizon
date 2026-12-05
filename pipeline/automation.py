@@ -309,7 +309,7 @@ def main() -> int:
             elif args.pool:
                 records = [execute_pool(defs, resources["postgres"], instance, settings, resources)]
             else:
-                records = execute_pool(defs, resources["postgres"], instance, settings, resources)
+                records = [execute_pool(defs, resources["postgres"], instance, settings, resources)]
                 signal_settings = _local_signals_settings(settings)
                 signal_resources = build_resources(signal_settings, stage="signals")
                 preflight(signal_settings, signal_resources, stage="signals")
