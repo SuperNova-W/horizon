@@ -57,6 +57,15 @@ class FakeGitea:
     def get_repository_activity(self, org: str, name: str, default_branch: str):
         return {"branches_ahead": 1, "open_issues": 2}
 
+    def list_organization_names(self) -> set[str]:
+        return set()
+
+    def list_all_repositories(self) -> list:
+        return []  # no personal repositories outside the fixture org
+
+    def list_repository_collaborators(self, owner: str, name: str) -> list[str]:
+        return []
+
     def list_org_repositories(self, org: str) -> list:
         from pipeline.resources import OrgRepository
 
