@@ -340,6 +340,7 @@ def main() -> int:
             return 78
         if isinstance(cause, UpstreamProtectionAbort):
             print(f"Stopped: upstream protection ({cause})", flush=True)
+            _http_summary()
             return 1
         if isinstance(error, AutomationError):
             print(str(error), flush=True)

@@ -230,6 +230,10 @@ def test_slowdown_doubles_then_recovers_interval_and_abort_threshold():
     with pytest.raises(UpstreamProtectionAbort, match="latency"):
         limiter.request(slow)
 
+    limiter, clock = _limiter(abort_latency=10)
+    with pytest.raises(UpstreamProtectionAbort, match=r"on /api/v1/repos/o/r/issues/7/timeline\."):
+        limiter.request(slow, label="/api/v1/repos/o/r/issues/7/timeline")
+
 
 def test_max_pages_guard_and_pagination_size(monkeypatch):
     monkeypatch.setenv("HORIZON_HTTP_MAX_PAGES", "1")

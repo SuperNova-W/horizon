@@ -12,7 +12,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 import httpx
 
@@ -102,7 +102,7 @@ class HostLimiter:
             self.stats.breaker_open = True
             raise UpstreamProtectionAbort(f"{self.target} circuit breaker opened after 3 failed attempts.") from error
 
-    def request(self, send: Callable[[], httpx.Response]) -> httpx.Response:
+    def request(self, send: Callable[[], httpx.Response], label: str = "") -> httpx.Response:
         """Send one GET under the host policy.
 
         Failures are timeouts, connection errors and 5xx: three failed attempts in a row
@@ -132,7 +132,8 @@ class HostLimiter:
                 if latency > self.abort_latency:
                     stats.breaker_open = True
                     raise UpstreamProtectionAbort(
-                        f"{self.target} response exceeded latency safety limit ({latency:.2f}s).") from error
+                        f"{self.target} response exceeded latency safety limit ({latency:.2f}s)"
+                        + (f" on {label}" if label else "") + ".") from error
 
                 status = response.status_code if response is not None else None
                 if error is None and status is not None and status < 500 and status != 429:
@@ -240,7 +241,7 @@ class SafeHTTPClient:
     def get(self, url: str, **kwargs) -> httpx.Response:
         actual = str(self.client.base_url.join(url)) if self.client.base_url else url
         limiter = limiter_for(self.target, actual)
-        return limiter.request(lambda: self.client.get(url, **kwargs))
+        return limiter.request(lambda: self.client.get(url, **kwargs), label=urlsplit(str(url)).path)
 
     @property
     def base_url(self):
