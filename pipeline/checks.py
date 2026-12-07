@@ -679,7 +679,8 @@ def sow_source_contract_freshness(
             return _unavailable_check("SOW source unavailable: T5.3 sow_documents table missing.")
         docs = connection.execute(
             "SELECT sow_id, project_pk, season_type, season_year, retrieved_at "
-            "FROM horizon_projects.sow_documents WHERE season_type=%s AND season_year=%s",
+            "FROM horizon_projects.sow_documents "
+            "WHERE season_type=%s AND season_year=%s AND is_current",
             (season_type, season_year),
         ).fetchall()
     doc_rows = [{"sow_id": d[0], "project_pk": d[1], "season_type": d[2],
