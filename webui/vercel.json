@@ -5,7 +5,7 @@
   "buildCommand": "npm run build && npm run verify-production",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://horizon-api-utf6.onrender.com/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://yash-server.tailb73983.ts.net:8443/api/:path*" },
     { "source": "/((?!api(?:/|$)).*)", "destination": "/index.html" }
   ],
   "headers": [
