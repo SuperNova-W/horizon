@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Horizon pipeline nightly at 23:59 America/New_York
+
+[Timer]
+OnCalendar=*-*-* 23:59:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

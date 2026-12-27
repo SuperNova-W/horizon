@@ -1,0 +1,88 @@
+# Horizon on yash-server: Postgres + read API + web UI (+ pipeline jobs, + Cloudflare Tunnel).
+# Lives in ~/apps/horizon. The repo checkout is ~/apps/horizon/src (build context).
+name: horizon
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: horizon
+      POSTGRES_USER: horizon            # owner: the pipeline writes as this role
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets: [db_owner_password]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./backups:/backups
+    networks: [app]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U horizon -d horizon"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256mb
+
+  api:
+    build:
+      context: ./src
+      dockerfile: deploy/homelab/api.Dockerfile
+    restart: unless-stopped
+    env_file: ./api.env                  # HORIZON_API_DATABASE_URL (login role that switches to anon)
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [app]
+    ports:
+      - "127.0.0.1:${HORIZON_API_PORT:-8060}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: ./src
+      dockerfile: deploy/homelab/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [app]
+    ports:
+      - "127.0.0.1:${HORIZON_WEB_PORT:-8061}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  pipeline:
+    build:
+      context: ./src
+      dockerfile: deploy/homelab/pipeline.Dockerfile
+    profiles: [jobs]                     # run on demand / from the systemd timer, never always-on
+    env_file: ./pipeline.env
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [app]
+    volumes:
+      - pipeline-work:/work
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    env_file: ./tunnel.env               # TUNNEL_TOKEN
+    depends_on: [web]
+    networks: [app]
+
+networks:
+  app: {}
+
+volumes:
+  db-data: {}
+  pipeline-work: {}
+
+secrets:
+  db_owner_password:
+    file: ./secrets/db_owner_password

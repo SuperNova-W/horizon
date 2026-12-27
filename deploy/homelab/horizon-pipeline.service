@@ -1,0 +1,10 @@
+# User unit: ~/.config/systemd/user/ (lingering is enabled for yash, so it runs without a login).
+[Unit]
+Description=Horizon pipeline (pool + signals)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/apps/horizon
+ExecStart=%h/apps/horizon/run-pipeline.sh
+TimeoutStartSec=7h
