@@ -41,23 +41,21 @@ const DIMENSION_HINTS: Record<string, string> = {
   flow: 'How fast work moves through review',
   quality: 'Review and build signals',
   ownership: 'How knowledge is spread across the team',
-  risk: 'Change in open risk flags',
+  risk: 'Change in risk flags and open evidence gaps',
 }
+// Calm, actionable wording; the API keeps its on_track / at_risk / off_track values.
 const STATUS_LABELS: Record<string, string> = {
   on_track: 'On track',
-  at_risk: 'At risk',
-  off_track: 'Off track',
-  insufficient_data: 'Insufficient data',
+  at_risk: 'Watch',
+  off_track: 'Needs attention',
+  insufficient_data: 'Not enough data yet',
 }
 
 type Format = 'share' | 'hours' | 'days' | 'count' | 'ratio'
 const MEASURES: Record<string, { label: string; format: Format; unit?: string }> = {
   supported_share: { label: 'Tasks with supporting evidence', format: 'share' },
-  evidence_gap_past_due: {
-    label: 'Past-due tasks without evidence',
-    format: 'count',
-    unit: 'tasks',
-  },
+  // The pipeline stores this as a share of due tasks (gaps / due), not a count.
+  evidence_gap_past_due: { label: 'Due tasks past date without evidence', format: 'share' },
   median_open_pr_age_days: { label: 'Median open PR age', format: 'days' },
   median_time_to_first_review_hours: {
     label: 'Time to first review (last 4 weeks)',
@@ -74,7 +72,7 @@ const MEASURES: Record<string, { label: string; format: Format; unit?: string }>
   incident_count: { label: 'Incidents', format: 'count' },
   top_owner_share: { label: 'Code owned by the top contributor', format: 'share' },
   former_member_line_share: { label: 'Code owned by former members', format: 'share' },
-  active_engineer_share: { label: 'Engineers active this week', format: 'share' },
+  active_engineer_share: { label: 'Engineers active (last 2 weeks)', format: 'share' },
   risk_delta: { label: 'New risk flags', format: 'count' },
 }
 
@@ -90,8 +88,17 @@ function humanize(key: string) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+const REASONS: Record<string, string> = {
+  outside_teaching_weeks: 'Not scored outside teaching weeks',
+  too_few_open_prs: 'Too few open PRs to judge',
+  too_few_reviews: 'Too few reviews to judge',
+  too_few_merged_prs: 'Too few merged PRs to judge',
+  small_team: 'Team too small to judge',
+}
+
 /** Reasons arrive as snake_case keys or as full sentences. */
 function reasonText(reason: string) {
+  if (REASONS[reason]) return REASONS[reason]
   return /^[a-z0-9_]+$/.test(reason) ? humanize(reason) : reason
 }
 
@@ -189,6 +196,9 @@ export function HealthTile({ health }: { health: ProjectHealthData }) {
               <span style={{ width: `${Math.round(health.coverage * 100)}%` }} />
             </span>
           </div>
+          {health.status === 'insufficient_data' && (
+            <p className="health-hint">A score appears when at least 60% of the rubric has data.</p>
+          )}
         </div>
       </div>
 

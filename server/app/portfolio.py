@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -93,6 +94,35 @@ def weekly_change_lines(rows: list[dict[str, Any]]) -> tuple[list[str], str]:
     return lines, state
 
 
+CLUB_TIME = ZoneInfo("America/New_York")  # the club runs on UMD's calendar
+
+
+def snapshot_options(rows: list[dict[str, Any]], run_id: str, published_at) -> list[dict[str, str]]:
+    """Picker entries for every published run of the season, newest first; always includes run_id."""
+    runs = [(str(row["run_id"]), row["published_at"]) for row in rows]
+    if run_id not in {rid for rid, _ in runs}:
+        runs.insert(0, (run_id, published_at))
+    days = [f"{when.astimezone(CLUB_TIME):%b %d, %Y}" for _, when in runs]
+    options = []
+    for index, (rid, when) in enumerate(runs):
+        label = days[index]
+        if days.count(label) > 1:  # two publications on one day: add the time
+            label += f" {when.astimezone(CLUB_TIME):%-I:%M %p} ET"
+        options.append({"id": rid, "label": f"{'Latest' if index == 0 else 'Published'} {label}"})
+    return options
+
+
+async def _snapshots(database, meta) -> list[dict[str, str]]:
+    """Never fails the portfolio: on any read error only the shown run is listed."""
+    try:
+        async with database.snapshot() as conn:
+            rows = await database.fetch(conn, "project_snapshots", (meta.run_id,))
+    except Exception:  # noqa: BLE001 - the picker is optional; the snapshot must still load
+        log.warning("snapshot list unavailable for run %s", meta.run_id, exc_info=True)
+        rows = []
+    return snapshot_options([dict(row) for row in rows], meta.run_id, meta.published_at)
+
+
 async def _weekly_changes(request, database, cache, selection, run_id: str) -> tuple[list[str], str]:
     """Never fails the portfolio: a missing table or a newer publication gives "unavailable"."""
     try:
@@ -120,7 +150,7 @@ async def portfolio(request: Request, database: Database, cache: Cache,
     changes, changes_state = await _weekly_changes(request, database, cache, selection, meta.run_id)
     payload = {
         "snapshotId": meta.run_id,
-        "snapshots": [{"id": meta.run_id, "label": f"Published {meta.published_at.astimezone(timezone.utc):%b %d, %Y}"}],
+        "snapshots": await _snapshots(database, meta),
         "projects": projects,
         "changes": changes,
         "changesState": changes_state,

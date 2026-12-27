@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Activity,
   ChartNoAxesCombined,
-  History,
   ListTodo,
   MessageSquareText,
   ShieldAlert,
@@ -50,10 +49,9 @@ function ProjectPublication({
   projectPk: string
   selection: ReturnType<typeof readSelection>
 }) {
-  const [search, setSearch] = useSearchParams()
   const semesters = usePublishedSemesters()
   // Resolve an omitted season before any project publication read. Keep this one season
-  // selection for detail, timeline, history and the list backlink. Explicit URL seasons
+  // selection for detail and timeline. Explicit URL seasons
   // remain available immediately while the semester registry is loading.
   const resolvedSeason = selection.season ?? semesters.data?.[0]?.season
   const requestSelection = { ...selection, ...(resolvedSeason ? { season: resolvedSeason } : {}) }
@@ -70,30 +68,10 @@ function ProjectPublication({
     }),
     Boolean(project.data),
   )
-  const historyOffset = Math.max(0, Number.parseInt(search.get('historyOffset') ?? '0', 10) || 0)
-  const backSearch = new URLSearchParams(search)
-  if (resolvedSeason) backSearch.set('season', resolvedSeason)
-  if (project.data) backSearch.set('run', project.data.meta.runId)
-  backSearch.delete('historyOffset')
-  const history = usePublicProjectQuery(
-    projectOperations.history(projectPk, requestSelection.season, 50, historyOffset),
-    Boolean(project.data),
-  )
-
-  const changeHistoryPage = (offset: number) => {
-    const next = new URLSearchParams(search)
-    if (offset) next.set('historyOffset', String(offset))
-    else next.delete('historyOffset')
-    setSearch(next)
-  }
-
   return (
     <>
-      <Link
-        className="portal-back text-button"
-        to={{ pathname: '/projects', search: backSearch.toString() }}
-      >
-        <ArrowLeft size={15} aria-hidden="true" /> Back to projects
+      <Link className="portal-back text-button" to="/dashboard">
+        <ArrowLeft size={15} aria-hidden="true" /> Back to dashboard
       </Link>
       {!canLoadProject ? (
         !semesters.available ? (
@@ -230,58 +208,6 @@ function ProjectPublication({
                         new Map(timeline.data?.data.tasks.map((task) => [task.taskKey, task.title]))
                       }
                     />
-                  </Card>
-                  <Card title="Publication history" icon={History} tone="green">
-                    <QueryState
-                      available
-                      data={history.data}
-                      pending={history.isPending}
-                      error={history.error}
-                      onRefresh={() => void history.refetch()}
-                      isEmpty={(page) => page.data.length === 0}
-                    >
-                      {(page) => (
-                        <>
-                          <Suspense
-                            fallback={<div className="chart-placeholder" aria-hidden="true" />}
-                          >
-                            <TrendChart
-                              title="SOW completion by run"
-                              maximum={100}
-                              unit="%"
-                              points={page.data.map((point) => ({
-                                id: point.runId,
-                                at: point.asOf,
-                                value: point.percentComplete * 100,
-                              }))}
-                            />
-                          </Suspense>
-                          {page.page.total > page.page.limit && (
-                            <nav aria-label="Project history pages">
-                              <p>
-                                Showing {page.page.offset + 1}–{Math.min(page.page.offset + page.data.length, page.page.total)} of {page.page.total} published runs
-                              </p>
-                              <button
-                                className="button button-secondary"
-                                type="button"
-                                disabled={page.page.offset === 0}
-                                onClick={() => changeHistoryPage(Math.max(0, page.page.offset - page.page.limit))}
-                              >
-                                Earlier runs
-                              </button>
-                              <button
-                                className="button button-secondary"
-                                type="button"
-                                disabled={page.page.offset + page.data.length >= page.page.total}
-                                onClick={() => changeHistoryPage(page.page.offset + page.page.limit)}
-                              >
-                                Later runs
-                              </button>
-                            </nav>
-                          )}
-                        </>
-                      )}
-                    </QueryState>
                   </Card>
                 </div>
                 <aside className="project-rail" aria-label="SOW timeline">

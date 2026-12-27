@@ -107,11 +107,10 @@ describe('member ranking detail', () => {
     const fetcher = show(path, { data: [document], meta: { runId: currentRun.rankingRunId, asOf: document.asOf, publishedAt: document.asOf, isFinal: false, stale: false } })
     expect(await screen.findByRole('heading', { name: 'Ada' })).toBeInTheDocument()
     expect(screen.getByText('2 of 5 in Project Beacon')).toBeInTheDocument()
-    expect(screen.getByText('Coverage 80%')).toBeInTheDocument()
+    expect(screen.getByText('80% of the rubric has data')).toBeInTheDocument()
     expect(screen.getByRole('meter', { name: 'Overall score' })).toHaveAttribute('value', '80')
-    expect(
-      screen.getByRole('heading', { name: 'Generated explanation of the numbers below' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Summary' })).toBeInTheDocument()
+    expect(screen.getByText(/Written by AI from the numbers below/)).toBeInTheDocument()
     expect(screen.getAllByText('No review requests were available in this semester.')).toHaveLength(
       2,
     )
@@ -126,7 +125,7 @@ describe('member ranking detail', () => {
       '/projects/beacon?season=FALL-2026#task-UI%3A1',
     )
     expect(screen.getByText(/current project timeline/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Flag for calibration' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Flag for calibration' })).not.toBeInTheDocument()
     expect(
       (await screen.findByText('Score by run')).closest('figure')?.querySelectorAll('circle'),
     ).toHaveLength(2)
@@ -149,7 +148,8 @@ describe('member ranking detail', () => {
     expect(
       screen.getByText('Too little evidence was available to publish a score.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Summary (automatic)' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Summary' })).toBeInTheDocument()
+    expect(screen.getByText('Written automatically from the numbers below.')).toBeInTheDocument()
     expect(screen.getByText('No eligible peer ratings were recorded.')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledTimes(1)
   })

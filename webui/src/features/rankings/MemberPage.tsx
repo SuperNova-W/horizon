@@ -13,9 +13,9 @@ import { Card } from '../../components/ui/Card'
 import { QueryState } from '../../components/ui/QueryState'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { lazy, Suspense, type ReactNode } from 'react'
-import { explainMissing } from '../../copy/missingReasons'
+import { explainDataGap, explainMissing } from '../../copy/missingReasons'
 import { percent } from '../../format'
-import { rankingStatus } from './display'
+import { rankingStatus, wholeScore } from './display'
 import { formatMetric } from './formatMetric'
 import './rankings.css'
 
@@ -101,26 +101,37 @@ function MemberProfile({
         </div>
       </div>
       <Card title="Overall ranking" icon={Award} tone="amber" className="member-overall">
-        {overall.score !== null && (
-          <div className="member-transition-score">
-            <ScoreBar animate value={overall.score} maximum={100} label="Overall score" />
-          </div>
-        )}
-        {overall.rankInGroup !== null && overall.rankedInGroup !== null && (
-          <p>
-            {overall.rankInGroup} of {overall.rankedInGroup} in {overall.comparisonGroupLabel}
-          </p>
-        )}
-        {overall.score === null && <p>Overall score unavailable</p>}
-        <p>Coverage {percent.format(overall.coverage)}</p>
-        <span
-          className="ranking-badge"
-          data-status={overall.status}
-          title={rankingStatus[overall.status].reason}
-        >
-          {rankingStatus[overall.status].label}
-        </span>
-          {!ranked && <p>{rankingStatus[overall.status].reason}</p>}
+        <div className="member-hero">
+          {overall.score !== null ? (
+            <div className="member-transition-score member-hero-score">
+              <ScoreBar animate value={wholeScore(overall.score)} maximum={100} label="Overall score" />
+            </div>
+          ) : (
+            <p className="member-hero-missing">Overall score unavailable</p>
+          )}
+          <dl className="member-hero-facts">
+            {overall.rankInGroup !== null && overall.rankedInGroup !== null && (
+              <div>
+                <dt>Rank</dt>
+                <dd>
+                  {overall.rankInGroup} of {overall.rankedInGroup} in {overall.comparisonGroupLabel}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Data</dt>
+              <dd>{percent.format(overall.coverage)} of the rubric has data</dd>
+            </div>
+          </dl>
+          {!ranked && (
+            <p className="member-hero-note">
+              <span className="ranking-badge" data-status={overall.status}>
+                {rankingStatus[overall.status].label}
+              </span>{' '}
+              <span>{rankingStatus[overall.status].reason}</span>
+            </p>
+          )}
+        </div>
       </Card>
       {projectSwitcher}
       {loading && (
@@ -129,56 +140,91 @@ function MemberProfile({
         </div>
       )}
       {explanation && (
-        <Card
-          icon={BookOpen}
-          title={
-            explanation.generated
-              ? 'Generated explanation of the numbers below'
-              : 'Summary (automatic)'
-          }
-        >
-          <p>{explanation.summary}</p>
+        <Card icon={BookOpen} title="Summary">
+          <p className="member-summary">{explanation.summary}</p>
+          <p className="member-summary-source">
+            {explanation.generated
+              ? 'Written by AI from the numbers below. The numbers are the source of truth.'
+              : 'Written automatically from the numbers below.'}
+          </p>
           {explanation.dataGaps.length > 0 && (
             <>
-              <h3>Data gaps</h3>
-              <ul>
-                {explanation.dataGaps.map((gap) => (
-                  <li key={gap}>{explainMissing(gap)}</li>
-                ))}
+              <h3>Missing data</h3>
+              <ul className="member-gaps">
+                {explanation.dataGaps.map((gap) => {
+                  const { metric, reason } = explainDataGap(gap)
+                  return (
+                    <li key={gap}>
+                      {metric && <strong>{metric}: </strong>}
+                      {reason}
+                    </li>
+                  )
+                })}
               </ul>
             </>
           )}
         </Card>
       )}
-      {buckets.map((bucket) => (
-        <Card key={bucket.key} title={bucket.label} icon={CircleGauge}>
-          <div className="ranking-publication">
-            <span>Weight {percent.format(bucket.weight)}</span>
-            {bucket.score === null ? <span>{bucket.label} score unavailable</span> :
-              <ScoreBar label={`${bucket.label} score`} value={bucket.score} maximum={100} />}
-            <span>Coverage {percent.format(bucket.metricCoverage)}</span>
-          </div>
-          {bucket.note && <p>{bucket.note}</p>}
-          <dl className="member-metrics">
-            {bucket.metrics.map((metric) => (
-              <div key={metric.key}>
-                <dt>{metric.label}</dt>
-                <dd>
-                  {metric.rawValue === null
-                    ? 'Unavailable'
-                    : formatMetric(metric.rawValue, metric.unit)}
-                </dd>
-                {metric.percentile !== null && <dd>Percentile {metric.percentile}</dd>}
-                {metric.missingReason && <dd>{explainMissing(metric.missingReason)}</dd>}
-                <dd>{metric.groupSize === null ? 'Comparison group unavailable' : `Comparison group size ${metric.groupSize}`}</dd>
-                <dd>Metric share {percent.format(metric.share)}</dd>
-                <dd><EvidenceLink evidence={metric.evidence} season={season} projectPk={member.projectPk} /></dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-      ))}
-      {!loading && (
+      <Card title="Score breakdown" icon={CircleGauge}>
+        <div className="member-breakdown">
+          {buckets.map((bucket) => (
+            <section key={bucket.key} className="member-bucket" aria-label={bucket.label}>
+              <header>
+                <h3>{bucket.label}</h3>
+                <span className="member-bucket-weight">{percent.format(bucket.weight)} of score</span>
+                {bucket.score === null ? (
+                  <span className="member-bucket-missing">{bucket.label} score unavailable</span>
+                ) : (
+                  <ScoreBar label={`${bucket.label} score`} value={wholeScore(bucket.score)} maximum={100} />
+                )}
+              </header>
+              <table className="member-metric-table">
+                <caption className="sr-only">{bucket.label} metrics</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Metric</th>
+                    <th scope="col">Value</th>
+                    <th scope="col">Percentile</th>
+                    <th scope="col">Evidence</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bucket.metrics.map((metric) => (
+                    <tr key={metric.key}>
+                      <th scope="row">
+                        {metric.label}
+                        <small>{percent.format(metric.share)} of this part</small>
+                      </th>
+                      <td>
+                        {metric.rawValue === null || metric.missingReason ? (
+                          <span className="member-metric-missing">
+                            {metric.missingReason ? explainMissing(metric.missingReason) : 'Unavailable'}
+                          </span>
+                        ) : (
+                          formatMetric(metric.rawValue, metric.unit)
+                        )}
+                      </td>
+                      <td>
+                        {metric.percentile === null ? (
+                          '—'
+                        ) : (
+                          <span title={metric.groupSize === null ? undefined : `Compared with ${metric.groupSize} members`}>
+                            Percentile {wholeScore(metric.percentile)}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        <EvidenceLink evidence={metric.evidence} season={season} projectPk={member.projectPk} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
+        </div>
+      </Card>
+      {!loading && history.length > 1 && (
         <Card title="Semester trend" icon={ChartNoAxesCombined} tone="green">
           <Suspense fallback={<div className="chart-placeholder" aria-hidden="true" />}>
             <TrendChart
@@ -187,7 +233,7 @@ function MemberProfile({
               points={history.map((point) => ({
                 id: point.rankingRunId,
                 at: point.asOf,
-                value: point.overallScore,
+                value: point.overallScore === null ? null : wholeScore(point.overallScore),
               }))}
             />
             <TrendChart
@@ -202,9 +248,6 @@ function MemberProfile({
           </Suspense>
         </Card>
       )}
-      <button type="button" className="button button-secondary" disabled>
-        Flag for calibration
-      </button>
     </div>
   )
 }
