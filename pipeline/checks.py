@@ -709,6 +709,11 @@ def sow_fetch_integrity(
     postgres: PostgresResource,
 ) -> AssetCheckResult:
     run_id = context.run.run_id
+    # Stage 2 (signals) reads SOW metadata persisted by the pool and fetches nothing itself,
+    # so its proof is the pool's source run, which signals runs carry as a tag.
+    tags = getattr(context.run, "tags", None) or {}
+    if tags.get("horizon/pool_run_id") and tags.get("horizon/source_run_id"):
+        run_id = tags["horizon/source_run_id"]
     with postgres.connect() as connection:
         proof = connection.execute(
             """SELECT season_type,season_year,row_counts FROM horizon_gt_features.source_fetch_runs
@@ -776,7 +781,7 @@ def sow_task_integrity(
                  FROM horizon_projects.sow_documents d
                  JOIN horizon_gt_features.projects p USING (project_pk)
                  LEFT JOIN horizon_projects.sow_breakdowns b
-                   ON b.sow_id=d.sow_id AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+                   ON b.sow_id=d.sow_id AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s) AND b.status='complete'
                  LEFT JOIN horizon_projects.sow_tasks t ON t.breakdown_id=b.breakdown_id
                 WHERE d.season_type=%s AND d.season_year=%s AND d.is_current AND p.archived=FALSE""",
             (PROMPT_VERSION, project_run.season_type, project_run.season_year),
@@ -821,7 +826,7 @@ def sow_matches_integrity(context: AssetCheckExecutionContext, sow_task_matches:
             AND pr.repository=m.repository AND pr.number=m.pr_number
           LEFT JOIN horizon_projects.sow_breakdowns b ON b.breakdown_id=t.breakdown_id
           LEFT JOIN horizon_projects.sow_documents d ON d.sow_id=b.sow_id AND d.is_current
-            AND d.uploaded_at<=r.as_of AND b.sha256=d.sha256 AND b.prompt_version=%s
+            AND d.uploaded_at<=r.as_of AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s)
           LEFT JOIN horizon_gt_features.projects project ON project.project_pk=t.project_pk
             AND project.season_type=r.season_type AND project.season_year=r.season_year AND NOT project.archived
           WHERE m.run_id=%s""", (project_run.as_of, classes_end, project_run.as_of, PROMPT_VERSION,
@@ -835,12 +840,23 @@ def sow_matches_integrity(context: AssetCheckExecutionContext, sow_task_matches:
             AND pr.organization=m.organization AND pr.repository=m.repository
           WHERE m.run_id=%s AND (p.season_type<>r.season_type OR p.season_year<>r.season_year)""",
           (project_run.run_id,)).fetchone()[0]
-    passed = invalid == 0 and future == 0 and int(invalid_owners) == 0
+        invalid_commits = connection.execute("""SELECT count(*) FROM horizon_projects.sow_task_commit_matches c
+          JOIN horizon_projects.project_runs r USING (run_id)
+          LEFT JOIN horizon_projects.sow_tasks t ON t.task_id=c.task_id
+          LEFT JOIN horizon_gt_features.project_repositories p ON p.project_pk=t.project_pk
+            AND p.organization=c.organization AND p.repository=c.repository
+          LEFT JOIN horizon_gt_features.git_commits g ON g.organization=c.organization
+            AND g.repository=c.repository AND g.commit_sha=c.commit_sha
+          WHERE c.run_id=%s AND (t.task_id IS NULL OR p.project_pk IS NULL OR g.commit_sha IS NULL
+            OR g.committed_at<>c.committed_at OR c.committed_at>r.as_of OR NOT g.on_default_branch)""",
+          (project_run.run_id,)).fetchone()[0]
+    passed = invalid == 0 and future == 0 and int(invalid_owners) == 0 and int(invalid_commits) == 0
     return AssetCheckResult(passed=passed, severity=AssetCheckSeverity.ERROR,
         description="SOW matches remain within selected project and source PR scope." if passed else
                      "SOW matching contains an invalid task, repository, season or future PR reference.",
         metadata={"run_id": project_run.run_id, "matches": count, "invalid_references": invalid,
-                  "future_prs": future, "wrong_season": int(invalid_owners)})
+                  "future_prs": future, "wrong_season": int(invalid_owners),
+                  "invalid_commit_references": int(invalid_commits)})
 
 
 @asset_check(asset=sow_task_status, blocking=True,
@@ -857,16 +873,20 @@ def sow_status_integrity(context: AssetCheckExecutionContext, sow_task_status: d
           JOIN horizon_projects.sow_breakdowns b USING (breakdown_id)
           JOIN horizon_projects.sow_documents d USING (sow_id)
           WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
-            AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'),
+            AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s) AND b.status='complete'),
           stats AS (SELECT count(*) AS expected FROM selected),
           bad AS (SELECT count(*) FILTER (WHERE x.task_id IS NOT NULL AND (s.as_of<>%s OR
                (s.completion='done' AND (s.completion_value<>1 OR s.timeline_status<>'done')) OR
                (s.completion='partial' AND (s.completion_value<>0.5 OR s.timeline_status NOT IN ('in_progress','overdue'))) OR
                (s.completion='not_done' AND s.completion_value<>0) OR
                s.evidence_state<>CASE WHEN EXISTS (SELECT 1 FROM horizon_projects.sow_task_matches m
-                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND m.confidence='high') THEN 'supported'
+                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND m.confidence='high')
+                  OR EXISTS (SELECT 1 FROM horizon_projects.sow_task_commit_matches c
+                    WHERE c.run_id=s.run_id AND c.task_id=s.task_id AND c.confidence='high') THEN 'supported'
                   WHEN EXISTS (SELECT 1 FROM horizon_projects.sow_task_matches m
-                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id) THEN 'uncertain' ELSE 'none' END OR
+                    WHERE m.run_id=s.run_id AND m.task_id=s.task_id)
+                  OR EXISTS (SELECT 1 FROM horizon_projects.sow_task_commit_matches c
+                    WHERE c.run_id=s.run_id AND c.task_id=s.task_id) THEN 'uncertain' ELSE 'none' END OR
                s.timeline_status<>CASE WHEN s.completion='done' THEN 'done'
                  WHEN x.due_date<(s.as_of AT TIME ZONE 'America/New_York')::date THEN 'overdue'
                  WHEN s.completion='partial' OR EXISTS (SELECT 1 FROM horizon_projects.sow_task_matches m
@@ -875,11 +895,17 @@ def sow_status_integrity(context: AssetCheckExecutionContext, sow_task_status: d
                     WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND pr.created_at<=s.as_of
                       AND (pr.state='open' OR (pr.closed_at>s.as_of AND NOT (pr.merged AND pr.merged_at<=s.as_of))))
                  THEN 'in_progress' ELSE 'not_started' END OR
-               s.completed_at IS DISTINCT FROM (SELECT max(pr.merged_at)
-                 FROM horizon_projects.sow_task_matches m JOIN horizon_gt_features.gitea_pull_requests pr
-                   ON pr.organization=m.organization AND pr.repository=m.repository AND pr.number=m.pr_number
-                 WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND s.completion='done'
-                   AND m.confidence IN ('high','medium') AND pr.merged AND pr.merged_at<=s.as_of) OR
+               s.completed_at IS DISTINCT FROM (SELECT max(evidence.done_at) FROM (
+                 SELECT pr.merged_at AS done_at
+                   FROM horizon_projects.sow_task_matches m JOIN horizon_gt_features.gitea_pull_requests pr
+                     ON pr.organization=m.organization AND pr.repository=m.repository AND pr.number=m.pr_number
+                  WHERE m.run_id=s.run_id AND m.task_id=s.task_id AND s.completion='done'
+                    AND m.confidence IN ('high','medium') AND pr.merged AND pr.merged_at<=s.as_of
+                 UNION ALL
+                 -- A direct commit counts like a PR merged at its commit time.
+                 SELECT c.committed_at FROM horizon_projects.sow_task_commit_matches c
+                  WHERE c.run_id=s.run_id AND c.task_id=s.task_id AND s.completion='done'
+                    AND c.confidence IN ('high','medium') AND c.committed_at<=s.as_of) evidence) OR
                EXISTS (SELECT 1 FROM unnest(s.owner_pks) o(pk) WHERE NOT EXISTS (
                   SELECT 1 FROM horizon_gt_features.project_members pm WHERE pm.project_pk=x.project_pk
                     AND pm.authentik_user_pk=o.pk)))) AS invalid,

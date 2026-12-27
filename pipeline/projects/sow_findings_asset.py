@@ -170,7 +170,7 @@ def _selected_breakdowns(connection, expected: ProjectRun,
              JOIN horizon_projects.sow_breakdowns b USING (sow_id)
             WHERE d.sow_id=ANY(%s) AND d.is_current AND d.uploaded_at<=%s
               AND d.season_type=%s AND d.season_year=%s
-              AND b.sha256=d.sha256 AND b.prompt_version=%s
+              AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s)
               AND b.status='complete'
             ORDER BY d.project_pk,b.created_at DESC,b.breakdown_id DESC""",
         (sow_ids, expected.as_of, expected.season_type, expected.season_year,

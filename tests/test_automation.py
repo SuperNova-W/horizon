@@ -113,7 +113,11 @@ class Definitions:
                                           severity=SimpleNamespace(value='ERROR'))]
             return SimpleNamespace(success=name != self.failed, run_id=name + '-id',
                                    get_asset_check_evaluations=lambda: checks)
-        return SimpleNamespace(execute_in_process=execute, asset_layer=SimpleNamespace(
+        def get_subset(asset_selection):
+            def execute_subset(**kwargs):
+                return execute(**kwargs, subset=frozenset(asset_selection))
+            return SimpleNamespace(execute_in_process=execute_subset)
+        return SimpleNamespace(execute_in_process=execute, get_subset=get_subset, asset_layer=SimpleNamespace(
             executable_asset_keys={AssetKey(['horizon_gt_features', name])
                                    for name in ('blame_capture', 'prune_blame_lines')}))
 
@@ -126,7 +130,36 @@ def test_every_repository_precedes_publications_and_warning_checks_do_not_block(
         'weekly_sources', 'blame_ownership', 'blame_ownership', 'weekly_projects', 'weekly_ranking']
     repos = [config for name, config in definitions.calls if name == 'blame_ownership']
     assert [config['run_config']['ops']['gitea_repository']['config']['repo'] for config in repos] == ['one', 'two']
-    assert all(key.path[-1] != 'prune_blame_lines' for config in repos for key in config['asset_selection'])
+    assert all(config['subset'] and 'asset_selection' not in config for config in repos)
+    assert all(key.path[-1] != 'prune_blame_lines' for config in repos for key in config['subset'])
+
+
+def test_repository_subset_accepts_resources_other_than_the_bound_ones():
+    """A real Dagster job: resources bound in Definitions differ by reference from the run's."""
+    from dagster import ConfigurableResource, Definitions as DagsterDefinitions, asset, define_asset_job
+    from pipeline.automation import _run_job
+
+    class Client(ConfigurableResource):
+        name: str
+
+    @asset(key=['horizon_gt_features', 'blame_capture'])
+    def blame_capture(gitea: Client) -> str:
+        return gitea.name
+
+    @asset(key=['horizon_gt_features', 'prune_blame_lines'], deps=[blame_capture])
+    def prune_blame_lines() -> None:
+        raise AssertionError('pool runs must not prune')
+
+    definitions = DagsterDefinitions(assets=[blame_capture, prune_blame_lines],
+                                     jobs=[define_asset_job('blame_ownership')],
+                                     resources={'gitea': Client(name='bound')})
+    from dagster import DagsterInstance
+    with DagsterInstance.ephemeral() as instance:
+        result = _run_job(definitions, {'gitea': Client(name='run')}, instance, 'blame_ownership',
+                          {}, 'repository', {})
+    assert result.output_for_node('horizon_gt_features__blame_capture') == 'run'
+    assert {event.step_key for event in result.all_events if event.step_key} == {
+        'horizon_gt_features__blame_capture'}
 
 
 @pytest.mark.parametrize('failure', ['weekly_sources', 'blame_ownership', 'weekly_projects'])

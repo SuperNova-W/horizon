@@ -1,8 +1,60 @@
 # Project health rubric
 
-**Status:** approved 2026-11-14; `project-health-v2` approved 2026-12-03
+**Status:** approved 2026-11-14; `project-health-v2` approved 2026-12-03; `project-health-v3`
+proposed 2026-12-23
 
-**Version:** `project-health-v2` (current). `project-health-v1` stays as published for its runs.
+**Version:** `project-health-v3` (current). `project-health-v1` and `project-health-v2` stay as
+published for their runs.
+
+## Changes in project-health-v3 (2026-12-23)
+
+v2 scored every measure 100, 50 or 0 and gave a dimension its worst measure, so one missed
+threshold zeroed a whole dimension and scores jumped between weeks. A backtest over 104
+project-weeks (2026-09-21 to 2026-12-14) found 168 zeroed dimensions and 33 at-risk/off-track
+statuses. v3 keeps the weights, thresholds, coverage rule and status cutoffs, and changes how
+measures are turned into scores:
+
+- **Gradual scores.** A measure on track scores 100. Inside the at-risk band it scores 50 to 99.9,
+  in proportion to where it sits between the two thresholds. Past the off-track threshold it scores
+  under 50, falling toward 0 the further it is (for example, a lower-is-better measure at twice the
+  off-track threshold scores 25).
+- **Dimension = mean of its measures**, not the worst one. A single weak measure lowers the
+  dimension instead of zeroing it.
+- **Minimum samples.** A measure is skipped (shown with its reason, never scored) when the sample is
+  too small to mean anything: open PR age with fewer than 2 open PRs (`too_few_open_prs`), time to
+  first review with fewer than 3 reviewed PRs (`too_few_reviews`), approved share with fewer than 3
+  merged PRs (`too_few_merged_prs`), and active engineer share on a team of fewer than 2
+  (`small_team`).
+- **Teaching calendar.** On the UMD calendar (`pipeline/academic_calendar.py`):
+  - PRs merged is the merged total divided by the teaching weeks in the window (teaching days / 5),
+    so a break week no longer drags the average down.
+  - When fewer than half of the weekdays in a window are teaching days (Thanksgiving week, finals,
+    winter break), open PR age, time to first review, PRs merged and active engineer share are
+    skipped with `outside_teaching_weeks`.
+- **Evidence gap past due** scores gradually on the 0.10 / 0.25 bands; 3 or more gap tasks cap it
+  just under 50.
+- **Wording.** The web app labels `at_risk` as **Watch** and `off_track` as **Needs attention**; the
+  API values are unchanged. Active engineer share is labelled "Engineers active (last 2 weeks)",
+  which is the window T5.7 actually measures.
+
+The same backtest with v3: 0 zeroed dimensions, 19 watch/needs-attention statuses (down from 33),
+8 status changes between weeks (down from 12), and a mean weekly score change of 3.4 points (down
+from 6.9; largest 9.7, down from 23.5). Projects with real delivery problems still end the semester
+below 50.
+
+The available backtest is not sufficient to recalibrate coverage or ownership: 65 of 104
+project-weeks remain below 60% coverage: 26 at 50%, 13 at 30%, 13 at 0%, 8 at 55%, and 5 at
+40%. The ownership history is not week-specific: it reuses the newest 14-day activity snapshot
+for every historical week. The backtest also does not reconstruct historical risk deltas. The
+resulting 104 off-track active-engineer-share observations and missing risk dimension cannot
+support reliable threshold changes. Keep the 60% coverage rule and current thresholds until a
+week-specific backtest is available.
+
+When coverage is below 60%, the project page says **Not enough data yet** and explains that a
+score appears once at least 60% of the rubric has data. This describes a measurement gap without
+presenting it as a project warning.
+
+The v2 description below still holds except where this section changes it.
 
 ## Changes in project-health-v2 (2026-12-03)
 
@@ -47,7 +99,7 @@ Project health has five dimensions, each scored from 0 to 100, where 100 is heal
 | Ownership and capacity | 20% |
 | Blocker and risk trends | 15% |
 
-Each measure with evidence receives a band: **on track = 100**, **at risk = 50**, or **off track = 0**. A dimension takes the score of its worst scored measure, so a healthy measure cannot hide a problem. Missing measures are skipped, never scored as zero. A dimension is missing when its rule below applies or none of its measures has a value.
+Each measure with evidence receives a band: on track, at risk, or off track. In v1 and v2 the bands scored **100**, **50** and **0** and a dimension took the score of its worst scored measure. In v3 the score is gradual within each band and a dimension is the mean of its scored measures (see the v3 section above). Missing measures are skipped, never scored as zero. A dimension is missing when its rule below applies or none of its measures has a value.
 
 Coverage is the sum of the weights of dimensions with scores, divided by 100. The overall health score is the weighted average of present dimensions, with their weights scaled to 100%. Horizon publishes a combined score only when coverage is at least 60%; below 60%, the score is NULL and the status is **insufficient data**, while available dimension results and coverage remain visible.
 

@@ -23,6 +23,13 @@ def answer(args, *, model="gemini-3.8-flash-001", thought=True):
             "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 7}, "modelVersion": model}
 
 
+@pytest.fixture(autouse=True)
+def _no_shared_cooldowns():
+    llm.reset_cooldowns()
+    yield
+    llm.reset_cooldowns()
+
+
 def client_with(responses, **options):
     """A GeminiClient whose HTTP calls are answered in order from ``responses``."""
 
@@ -87,7 +94,7 @@ def test_overload_retries_then_succeeds_on_the_same_model():
 def test_persistent_overload_and_spent_quota_fall_back_in_order():
     overloaded = (503, {"error": {"message": "high demand"}})
     client, seen = client_with(
-        [overloaded, overloaded, overloaded,
+        [overloaded, overloaded, overloaded, overloaded,
          (429, {"error": {"message": "You exceeded your current quota", "details": [
              {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
               "violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},
@@ -97,7 +104,7 @@ def test_persistent_overload_and_spent_quota_fall_back_in_order():
     message = client.messages.create(model="gemini-3.8-flash", max_tokens=10,
                                      messages=[{"role": "user", "content": "x"}])
     models = [path.split("/models/")[1].split(":")[0] for path, _, _ in seen]
-    assert models == ["gemini-3.8-flash"] * 3 + ["gemini-pro-latest", "gemini-3.5-flash-lite"]
+    assert models == ["gemini-3.8-flash"] * 4 + ["gemini-pro-latest", "gemini-3.5-flash-lite"]
     assert message.model == "gemini-3.5-flash-lite"  # results record who actually answered
 
 
@@ -113,7 +120,7 @@ def test_retired_model_falls_back_but_bad_requests_raise():
 
 
 def test_exhausted_fallbacks_raise_an_error_the_retry_logic_recognises():
-    client, _ = client_with([(503, {"error": {"message": "busy"}})] * 3)
+    client, _ = client_with([(503, {"error": {"message": "busy"}})] * 4)
     with pytest.raises(llm.OverloadedError) as error:
         client.messages.create(model="gemini-3.8-flash", max_tokens=10, messages=[{"role": "user", "content": "x"}])
     assert explanations._is_rate_limit(error.value)
@@ -195,3 +202,54 @@ def test_a_per_minute_limit_waits_the_requested_delay_on_the_same_model():
     models = [path.split("/models/")[1].split(":")[0] for path, _, _ in seen]
     assert models == ["gemini-3.8-flash", "gemini-3.8-flash"] and 21 <= waits[0] < 22
     assert message.content[0].input == {"tasks": []}
+
+
+def test_thinking_level_is_sent_only_when_asked_and_validated():
+    body = llm.gemini_request(max_tokens=10, messages=[{"role": "user", "content": "x"}], thinking_level="low")
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert "thinkingConfig" not in llm.gemini_request(max_tokens=10, messages=[{"role": "user", "content": "x"}])["generationConfig"]
+    with pytest.raises(ValueError):
+        llm.gemini_request(max_tokens=10, messages=[{"role": "user", "content": "x"}], thinking_level="minimal")
+    client, seen = client_with([(200, answer({"tasks": []}))])
+    assert llm.thinking(client, "low") == {"thinking_level": "low"}
+    client.messages.create(model="gemini-3.8-flash", max_tokens=10, messages=[{"role": "user", "content": "x"}],
+                           **llm.thinking(client, "low"))
+    assert seen[0][1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert llm.thinking(object(), "low") == {}  # other SDKs would reject the argument
+
+
+def test_truncated_tool_call_reports_max_tokens_and_usage_counts_thinking():
+    payload = {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [
+        {"functionCall": {"name": "sow_match", "args": {"matches": []}}}]}}],
+        "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3, "thoughtsTokenCount": 11,
+                          "cachedContentTokenCount": 5}}
+    message = llm.gemini_message(payload, "gemini-3.8-flash")
+    assert message.stop_reason == "max_tokens"
+    assert (message.usage.thoughts_tokens, message.usage.cached_tokens) == (11, 5)
+
+
+def test_malformed_function_call_is_retried():
+    malformed = (200, {"candidates": [{"finishReason": "MALFORMED_FUNCTION_CALL", "content": {"parts": []}}]})
+    client, seen = client_with([malformed, (200, answer({"tasks": []}))])
+    message = client.messages.create(model="gemini-3.8-flash", max_tokens=10, messages=[{"role": "user", "content": "x"}])
+    assert message.stop_reason == "tool_use" and len(seen) == 2
+
+
+def test_unavailable_errors_are_told_apart_from_request_errors():
+    assert llm.is_unavailable(llm.OverloadedError("busy", status_code=503))
+    assert llm.is_unavailable(llm.RateLimitError("slow down", status_code=429))
+    assert llm.is_unavailable(llm.APIConnectionError("down"))
+    assert llm.is_unavailable(llm.APIStatusError("empty", status_code=200))
+    assert not llm.is_unavailable(llm.APIStatusError("bad schema", status_code=400))
+    assert not llm.is_unavailable(ValueError("bug"))
+
+
+def test_a_model_that_failed_every_attempt_is_skipped_for_a_while():
+    overloaded = (503, {"error": {"message": "high demand"}})
+    ok = (200, answer({"tasks": []}, model="gemini-3.5-flash-lite"))
+    client, seen = client_with([overloaded] * 4 + [ok, ok], fallback_models=["gemini-3.5-flash-lite"])
+    for _ in range(2):
+        client.messages.create(model="gemini-3.8-flash", max_tokens=10, messages=[{"role": "user", "content": "x"}])
+    models = [path.split("/models/")[1].split(":")[0] for path, _, _ in seen]
+    # The second call goes straight to the fallback instead of waiting out four more 503s.
+    assert models == ["gemini-3.8-flash"] * 4 + ["gemini-3.5-flash-lite"] * 2

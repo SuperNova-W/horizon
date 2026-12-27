@@ -3,6 +3,7 @@ import json
 import hashlib
 import re
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -18,6 +19,7 @@ from ..identity import resolve_gitea_login
 from ..monitoring import SOURCE_RETRY_POLICY
 from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient, SowSourceUnavailable
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
+from ..llm import is_unavailable, thinking
 from ..storage import PostgresResource
 from ..academic_calendar import schedule_window, teaching_weeks
 from ..academic_calendar import semester as academic_semester
@@ -27,7 +29,10 @@ from .sow_breakdown import (
     parse_sow_export, structured_call, validate_download,
 )
 from .sow_matching import (PROMPT_VERSION as MATCH_PROMPT_VERSION, batches as match_batches,
-                           validate_batch_output, merge_matches, build_status)
+                           validate_batch_output, merge_matches, build_status, content_sha256,
+                           derive_completion, judgment_keys, links_from_judgments, pair_judgments,
+                           pr_evidence_key, task_model_input)
+from . import commit_evidence
 
 
 class SowRunConfig(Config):
@@ -123,6 +128,40 @@ def _aware_as_of(value: Optional[str]) -> datetime:
     return result
 
 
+def _held_sow(connection, item: dict[str, Any], season_type: str, season_year: int) -> SowDocumentRef | None:
+    """The current document to keep instead of ``item``, when ``item`` revises a SOW that this
+    semester already broke down and no admin has accepted the revision."""
+
+    row = connection.execute(
+        """SELECT d.sow_id,d.project_pk,d.season_type,d.season_year,d.file_name,d.content_type,d.sha256,
+                  d.uploaded_by_pk,d.uploaded_at
+             FROM horizon_projects.sow_documents d
+            WHERE d.project_pk=%s AND d.season_type=%s AND d.season_year=%s AND d.is_current
+              AND d.sha256<>%s
+              AND EXISTS (SELECT 1 FROM horizon_projects.sow_breakdowns b
+                           WHERE b.sow_id=d.sow_id AND b.sha256=d.sha256 AND b.status='complete')
+              AND NOT EXISTS (SELECT 1 FROM horizon_projects.sow_revisions r
+                               WHERE r.season_type=d.season_type AND r.season_year=d.season_year
+                                 AND r.project_pk=d.project_pk AND r.pending_sha256=%s
+                                 AND r.accepted_at IS NOT NULL)""",
+        (item["project_pk"], season_type, season_year, item["sha256"], item["sha256"])).fetchone()
+    return SowDocumentRef(*row) if row else None
+
+
+def _record_held_revision(connection, item: dict[str, Any], held: SowDocumentRef, run_id: str) -> None:
+    connection.execute(
+        """INSERT INTO horizon_projects.sow_revisions
+           (season_type,season_year,project_pk,pending_sha256,pending_sow_id,pending_file_name,held_sow_id)
+           VALUES (%s,%s,%s,%s,%s,%s,%s)
+           ON CONFLICT (season_type,season_year,project_pk,pending_sha256)
+           DO UPDATE SET last_seen_at=now(),held_sow_id=EXCLUDED.held_sow_id""",
+        (held.season_type, held.season_year, held.project_pk, item["sha256"], item["sow_id"],
+         item["file_name"], held.sow_id))
+    # The held document is what this fetch keeps: it counts as seen, so it stays current.
+    connection.execute("UPDATE horizon_projects.sow_documents SET last_seen_fetch_run_id=%s WHERE sow_id=%s",
+                       (run_id, held.sow_id))
+
+
 @asset(
     key=AssetKey(["horizon_projects", "sow_documents"]),
     deps=[AssetKey(["horizon_gt_features", "feature_store_schema"]),
@@ -215,17 +254,21 @@ def sow_documents(
             connection, source_key="sows", season_type=season_type, season_year=season_year,
             retrieved_at=retrieved_at, dagster_run_id=context.run.run_id,
         )
+        # The semester keeps its first SOW breakdown: a revised file for a project that already
+        # has one is held, and the document already broken down stays current.
+        held = {item["sow_id"]: ref for item, _ in validated
+                if (ref := _held_sow(connection, item, season_type, season_year)) is not None}
+        refs = [held.get(ref.sow_id, ref) for ref in refs]
         if completed is not None:
             seen = connection.execute(
                 """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
                           uploaded_by_pk,uploaded_at
                      FROM horizon_projects.sow_documents WHERE sow_id = ANY(%s)
                        AND season_type=%s AND season_year=%s ORDER BY sow_id""",
-                ([item["sow_id"] for item, _ in validated], season_type, season_year),
+                ([ref.sow_id for ref in refs], season_type, season_year),
             ).fetchall()
-            expected = sorted((item["sow_id"], item["project_pk"], season_type, season_year,
-                               item["file_name"], item["content_type"], item["sha256"],
-                               item["uploaded_by"], item["uploaded_at"]) for item, _ in validated)
+            expected = sorted((ref.sow_id, ref.project_pk, ref.season_type, ref.season_year, ref.file_name,
+                               ref.content_type, ref.sha256, ref.uploaded_by_pk, ref.uploaded_at) for ref in refs)
             if (sorted(tuple(row) for row in seen) != expected
                     or completed.row_counts != {"sow_documents": len(export)}
                     or completed.source_version != source_version):
@@ -239,6 +282,12 @@ def sow_documents(
             # marker reconciliation and source proof. A retrieval that began
             # before a newer completed export cannot rewind that export.
             for item, _content in validated:
+                if item["sow_id"] in held:
+                    _record_held_revision(connection, item, held[item["sow_id"]], context.run.run_id)
+                    context.log.warning(
+                        f"Revised SOW for {item['project_pk']} held: the semester keeps its first breakdown. "
+                        "Accept it with scripts/sow_freeze.py to break it down again.")
+                    continue
                 project = connection.execute(
                     """SELECT gitea_org,friendly_name FROM horizon_gt_features.projects
                          WHERE project_pk=%s AND season_type=%s AND season_year=%s""",
@@ -254,7 +303,11 @@ def sow_documents(
                        ON CONFLICT (season_type,season_year,gitea_org) DO UPDATE SET
                          project_name=EXCLUDED.project_name,file_name=EXCLUDED.file_name,
                          content_type=EXCLUDED.content_type,sha256=EXCLUDED.sha256,
-                         uploaded_at=now(),content=EXCLUDED.content""",
+                         -- The database SOW source reports uploaded_at as immutable upload
+                         -- metadata, so it may only move when the file itself changes.
+                         uploaded_at=CASE WHEN horizon_projects.sow_files.sha256 IS DISTINCT FROM EXCLUDED.sha256
+                                          THEN now() ELSE horizon_projects.sow_files.uploaded_at END,
+                         content=EXCLUDED.content""",
                     (season_type, season_year, project[0], project[1], item["file_name"],
                      item["content_type"], item["sha256"], content),
                 )
@@ -285,6 +338,11 @@ def sow_documents(
                      item["content_type"], item["sha256"], item["uploaded_by"], item["uploaded_at"],
                      retrieved_at, context.run.run_id),
                 )
+                connection.execute(
+                    """UPDATE horizon_projects.sow_revisions SET applied_at=now()
+                         WHERE season_type=%s AND season_year=%s AND project_pk=%s AND pending_sha256=%s
+                           AND accepted_at IS NOT NULL AND applied_at IS NULL""",
+                    (season_type, season_year, item["project_pk"], item["sha256"]))
             connection.execute(
                 """UPDATE horizon_projects.sow_documents SET is_current=FALSE
                      WHERE season_type=%s AND season_year=%s AND is_current
@@ -433,6 +491,21 @@ def _resolve_assignees(task: Any, document_text_value: str, roster: list[Any]) -
     return sorted(assigned), evidence, warnings
 
 
+def pin_season_prompt(connection, season_type: str, season_year: int) -> str:
+    """The season's breakdown prompt version, pinned to the current one on first use.
+
+    The breakdown runs once per semester: a prompt change made mid-semester applies from the next
+    semester on, unless an admin re-pins the season with scripts/sow_freeze.py.
+    """
+    connection.execute(
+        """INSERT INTO horizon_projects.sow_breakdown_seasons (season_type,season_year,prompt_version)
+           VALUES (%s,%s,%s) ON CONFLICT (season_type,season_year) DO NOTHING""",
+        (season_type, season_year, PROMPT_VERSION))
+    return connection.execute(
+        """SELECT prompt_version FROM horizon_projects.sow_breakdown_seasons
+             WHERE season_type=%s AND season_year=%s""", (season_type, season_year)).fetchone()[0]
+
+
 @asset(
     key=AssetKey(["horizon_projects", "sow_tasks"]),
     ins={"project_run": AssetIn(["horizon_projects", "project_run"]),
@@ -457,6 +530,8 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
     newly_inserted_tasks = 0
     failures: list[str] = []
     refs = {row.sow_id: row for row in sow_documents}
+    with postgres.connect() as connection:
+        season_prompt = pin_season_prompt(connection, project_run.season_type, project_run.season_year)
     with postgres.connect() as connection:
         current = connection.execute(
             """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
@@ -484,7 +559,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                 cached = connection.execute(
                     """SELECT breakdown_id FROM horizon_projects.sow_breakdowns
                          WHERE sow_id=%s AND sha256=%s AND prompt_version=%s AND status='complete'""",
-                    (sow_id, sha256, PROMPT_VERSION),
+                    (sow_id, sha256, season_prompt),
                 ).fetchone()
                 roster = connection.execute(
                     """SELECT authentik_user_pk,username FROM horizon_gt_features.project_members
@@ -499,7 +574,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                         """SELECT breakdown_id FROM horizon_projects.sow_breakdowns
                              WHERE sow_id=%s AND sha256=%s AND status='complete'
                              ORDER BY (prompt_version=%s) DESC,created_at DESC,breakdown_id DESC LIMIT 1""",
-                        (sow_id, sha256, PROMPT_VERSION),
+                        (sow_id, sha256, season_prompt),
                     ).fetchone()
                 if previous is None:
                     return False
@@ -539,7 +614,8 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                         content=path.read_bytes(), project_name=project_name, window_start=window_start,
                         window_end=window_end, today=project_run.as_of.astimezone(ZoneInfo("America/New_York")).date(),
                         calendar=term.describe() if term is not None else None, schedule_window=pace_window,
-                        weeks=teaching_weeks(term, pace_window) if term is not None else None)
+                        weeks=teaching_weeks(term, pace_window) if term is not None else None,
+                        prompt_version=season_prompt)
             except Exception:
                 if reuse_latest_completed():
                     continue
@@ -566,7 +642,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                        VALUES (%s,%s,%s,%s,%s,%s,'complete')
                        ON CONFLICT (sow_id,sha256,prompt_version) WHERE status='complete' DO NOTHING
                        RETURNING breakdown_id""",
-                    (sow_id, sha256, answered_model, PROMPT_VERSION, Jsonb(all_warnings), Jsonb(raw)),
+                    (sow_id, sha256, answered_model, season_prompt, Jsonb(all_warnings), Jsonb(raw)),
                 ).fetchone()
                 if inserted:
                     inserted_sow = True
@@ -603,7 +679,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                         """INSERT INTO horizon_projects.sow_breakdowns
                            (sow_id,sha256,model,prompt_version,warnings,raw_output,status,failure_reason)
                            VALUES (%s,%s,%s,%s,'[]'::jsonb,NULL,'failed',%s)""",
-                        (sow_id, sha256, model, PROMPT_VERSION, reason[:1000]),
+                        (sow_id, sha256, model, season_prompt, reason[:1000]),
                     )
             except Exception as db_exc:
                 context.log.error(f"Could not persist private failure record for {project_pk}: {type(db_exc).__name__}")
@@ -630,7 +706,7 @@ def sow_tasks(context: AssetExecutionContext, project_run: ProjectRun,
                  LEFT JOIN LATERAL (
                    SELECT candidate.breakdown_id FROM horizon_projects.sow_breakdowns candidate
                     WHERE candidate.sow_id=d.sow_id AND candidate.sha256=d.sha256 AND candidate.status='complete'
-                    ORDER BY (candidate.prompt_version=%s) DESC,candidate.created_at DESC,candidate.breakdown_id DESC
+                    ORDER BY (candidate.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s)) DESC,candidate.created_at DESC,candidate.breakdown_id DESC
                     LIMIT 1
                  ) b ON TRUE
                  LEFT JOIN horizon_projects.sow_tasks t ON t.breakdown_id=b.breakdown_id
@@ -686,7 +762,7 @@ def _selected_tasks(connection, project_run: ProjectRun) -> list[dict[str, Any]]
               AND b.breakdown_id=(SELECT candidate.breakdown_id
                     FROM horizon_projects.sow_breakdowns candidate
                    WHERE candidate.sow_id=d.sow_id AND candidate.sha256=d.sha256 AND candidate.status='complete'
-                   ORDER BY (candidate.prompt_version=%s) DESC,candidate.created_at DESC,candidate.breakdown_id DESC
+                   ORDER BY (candidate.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s)) DESC,candidate.created_at DESC,candidate.breakdown_id DESC
                    LIMIT 1)
             ORDER BY t.project_pk,t.sort_order,t.task_key""",
         (project_run.as_of, project_run.season_type, project_run.season_year, PROMPT_VERSION)).fetchall()
@@ -702,11 +778,35 @@ def _matching_provenance(project_run: ProjectRun, tasks: list[dict[str, Any]]) -
     return {"run_id": project_run.run_id, "season_type": project_run.season_type,
             "season_year": project_run.season_year, "as_of": project_run.as_of.isoformat(),
             "source_runs": dict(sorted(project_run.source_runs.items())),
-            "task_fingerprint": task_fingerprint}
+            "task_fingerprint": task_fingerprint, "judgment_version": list(_judgment_version())}
+
+
+def _canonical_commit_links(rows: Any, task_ids: set[str]) -> list[tuple[str, str, str, str, str, str]]:
+    if not isinstance(rows, list):
+        raise Failure(description="SOW matching output has invalid commit match facts.")
+    result = []
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("task_id") not in task_ids
+                or row.get("confidence") not in {"low", "medium", "high"}
+                or not all(isinstance(row.get(k), str) for k in ("organization", "repository", "commit_sha", "reason"))):
+            raise Failure(description="SOW matching output has out-of-scope or malformed commit match facts.")
+        result.append((row["task_id"], row["organization"], row["repository"], row["commit_sha"],
+                       row["confidence"], row["reason"]))
+    return sorted(result)
+
+
+def _persisted_commit_links(connection, run_id: str) -> list[dict[str, Any]]:
+    rows = connection.execute(
+        """SELECT task_id,organization,repository,commit_sha,committed_at,confidence,reason
+             FROM horizon_projects.sow_task_commit_matches WHERE run_id=%s
+            ORDER BY task_id,organization,repository,commit_sha """, (run_id,)).fetchall()
+    return [{"task_id": str(r[0]), "organization": r[1], "repository": r[2], "commit_sha": r[3],
+             "committed_at": r[4], "confidence": r[5], "reason": r[6]} for r in rows]
 
 
 def _validated_status_input(payload: Any, project_run: ProjectRun, tasks: list[dict[str, Any]],
-                            match_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                            match_rows: list[dict[str, Any]],
+                            commit_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Fail closed unless matching IO belongs to this run and matches persisted SQL facts."""
     if not isinstance(payload, dict) or payload.get("provenance") != _matching_provenance(project_run, tasks):
         raise Failure(description="SOW matching output is missing or belongs to a different run/task snapshot.")
@@ -732,6 +832,9 @@ def _validated_status_input(payload: Any, project_run: ProjectRun, tasks: list[d
 
     if canonical_matches(payload.get("validated_matches")) != canonical_matches(match_rows):
         raise Failure(description="SOW matching output does not reconcile to this run's persisted matches.")
+    if commit_rows is not None and (_canonical_commit_links(payload.get("validated_commit_matches"), task_ids)
+                                    != _canonical_commit_links(commit_rows, task_ids)):
+        raise Failure(description="SOW matching output does not reconcile to this run's persisted commit matches.")
     proposals = payload.get("completion_proposals")
     if not isinstance(proposals, list):
         raise Failure(description="SOW matching output has invalid completion provenance.")
@@ -743,6 +846,10 @@ def _validated_status_input(payload: Any, project_run: ProjectRun, tasks: list[d
                 not isinstance(proposal.get("rationale"), str) or not proposal["rationale"].strip()):
             raise Failure(description="SOW completion proposal is outside this run's selected task set.")
     return proposals
+
+
+def _canonical_proposals(proposals: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    return sorted((p["task_id"], p["completion"], p["rationale"]) for p in proposals)
 
 
 def work_window(season_type: str, season_year: int, window_start, window_end):
@@ -798,36 +905,137 @@ def _candidate_prs(connection, project_run: ProjectRun, project_pk: str) -> list
     return sorted(result, key=lambda p: (p["organization"], p["repository"], p["number"]))
 
 
-def _matching_call(client: Any, model: str, tasks: list[dict[str, Any]], prs: list[dict[str, Any]]) -> Any:
-    import json
-    from pathlib import Path
-    prompt = (Path(__file__).parent / "prompts" / "sow_match_v2.md").read_text()
-    task_input = [{"task_key": t["task_key"], "title": t["title"], "description": t["description"],
-                   "acceptance_criteria": t["acceptance_criteria"],
-                   "due_date": t["due_date"].isoformat() if t["due_date"] else None} for t in tasks]
+def _candidate_commits(connection, project_run: ProjectRun, project_pk: str) -> list[dict[str, Any]]:
+    """Direct commits (no PR) in the project's run-pinned repositories, inside its work window."""
+    project = connection.execute(
+        "SELECT window_start,window_end FROM horizon_gt_features.projects WHERE project_pk=%s AND archived=FALSE",
+        (project_pk,)).fetchone()
+    if not project:
+        return []
+    start, end = work_window(project_run.season_type, project_run.season_year, *project)
+    repositories = [(o, r) for o, r in connection.execute(
+        "SELECT organization,repository FROM horizon_gt_features.project_repositories WHERE project_pk=%s ORDER BY organization,repository",
+        (project_pk,)).fetchall() if project_run.source_runs.get(f"{o}/{r}")]
+    return commit_evidence.candidate_commits(connection, repositories, start, end, project_run.as_of)
+
+
+def _commit_as_evidence(commit_links: list[dict[str, Any]], commits: list[dict[str, Any]]
+                        ) -> tuple[list[dict[str, Any]], dict[tuple[str, str, Any], dict[str, Any]]]:
+    """Commit links in the shape of PR links, and each commit as a PR merged at its commit time,
+    so completion, evidence and owners follow the same rules for both kinds of evidence."""
+    lookup = {(c["organization"], c["repository"], f'commit:{c["sha"]}'): {
+        "organization": c["organization"], "repository": c["repository"], "number": f'commit:{c["sha"]}',
+        "state": "closed", "merged": True, "merged_at": c["committed_at"], "created_at": c["committed_at"],
+        "author_pk": c["author_pk"], "commit_messages": []} for c in commits}
+    rows = [{"task_id": m["task_id"], "organization": m["organization"], "repository": m["repository"],
+             "pr_number": f'commit:{m["commit_sha"]}', "confidence": m["confidence"], "reason": m["reason"]}
+            for m in commit_links]
+    return rows, lookup
+
+
+MATCH_MAX_TOKENS = 16384  # every contributing PR with a reason; 4096 truncated large batches
+MATCH_RETRY_PAUSE_SECONDS = 90.0  # wait before the second pass over projects the provider refused
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _warn(context: Any, message: str) -> None:
+    log = getattr(context, "log", None)
+    if log is not None:
+        log.warning(message)
+
+
+MATCH_PROMPT_FILE = Path(__file__).parent / "prompts" / "sow_match_v2.md"
+MATCH_TOOL = {"name": "sow_match", "description": "Match supplied tasks and pull requests",
+              "input_schema": {"type": "object", "additionalProperties": False,
+                  "properties": {
+                      "matches": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                          "required": ["task_key", "pr_number", "repository", "confidence", "reason"],
+                          "properties": {"task_key": {"type": "string"}, "pr_number": {"type": "integer"},
+                              "repository": {"type": "string"}, "confidence": {"enum": ["high", "medium", "low"]},
+                              "reason": {"type": "string"}}}},
+                      "completion": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                          "required": ["task_key", "completion", "rationale"],
+                          "properties": {"task_key": {"type": "string"}, "completion": {"enum": ["done", "partial", "not_done"]},
+                              "rationale": {"type": "string"}}}}}, "required": ["matches", "completion"]}}
+JUDGMENT_INSERT_CHUNK = 5000
+
+
+def _judgment_version() -> tuple[str, str]:
+    """(prompt_version, sha256 of the prompt text and tool schema) that a cached judgment answers.
+
+    The model that answered is recorded on each row but is deliberately not part of the key:
+    Gemini often falls back to a lighter model, and that must not invalidate the cache.
+    """
+    return MATCH_PROMPT_VERSION, content_sha256({"prompt_version": MATCH_PROMPT_VERSION,
+                                                 "prompt": MATCH_PROMPT_FILE.read_text(), "tool": MATCH_TOOL})
+
+
+def _matching_call(client: Any, model: str, tasks: list[dict[str, Any]], prs: list[dict[str, Any]],
+                   *, stop_reasons: list[str] | None = None, answered_models: list[str] | None = None) -> Any:
+    prompt = MATCH_PROMPT_FILE.read_text()
+    task_input = [task_model_input(t) for t in tasks]
     pr_input = [{"organization": p["organization"], "repository": p["repository"], "number": p["number"],
                  "title": p["title"], "body": p["body"][:1500], "state": p["state"],
                  "merged_at": p["merged_at"].isoformat() if p["merged_at"] else None,
                  "commit_messages": [c["message"][:300] for c in p["commit_messages"]]} for p in prs]
-    tool = {"name": "sow_match", "description": "Match supplied tasks and pull requests",
-            "input_schema": {"type": "object", "additionalProperties": False,
-                "properties": {
-                    "matches": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                        "required": ["task_key", "pr_number", "repository", "confidence", "reason"],
-                        "properties": {"task_key": {"type": "string"}, "pr_number": {"type": "integer"},
-                            "repository": {"type": "string"}, "confidence": {"enum": ["high", "medium", "low"]},
-                            "reason": {"type": "string"}}}},
-                    "completion": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                        "required": ["task_key", "completion", "rationale"],
-                        "properties": {"task_key": {"type": "string"}, "completion": {"enum": ["done", "partial", "not_done"]},
-                            "rationale": {"type": "string"}}}}}, "required": ["matches", "completion"]}}
-    response = client.messages.create(model=model, max_tokens=4096, system=prompt, tools=[tool],
+    response = client.messages.create(model=model, max_tokens=MATCH_MAX_TOKENS, system=prompt, tools=[MATCH_TOOL],
         tool_choice={"type": "tool", "name": "sow_match"},
-        messages=[{"role": "user", "content": json.dumps({"tasks": task_input, "pull_requests": pr_input})}])
+        messages=[{"role": "user", "content": json.dumps({"tasks": task_input, "pull_requests": pr_input})}],
+        **thinking(client, "low"))
+    stop = str(getattr(response, "stop_reason", "") or "")
+    if stop_reasons is not None:
+        stop_reasons.append(stop)
+    if answered_models is not None:
+        answered_models.append(str(getattr(response, "model", None) or model))  # a fallback may answer
+    if stop == "max_tokens":
+        return None  # cut short: the arguments may be incomplete, so never use them
     for block in response.content:
         if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == "sow_match":
             return block.input
     return None
+
+
+def _load_judgments(connection, version: tuple[str, str],
+                    evidence: set[tuple[str, str]]) -> dict[tuple[str, str, str, str], dict[str, Any]]:
+    """Stored judgments for these (evidence_kind, evidence_id) items under one prompt contract.
+
+    Rows for older content of the same item come back too; callers look pairs up by full
+    content key, so they are simply not hit.
+    """
+    result: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for kind in sorted({k for k, _ in evidence}):
+        ids = sorted(i for k, i in evidence if k == kind)
+        rows = connection.execute(
+            """SELECT evidence_kind,evidence_id,evidence_sha256,task_sha256,matched,confidence,reason,answered_model
+                 FROM horizon_projects.sow_match_judgments
+                WHERE prompt_version=%s AND prompt_sha256=%s AND evidence_kind=%s AND evidence_id=ANY(%s)""",
+            (version[0], version[1], kind, ids)).fetchall()
+        for row in rows:
+            result[(row[0], row[1], row[2], row[3])] = {"matched": row[4], "confidence": row[5],
+                                                        "reason": row[6], "answered_model": row[7]}
+    return result
+
+
+def _store_judgments(connection, version: tuple[str, str], judgments: dict[tuple[str, str, str, str], dict[str, Any]],
+                     *, requested_model: str, run_id: str) -> None:
+    """Insert new judgments; an existing row for the same content key always wins."""
+    items = sorted(judgments.items())
+    for start in range(0, len(items), JUDGMENT_INSERT_CHUNK):
+        chunk = items[start:start + JUDGMENT_INSERT_CHUNK]
+        columns = list(zip(*[(*key, j["matched"], j["confidence"], j["reason"], j["answered_model"])
+                             for key, j in chunk]))
+        connection.execute(
+            """INSERT INTO horizon_projects.sow_match_judgments
+                 (prompt_version,prompt_sha256,evidence_kind,evidence_id,evidence_sha256,task_sha256,
+                  matched,confidence,reason,answered_model,requested_model,judged_run_id)
+               SELECT %s,%s,k,i,e,t,m,c,r,a,%s,%s
+                 FROM unnest(%s::text[],%s::text[],%s::text[],%s::text[],%s::boolean[],%s::text[],%s::text[],%s::text[])
+                   AS u(k,i,e,t,m,c,r,a)
+               ON CONFLICT DO NOTHING""",
+            (version[0], version[1], requested_model, run_id, *[list(column) for column in columns]))
 
 
 def _lock_project_run(connection, expected: ProjectRun) -> None:
@@ -851,32 +1059,180 @@ def _lock_project_run(connection, expected: ProjectRun) -> None:
                  "privacy": "private"})
 def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, sow_tasks: dict[str, int],
                      breakdown_client: SowBreakdownClient, postgres: PostgresResource) -> dict[str, Any]:
+    """Link tasks to PRs from content-keyed cached judgments; ask the model only about new content.
+
+    Each (task, PR) pair is judged once per prompt contract and task/PR content, then reused, so
+    unchanged inputs give identical links with no model call. A PR with any unjudged pair is sent
+    (with the full task list); only its unjudged pairs are stored, so its cached links never churn.
+    """
     del sow_tasks
     if project_run.status != "running":
         raise Failure(description="SOW matching requires a running immutable project run.")
     model = breakdown_client.require_model()
+    version = _judgment_version()
     with postgres.connect() as connection:
         tasks = _selected_tasks(connection, project_run)
         prs_by_project = {pk: _candidate_prs(connection, project_run, pk) for pk in sorted({t["project_pk"] for t in tasks})}
-    all_matches, all_proposals, warnings = [], [], []
-    for project_pk, project_tasks in _group_tasks(tasks).items():
+        evidence = {pr_evidence_key(pr)[:2] for prs in prs_by_project.values() for pr in prs}
+        cached = _load_judgments(connection, version, evidence)
+        commit_version = commit_evidence.judgment_version()
+        commits_by_project = {pk: _candidate_commits(connection, project_run, pk) for pk in prs_by_project}
+        commit_items = {commit_evidence.evidence_key(c)[:2] for commits in commits_by_project.values() for c in commits}
+        commit_cached = _load_judgments(connection, commit_version, commit_items)
+    warnings: list[str] = []
+    client = breakdown_client.client()  # one client (one connection pool) for the whole asset
+    per_project: dict[str, dict[str, Any]] = {}
+    new_by_project: dict[str, dict[tuple[str, str, str, str], dict[str, Any]]] = {}
+    new_commits_by_project: dict[str, dict[tuple[str, str, str, str], dict[str, Any]]] = {}
+
+    def match_commits(project_pk: str, project_tasks: list[dict[str, Any]], stats: dict[str, Any],
+                      warnings_out: list[str]) -> dict[tuple[str, str, str, str], dict[str, Any]]:
+        commits = commits_by_project.get(project_pk, [])
+        keys = {c["sha"]: commit_evidence.judgment_keys(project_tasks, c) for c in commits}
+        to_judge = [c for c in commits if any(key not in commit_cached for key in keys[c["sha"]].values())]
+        stats.update({"candidate_commits": len(commits), "judged_commits": len(to_judge),
+                      "commit_pairs": sum(len(k) for k in keys.values()),
+                      "cached_commit_pairs": sum(key in commit_cached for k in keys.values() for key in k.values())})
+        new: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        pending = list(enumerate(commit_evidence.batches(to_judge)))
+        while pending:
+            batch_index, batch = pending.pop(0)
+            stops: list[str] = []
+            raw = commit_evidence.call(client, model, project_tasks, batch, stop_reasons=stops,
+                                       answered_models=stats["answered_by"])
+            stats["calls"] += 1
+            if raw is None and stops and stops[-1] == "max_tokens" and len(batch) > 1:
+                half = len(batch) // 2
+                stats["truncated_splits"] += 1
+                pending[:0] = [(batch_index, batch[:half]), (batch_index, batch[half:])]
+                continue
+            links, batch_warnings = commit_evidence.validate(raw, project_tasks, batch, batch_index=batch_index)
+            warnings_out.extend([f"{project_pk}: {warning}" for warning in batch_warnings])
+            if links is None:
+                stats["dropped_batches"] += 1
+                continue
+            answered = stats["answered_by"][-1] if stats["answered_by"] else model
+            for key, judgment in commit_evidence.pair_judgments(links, project_tasks, batch).items():
+                if key not in commit_cached:
+                    new[key] = {**judgment, "answered_model": answered}
+        return new
+
+    def match_project(project_pk: str, project_tasks: list[dict[str, Any]]) -> None:
         candidates = prs_by_project[project_pk]
-        for batch_index, pr_batch in enumerate(match_batches(candidates)):
-            raw = _matching_call(breakdown_client.client(), model, project_tasks, pr_batch)
-            matches, proposals, batch_warnings = validate_batch_output(raw, project_tasks, pr_batch, batch_index=batch_index)
-            all_matches.extend(matches)
-            all_proposals.extend(proposals)
-            warnings.extend([f"{project_pk}: {warning}" for warning in batch_warnings])
-    merged = merge_matches(all_matches)
-    # Transaction covers the complete run and is scoped-replacement idempotent.
+        keys = {(p["organization"], p["repository"], p["number"]): judgment_keys(project_tasks, p) for p in candidates}
+        pairs = sum(len(k) for k in keys.values())
+        cached_pairs = sum(key in cached for k in keys.values() for key in k.values())
+        to_judge = [p for p in candidates
+                    if any(key not in cached for key in keys[(p["organization"], p["repository"], p["number"])].values())]
+        stats = {"candidate_prs": len(candidates), "pairs": pairs, "cached_pairs": cached_pairs,
+                 "judged_prs": len(to_judge), "judged_pairs": 0, "calls": 0, "truncated_splits": 0,
+                 "dropped_batches": 0, "answered_by": []}
+        new: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        warnings_out = []
+        pending = [(index, batch) for index, batch in enumerate(match_batches(to_judge))] if to_judge else []
+        while pending:
+            batch_index, pr_batch = pending.pop(0)
+            stops: list[str] = []
+            raw = _matching_call(client, model, project_tasks, pr_batch, stop_reasons=stops,
+                                 answered_models=stats["answered_by"])
+            stats["calls"] += 1
+            if raw is None and stops and stops[-1] == "max_tokens" and len(pr_batch) > 1:
+                # The answer did not fit: judge each half separately instead of losing the batch.
+                half = len(pr_batch) // 2
+                stats["truncated_splits"] += 1
+                pending[:0] = [(batch_index, pr_batch[:half]), (batch_index, pr_batch[half:])]
+                continue
+            # Model completion proposals are not used: completion is derived from links and merge facts.
+            matches, _proposals, batch_warnings = validate_batch_output(raw, project_tasks, pr_batch,
+                                                                        batch_index=batch_index)
+            warnings_out.extend([f"{project_pk}: {warning}" for warning in batch_warnings])
+            if any("malformed matching tool output" in warning for warning in batch_warnings):
+                # Never cache an unusable answer as "no match": these pairs are asked again next run.
+                stats["dropped_batches"] += 1
+                continue
+            answered = stats["answered_by"][-1] if stats["answered_by"] else model
+            for key, judgment in pair_judgments(matches, project_tasks, pr_batch).items():
+                if key not in cached:  # a stored judgment always wins, so cached links never churn
+                    new[key] = {**judgment, "answered_model": answered}
+        new_commits = match_commits(project_pk, project_tasks, stats, warnings_out)
+        # Commit a project's results only once every batch has an answer, so a retried project
+        # never contributes a partial set.
+        stats["judged_pairs"] = len(new)
+        new_by_project[project_pk] = new
+        new_commits_by_project[project_pk] = new_commits
+        warnings.extend(warnings_out)
+        per_project[project_pk] = stats
+
+    grouped = _group_tasks(tasks)
+    refused: dict[str, str] = {}
+    for project_pk, project_tasks in grouped.items():
+        try:
+            match_project(project_pk, project_tasks)
+        except Exception as exc:  # noqa: BLE001 -- only provider availability errors are isolated
+            if not is_unavailable(exc):
+                raise
+            refused[project_pk] = type(exc).__name__
+            _warn(context, f"T5.4 provider unavailable for {project_pk} ({type(exc).__name__}); "
+                           "retrying after the other projects.")
+    if refused:
+        # One second pass after a pause: overloads are usually minutes long, and a weekly run can wait.
+        _sleep(MATCH_RETRY_PAUSE_SECONDS)
+        for project_pk in list(refused):
+            try:
+                match_project(project_pk, grouped[project_pk])
+                del refused[project_pk]
+            except Exception as exc:  # noqa: BLE001
+                if not is_unavailable(exc):
+                    raise
+                refused[project_pk] = type(exc).__name__
+    if refused:
+        # Fail closed: without an answer these projects' tasks would read as "no evidence".
+        raise Failure(description="T5.4 matching could not reach the model provider for "
+                      + ", ".join(f"{pk} ({reason})" for pk, reason in sorted(refused.items()))
+                      + " after a second pass; no matches were written.")
+    new_judgments = {key: judgment for new in new_by_project.values() for key, judgment in new.items()}
+    # One transaction: new judgments and the run's links commit together, or neither does.
     with postgres.connect() as connection:
         _lock_project_run(connection, project_run)
+        _store_judgments(connection, version, new_judgments, requested_model=model, run_id=project_run.run_id)
+        _store_judgments(connection, commit_version,
+                         {k: j for new in new_commits_by_project.values() for k, j in new.items()},
+                         requested_model=model, run_id=project_run.run_id)
+        # Links come from what is stored, so this run's links are exactly what the next run reuses.
+        stored = _load_judgments(connection, version, evidence)
+        stored_commits = _load_judgments(connection, commit_version, commit_items)
+        all_links, commit_links = [], []
+        for project_pk, project_tasks in grouped.items():
+            candidates = prs_by_project[project_pk]
+            links, missing = links_from_judgments(project_tasks, candidates, stored)
+            project_commit_links, commit_missing = commit_evidence.links_from_judgments(
+                project_tasks, commits_by_project.get(project_pk, []), stored_commits)
+            commit_links.extend(project_commit_links)
+            stats = per_project[project_pk]
+            stats.update({"matches": len(links), "commit_matches": len(project_commit_links),
+                          "matched_tasks": len({m["task_id"] for m in [*links, *project_commit_links]}),
+                          "unjudged_pairs": missing + commit_missing,
+                          "cache_hit_rate": round(stats["cached_pairs"] / stats["pairs"], 4) if stats["pairs"] else 1.0})
+            all_links.extend(links)
+            if (candidates or commits_by_project.get(project_pk)) and not (links or project_commit_links):
+                # Candidates but no link at all is unusual enough to look at; it is reported, not hidden.
+                warnings.append(f"{project_pk}: {len(candidates)} candidate PR(s) but no task matched")
+                _warn(context, f"T5.4 matched no task for {project_pk} despite {len(candidates)} candidate PR(s).")
+        merged = merge_matches(all_links)
         connection.execute("DELETE FROM horizon_projects.sow_task_matches WHERE run_id=%s", (project_run.run_id,))
         for row in merged:
             connection.execute("""INSERT INTO horizon_projects.sow_task_matches
                 (run_id,task_id,organization,repository,pr_number,confidence,reason)
                 VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                 (project_run.run_id,row["task_id"],row["organization"],row["repository"],row["pr_number"],row["confidence"],row["reason"]))
+        commit_links.sort(key=lambda m: (m["task_id"], m["organization"], m["repository"], m["commit_sha"]))
+        connection.execute("DELETE FROM horizon_projects.sow_task_commit_matches WHERE run_id=%s", (project_run.run_id,))
+        for row in commit_links:
+            connection.execute("""INSERT INTO horizon_projects.sow_task_commit_matches
+                (run_id,task_id,organization,repository,commit_sha,committed_at,confidence,reason)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (project_run.run_id,row["task_id"],row["organization"],row["repository"],row["commit_sha"],
+                 row["committed_at"],row["confidence"],row["reason"]))
     # Reconcile committed rows independently; transaction-local write attempts
     # are never reported as persisted output.
     with postgres.connect() as connection:
@@ -884,18 +1240,44 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
             "SELECT count(*),count(DISTINCT task_id) FROM horizon_projects.sow_task_matches WHERE run_id=%s",
             (project_run.run_id,)).fetchone()
         count, matched_tasks = int(count), int(matched_tasks)
+    pr_lookup = {(p["organization"], p["repository"], p["number"]): p
+                 for prs in prs_by_project.values() for p in prs}
+    commit_rows, commit_lookup = _commit_as_evidence(
+        commit_links, [c for commits in commits_by_project.values() for c in commits])
+    proposals = derive_completion(tasks, [*merged, *commit_rows], {**pr_lookup, **commit_lookup},
+                                  as_of=project_run.as_of)
     selected_tasks = len(tasks)
+    total_pairs = sum(p["pairs"] for p in per_project.values())
+    cached_total = sum(p["cached_pairs"] for p in per_project.values())
+    answered: dict[str, int] = {}
+    for stats in per_project.values():
+        for name in stats["answered_by"]:
+            answered[name] = answered.get(name, 0) + 1
     context.add_output_metadata({"run_id": MetadataValue.text(project_run.run_id), "matches": MetadataValue.int(count),
                                  "selected_tasks": MetadataValue.int(selected_tasks),
                                  "matched_tasks": MetadataValue.int(matched_tasks),
                                  "unmatched_tasks": MetadataValue.int(selected_tasks-matched_tasks),
                                  "unmatched_reason": MetadataValue.text("no eligible PR evidence"),
                                  "candidate_prs": MetadataValue.int(sum(map(len, prs_by_project.values()))),
-                                 "model_warnings": MetadataValue.json(warnings), "prompt_version": MATCH_PROMPT_VERSION})
+                                 "candidate_commits": MetadataValue.int(sum(map(len, commits_by_project.values()))),
+                                 "commit_matches": MetadataValue.int(len(commit_links)),
+                                 "per_project": MetadataValue.json(per_project),
+                                 "model_calls": MetadataValue.int(sum(p["calls"] for p in per_project.values())),
+                                 "pairs": MetadataValue.int(total_pairs),
+                                 "cached_pairs": MetadataValue.int(cached_total),
+                                 "judged_pairs": MetadataValue.int(sum(p["judged_pairs"] for p in per_project.values())),
+                                 "judged_prs": MetadataValue.int(sum(p["judged_prs"] for p in per_project.values())),
+                                 "unjudged_pairs": MetadataValue.int(sum(p["unjudged_pairs"] for p in per_project.values())),
+                                 "cache_hit_rate": MetadataValue.float(round(cached_total / total_pairs, 4) if total_pairs else 1.0),
+                                 "answered_models": MetadataValue.json(answered),
+                                 "dropped_batches": MetadataValue.int(sum(p["dropped_batches"] for p in per_project.values())),
+                                 "model_warnings": MetadataValue.json(warnings), "prompt_version": MATCH_PROMPT_VERSION,
+                                 "judgment_version": MetadataValue.text(version[1])})
     return {"matches": count, "selected_tasks": selected_tasks, "matched_tasks": matched_tasks,
             "unmatched_tasks": selected_tasks-matched_tasks,
             "candidate_prs": sum(map(len, prs_by_project.values())), "warnings": len(warnings),
-            "validated_matches": merged, "completion_proposals": all_proposals,
+            "validated_matches": merged, "completion_proposals": proposals,
+            "validated_commit_matches": commit_links,
             "candidate_prs_by_project": prs_by_project,
             "provenance": _matching_provenance(project_run, tasks)}
 
@@ -929,16 +1311,15 @@ def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow
                       for row in persisted]
         for row in match_rows:
             row["task_id"] = str(row["task_id"])
-        completion_proposals = _validated_status_input(sow_task_matches, project_run, tasks, match_rows)
+        commit_rows = _persisted_commit_links(connection, project_run.run_id)
+        completion_proposals = _validated_status_input(sow_task_matches, project_run, tasks, match_rows, commit_rows)
         prs_by_project = {pk: _candidate_prs(connection, project_run, pk) for pk in sorted({t["project_pk"] for t in tasks})}
+        commit_candidates = [c for pk in prs_by_project for c in _candidate_commits(connection, project_run, pk)]
         overrides = connection.execute("""SELECT DISTINCT ON (o.task_id) o.task_id,o.completion,o.owner_pks,o.reason,o.override_id,o.set_at
             FROM horizon_projects.sow_task_overrides o JOIN horizon_projects.sow_tasks t USING (task_id)
             WHERE o.set_at<=%s ORDER BY o.task_id,o.set_at DESC,o.override_id DESC""", (project_run.as_of,)).fetchall()
         roster_rows = connection.execute("""SELECT project_pk,authentik_user_pk FROM horizon_gt_features.project_members
             WHERE project_pk=ANY(%s) ORDER BY project_pk,authentik_user_pk""", (list({t["project_pk"] for t in tasks}),)).fetchall() if tasks else []
-    proposal_by_task: dict[str, list[dict[str, Any]]] = {}
-    for proposal in completion_proposals:
-        proposal_by_task.setdefault(proposal["task_id"], []).append(proposal)
     override_by_task = {str(r[0]): {"completion": r[1], "owner_pks": list(r[2]) if r[2] is not None else None,
                                     "reason": r[3], "override_id": str(r[4]), "set_at": r[5]} for r in overrides}
     roster_by_project: dict[str, set[str]] = {}
@@ -951,9 +1332,23 @@ def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow
             key = (pr["organization"], pr["repository"], pr["number"])
             pr_lookup[key] = pr
             linked_by_project.setdefault(project_pk, {})[key] = {c["author_pk"] for c in pr["commit_messages"] if c["author_pk"]}
+    # Completion is derived from the persisted links and PR merge facts as of the run (never from
+    # the model), and the matching asset's copy must agree with it.
+    # Direct commits count like PRs merged at their commit time.
+    commit_matches, commit_lookup = _commit_as_evidence(commit_rows, commit_candidates)
+    if len(commit_lookup) != len(commit_candidates) or any(
+            (m["organization"], m["repository"], m["pr_number"]) not in commit_lookup for m in commit_matches):
+        raise Failure(description="Persisted commit matches reference a commit outside this run's candidates.")
+    evidence_rows, evidence_lookup = [*match_rows, *commit_matches], {**pr_lookup, **commit_lookup}
+    derived = derive_completion(tasks, evidence_rows, evidence_lookup, as_of=project_run.as_of)
+    if _canonical_proposals(derived) != _canonical_proposals(completion_proposals):
+        raise Failure(description="SOW completion does not reconcile to persisted matches and PR merge facts.")
+    proposal_by_task: dict[str, list[dict[str, Any]]] = {}
+    for proposal in derived:
+        proposal_by_task.setdefault(proposal["task_id"], []).append(proposal)
     statuses = []
     for task in tasks:
-        statuses.append(build_status(task, match_rows, pr_lookup, proposal_by_task.get(str(task["task_id"]), []),
+        statuses.append(build_status(task, evidence_rows, evidence_lookup, proposal_by_task.get(str(task["task_id"]), []),
             as_of=project_run.as_of, linked_owners=linked_by_project.get(task["project_pk"], {}),
             roster=roster_by_project.get(task["project_pk"], set()), override=override_by_task.get(str(task["task_id"]))))
     with postgres.connect() as connection:
@@ -968,8 +1363,9 @@ def sow_task_status(context: AssetExecutionContext, project_run: ProjectRun, sow
             row["task_id"] = str(row["task_id"])
         if _matching_provenance(project_run, current_tasks) != _matching_provenance(project_run, tasks):
             raise Failure(description="Selected SOW task snapshot changed before status writes.")
-        _validated_status_input(sow_task_matches, project_run, current_tasks, current_matches)
-        if current_matches != match_rows:
+        current_commits = _persisted_commit_links(connection, project_run.run_id)
+        _validated_status_input(sow_task_matches, project_run, current_tasks, current_matches, current_commits)
+        if current_matches != match_rows or current_commits != commit_rows:
             raise Failure(description="Persisted matching facts changed before status writes.")
         connection.execute("DELETE FROM horizon_projects.sow_task_status WHERE run_id=%s", (project_run.run_id,))
         for row in statuses:

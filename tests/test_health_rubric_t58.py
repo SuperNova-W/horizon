@@ -14,7 +14,7 @@ def test_hand_scored_example_a_is_67_5():
                                    ("ownership",20,100),("risk",15,50)]
     ]
     assert combine_dimensions(dimensions) == {
-        "rubricVersion": "project-health-v2", "score": 67.5, "status": "at_risk",
+        "rubricVersion": "project-health-v3", "score": 67.5, "status": "at_risk",
         "coverage": 1.0, "dimensions": dimensions,
     }
 
@@ -33,13 +33,15 @@ def test_hand_scored_example_b_is_55_percent_and_null_score():
 
 
 def test_threshold_edges():
+    # v3 keeps the band edges; scores are continuous inside them (100, 50-99.9, below 50).
     assert band_score(0.8,"higher",(.8,.5)) == ("on_track",100)
     assert band_score(.5,"higher",(.8,.5)) == ("at_risk",50)
-    assert band_score(.499,"higher",(.8,.5)) == ("off_track",0)
-    assert band_score(4,"lower",(4,7),equality=(False,True)) == ("at_risk",50)
+    assert band_score(.499,"higher",(.8,.5)) == ("off_track",49.9)
+    assert band_score(.25,"higher",(.8,.5)) == ("off_track",25)
+    assert band_score(4,"lower",(4,7),equality=(False,True)) == ("at_risk",99.9)
     assert band_score(7,"lower",(4,7),equality=(False,True)) == ("at_risk",50)
-    assert band_score(7.01,"lower",(4,7),equality=(False,True)) == ("off_track",0)
-    assert band_score(4,"lower",(4,7),equality=(False,True)) == ("at_risk",50)
+    assert band_score(7.01,"lower",(4,7),equality=(False,True)) == ("off_track",49.9)
+    assert band_score(14,"lower",(4,7),equality=(False,True)) == ("off_track",25)
 
 
 def test_delivery_boundaries_and_gap_count():
@@ -47,10 +49,12 @@ def test_delivery_boundaries_and_gap_count():
     tasks=[{"today":today,"due_date":date(2026,11,8),"evidence_state":"supported","completion":"not_done"} for _ in range(8)]
     tasks += [{"today":today,"due_date":date(2026,11,7),"evidence_state":"none","completion":"not_done"} for _ in range(2)]
     result=compute_delivery(tasks=tasks,has_sow=True)
-    assert result["score"] == 50
-    assert result["measures"][1]["value"] == .2
+    # Supported share .8 is on track (100); a .2 gap is in the at-risk band (66.7); v3 averages them.
+    assert result["measures"][1]["value"] == .2 and result["measures"][1]["band"] == "at_risk"
+    assert result["measures"][1]["score"] == 66.7 and result["score"] == 83.3
     tasks += [{"today":today,"due_date":date(2026,11,7),"evidence_state":"none","completion":"not_done"}]
-    assert compute_delivery(tasks=tasks,has_sow=True)["measures"][1]["score"] == 0
+    gap = compute_delivery(tasks=tasks,has_sow=True)["measures"][1]
+    assert gap["band"] == "off_track" and gap["score"] < 50
 
 
 def test_delivery_counts_due_today_and_empty_sow_is_not_zero_evidence():
@@ -74,14 +78,18 @@ def test_flow_nulls_active_zero_and_missing_activity():
     values={"median_open_pr_age_days":4.6,"median_time_to_first_review_hours":30,
             "prs_merged":3,"open_prs_end_of_week":6}
     result=compute_flow(values=values,prs_touched=6,active_contributors=4)
-    assert result["score"]==50 and result["measures"][3]["value"]==1.5
+    # A 4.6-day median open PR age is just inside the at-risk band (90); the others are on track.
+    assert result["measures"][0]["score"]==90 and result["score"]==97.5 and result["measures"][3]["value"]==1.5
     assert compute_flow(values=values,prs_touched=6,active_contributors=0)["measures"][3]["skippedReason"]=="no_active_contributors"
     assert compute_flow(values=values,prs_touched=2,active_contributors=None)["score"] is None
 
 
 def test_quality_and_ownership_skip_semantics():
-    quality=compute_quality(merged=1,approved_share=.9,changes_requested_share=.4)
+    quality=compute_quality(merged=3,approved_share=.9,changes_requested_share=.4)
     assert quality["score"]==100 and quality["measures"][1]["score"] is None
+    few=compute_quality(merged=1,approved_share=0,changes_requested_share=None)
+    assert few["score"] is None and few["missingReason"]=="too_few_merged_prs"
+    assert few["measures"][0]["skippedReason"]=="too_few_merged_prs" and few["measures"][0]["value"]==0
     ownership=compute_ownership(top_owner_share=.9,former_member_line_share=.2,active_engineers=1,
         team_size_engineering=2,complete_source=True,has_members=True)
     assert ownership["measures"][0]["skippedReason"]=="small_team"

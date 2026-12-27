@@ -132,13 +132,15 @@ def _http_summary() -> str | None:
 def _run_job(definitions, resources, instance, name, config, phase, tags):
     print(f"Starting pipeline phase: {phase}", flush=True)
     job = definitions.resolve_job_def(name)
-    selection = None
     if name == "blame_ownership":
-        selection = sorted((key for key in job.asset_layer.executable_asset_keys
-                            if key.path[-1] != "prune_blame_lines"), key=lambda key: key.to_user_string())
+        # Subset before executing: passing asset_selection together with resources to
+        # execute_in_process makes Dagster rebuild the job against the resources bound in
+        # Definitions, which do not match these by reference and fail the run.
+        job = job.get_subset(asset_selection={key for key in job.asset_layer.executable_asset_keys
+                                              if key.path[-1] != "prune_blame_lines"})
     result = job.execute_in_process(instance=instance, run_config=config,
                                     tags={**tags, "horizon/phase": phase},
-                                    asset_selection=selection, resources=resources, raise_on_error=True)
+                                    resources=resources, raise_on_error=True)
     if not result.success:
         raise AutomationError(f"Pipeline phase {phase} failed; later phases were not started.")
     errors = [check for check in result.get_asset_check_evaluations()

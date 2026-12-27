@@ -1,6 +1,8 @@
 """Validated model boundary and deterministic T5.4 SOW matching rules."""
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -10,6 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 PROMPT_VERSION = "sow-match-v2"  # v2 (2026-12-03): asks for every contributing PR, not only proofs
 MAX_PR_BATCH = 150
+
+# Judgment cache: one stored answer per (prompt contract, task content, evidence content) pair.
+# Evidence is generic: a pull request today; direct commits will be a second ``evidence_kind``.
+EVIDENCE_PULL_REQUEST = "pull_request"
+JudgmentKey = tuple[str, str, str, str]  # (evidence_kind, evidence_id, evidence_sha256, task_sha256)
 
 
 class MatchProposal(BaseModel):
@@ -147,7 +154,8 @@ def build_status(task: dict[str, Any], matches: list[dict[str, Any]], prs: dict[
                  linked_owners: dict[tuple[str, str, int], set[str]], roster: set[str],
                  override: dict[str, Any] | None = None) -> StatusRecord:
     own = [m for m in matches if m["task_id"] == str(task["task_id"])]
-    own.sort(key=lambda m: (m["organization"], m["repository"], m["pr_number"]))
+    # str(): direct-commit evidence uses "commit:<sha>" in place of a PR number.
+    own.sort(key=lambda m: (m["organization"], m["repository"], str(m["pr_number"])))
     eligible = [m for m in own if (m["organization"], m["repository"], m["pr_number"]) in prs]
     proposals = [p for p in completion_proposals if p["task_id"] == str(task["task_id"])]
     completion_rank = {"not_done": 0, "partial": 1, "done": 2}
@@ -198,3 +206,112 @@ def build_status(task: dict[str, Any], matches: list[dict[str, Any]], prs: dict[
     return StatusRecord(str(task["task_id"]), completion, {"done": 1.0, "partial": 0.5, "not_done": 0.0}[completion],
                         timeline, evidence_state, completed_at if completion == "done" else None,
                         tuple(sorted(owners)), reason)
+
+
+def content_sha256(value: Any) -> str:
+    """Stable digest of JSON-serialisable content (sorted keys, no whitespace)."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                                     default=str).encode("utf-8")).hexdigest()
+
+
+def task_model_input(task: dict[str, Any]) -> dict[str, Any]:
+    """Exactly the task content the matching model sees; also the task half of a judgment key."""
+    due = task.get("due_date")
+    return {"task_key": task["task_key"], "title": task["title"], "description": task["description"],
+            "acceptance_criteria": task["acceptance_criteria"],
+            "due_date": due.isoformat() if due else None}
+
+
+def task_sha256(task: dict[str, Any]) -> str:
+    return content_sha256(task_model_input(task))
+
+
+def pr_evidence_key(pr: dict[str, Any]) -> tuple[str, str, str]:
+    """(evidence_kind, evidence_id, evidence_sha256) for a candidate pull request.
+
+    The digest covers what the model judges a PR on: identity, title, body and commit messages
+    (truncated as sent). State and merge facts are deliberately excluded: a PR that merges keeps
+    its links, and completion follows its merge facts deterministically (``derive_completion``).
+    """
+    evidence_id = f'{pr["organization"]}/{pr["repository"]}#{pr["number"]}'
+    digest = content_sha256({"organization": pr["organization"], "repository": pr["repository"],
+                             "number": pr["number"], "title": pr["title"], "body": (pr["body"] or "")[:1500],
+                             "commit_messages": [c["message"][:300] for c in pr["commit_messages"]]})
+    return EVIDENCE_PULL_REQUEST, evidence_id, digest
+
+
+def judgment_keys(tasks: list[dict[str, Any]], pr: dict[str, Any]) -> dict[str, JudgmentKey]:
+    """The judgment key of each (task, PR) pair, by task id."""
+    evidence = pr_evidence_key(pr)
+    return {str(t["task_id"]): (*evidence, task_sha256(t)) for t in tasks}
+
+
+def pair_judgments(matches: list[dict[str, Any]], tasks: list[dict[str, Any]],
+                   prs: list[dict[str, Any]]) -> dict[JudgmentKey, dict[str, Any]]:
+    """Turn one validated batch answer into a judgment for every (task, PR) pair it covered.
+
+    A pair the model did not link is a stored "not matched" judgment, so a rerun needs no call.
+    """
+    best = {(m["task_id"], m["organization"], m["repository"], m["pr_number"]): m
+            for m in merge_matches(matches)}
+    result: dict[JudgmentKey, dict[str, Any]] = {}
+    for pr in prs:
+        for task_id, key in judgment_keys(tasks, pr).items():
+            match = best.get((task_id, pr["organization"], pr["repository"], pr["number"]))
+            result[key] = {"matched": match is not None,
+                           "confidence": match["confidence"] if match else None,
+                           "reason": match["reason"] if match else None}
+    return result
+
+
+def links_from_judgments(tasks: list[dict[str, Any]], prs: list[dict[str, Any]],
+                         judgments: dict[JudgmentKey, dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Match rows for every judged, matched pair; also the number of pairs with no judgment."""
+    links, missing = [], 0
+    for pr in prs:
+        for task in tasks:
+            judgment = judgments.get((*pr_evidence_key(pr), task_sha256(task)))
+            if judgment is None:
+                missing += 1
+            elif judgment["matched"]:
+                links.append({"task_id": str(task["task_id"]), "task_key": task["task_key"],
+                              "organization": pr["organization"], "repository": pr["repository"],
+                              "pr_number": pr["number"], "confidence": judgment["confidence"],
+                              "reason": judgment["reason"]})
+    return links, missing
+
+
+COMPLETION_RATIONALES = {
+    "done": "A merged high-confidence matched pull request demonstrates the acceptance criteria "
+            "as of the project run timestamp.",
+    "partial": "Matched pull request work is merged or open, but no merged pull request demonstrates "
+               "the acceptance criteria as of the project run timestamp.",
+    "stale": "No matched pull request was merged or still open as of the project run timestamp.",
+    "none": "No eligible pull request evidence was found.",
+}
+
+
+def derive_completion(tasks: list[dict[str, Any]], matches: list[dict[str, Any]],
+                      prs: dict[tuple[str, str, int], dict[str, Any]], *, as_of: datetime) -> list[dict[str, Any]]:
+    """Completion per task from its links and PR merge facts as of the run, never from the model.
+
+    done: a high-confidence match ("directly demonstrates acceptance criteria") merged as of the
+    run. partial: any other match merged or still open. not_done: no such match. Because links
+    are cached on content, an open PR that later merges turns its task done with no model call.
+    """
+    proposals = []
+    for task in tasks:
+        task_id = str(task["task_id"])
+        own = [(m, prs[(m["organization"], m["repository"], m["pr_number"])]) for m in matches
+               if m["task_id"] == task_id and (m["organization"], m["repository"], m["pr_number"]) in prs]
+
+        def merged(pr: dict[str, Any]) -> bool:
+            return bool(pr["merged"] and pr["merged_at"] is not None and pr["merged_at"] <= as_of)
+        if any(m["confidence"] == "high" and merged(pr) for m, pr in own):
+            completion, rationale = "done", COMPLETION_RATIONALES["done"]
+        elif any(merged(pr) or pr["state"] == "open" for _, pr in own):
+            completion, rationale = "partial", COMPLETION_RATIONALES["partial"]
+        else:
+            completion, rationale = "not_done", COMPLETION_RATIONALES["stale" if own else "none"]
+        proposals.append({"task_id": task_id, "completion": completion, "rationale": rationale})
+    return proposals

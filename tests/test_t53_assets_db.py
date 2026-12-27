@@ -268,12 +268,21 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
         assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks WHERE project_pk=%s", (project_ok,)).fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='sows'", (retry.run_id,)).fetchone()[0] == 1
 
-    # A corrected SOW with a new source ID is current while its old breakdown
-    # and task remain reachable through their historical foreign keys.
+    # A corrected SOW is held while the semester keeps its first breakdown (2026-12-24 decision):
+    # the broken-down document stays current and the revision waits for an admin.
     replacement_bytes = _pdf("Section API: new upload; deliver the dashboard by December 1, 2026.")
     replacement = _metadata(sow_replacement, project_ok, year, replacement_bytes)
     portal.rows = [replacement, rows[1]]
     portal.content_by_id[sow_replacement] = replacement_bytes
+    _run(url, portal, breakdown, year)
+    with psycopg.connect(url) as connection:
+        assert connection.execute("SELECT sow_id FROM horizon_projects.sow_documents WHERE project_pk=%s AND is_current", (project_ok,)).fetchall() == [(sow_ok,)]
+        assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks WHERE project_pk=%s", (project_ok,)).fetchone()[0] == 1
+        assert connection.execute("""UPDATE horizon_projects.sow_revisions SET accepted_at=now(),accepted_by='test'
+            WHERE project_pk=%s AND pending_sow_id=%s AND held_sow_id=%s""", (project_ok, sow_replacement, sow_ok)).rowcount == 1
+
+    # Once accepted, the corrected SOW with a new source ID is current while its old breakdown
+    # and task remain reachable through their historical foreign keys.
     replacement_run = _run(url, portal, breakdown, year)
     with psycopg.connect(url) as connection:
         assert connection.execute("SELECT sow_id,is_current FROM horizon_projects.sow_documents WHERE project_pk=%s AND sow_id IN (%s,%s) ORDER BY sow_id", (project_ok, sow_ok, sow_replacement)).fetchall() == [(sow_ok, False), (sow_replacement, True)]
@@ -308,6 +317,36 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
     # A failed export is tested at the asset compute boundary below; it occurs
     # before a connection is opened, so no proof or source mutation is possible.
     assert first_run_id != replacement_run.run_id
+
+
+def test_signals_stage_reconciles_against_the_pools_source_proof():
+    """Stage 2 reads persisted SOW rows and fetches nothing, so its proof is the pool's source run."""
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    year = 2031  # its own season: the other tests here read every current FALL 2026 SOW
+    project = f"t53-signals-{uuid4()}"
+    _seed_project(url, project, "Signals Project", year)
+    content = _pdf("Section API: deliver dashboard by November 20, 2026.")
+    sow_id = f"sow-signals-{uuid4()}"
+    pool = _run(url, FakePeoplePortal([_metadata(sow_id, project, year, content)], {sow_id: content}),
+                FakeBreakdownResource(), year)
+    with psycopg.connect(url) as connection:
+        rows = connection.execute("""SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,
+            sha256,uploaded_by_pk,uploaded_at FROM horizon_projects.sow_documents
+            WHERE season_type='FALL' AND season_year=%s AND is_current ORDER BY project_pk""", (year,)).fetchall()
+    refs = [SowDocumentRef(*row) for row in rows]
+    postgres = PostgresResource(database_url=url)
+    check = sow_fetch_integrity.op.compute_fn.decorated_fn
+
+    signals = SimpleNamespace(run=SimpleNamespace(run_id=f"signals-{uuid4()}", tags={
+        "horizon/pool_run_id": str(uuid4()), "horizon/source_run_id": pool.run_id}))
+    result = check(signals, refs, postgres)
+    assert result.passed, result.description
+    assert result.metadata["run_id"].value == pool.run_id
+
+    # A run that is not a signals consumption still needs a proof from its own run.
+    repository = SimpleNamespace(run=SimpleNamespace(run_id=f"repository-{uuid4()}", tags={
+        "horizon/source_run_id": pool.run_id}))
+    assert not check(repository, refs, postgres).passed
 
 
 def test_transport_failure_has_no_success_proof_before_asset_opens_transaction():
@@ -379,7 +418,8 @@ def test_unreadable_current_sow_reuses_latest_completed_breakdown(prompt_version
     from pipeline.resources import PeoplePortalError
 
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
-    year = 2026
+    # Its own season per case: sow_tasks and _selected_tasks read every current SOW of a season.
+    year = 2032 if prompt_version == "sow-breakdown-v4" else 2033
     project = f"t53-stale-{uuid4()}"
     _seed_project(url, project, "Stale Breakdown Project", year)
     content = _pdf("Synthetic SOW kept for stale reuse.")
@@ -430,7 +470,7 @@ def test_unreadable_current_sow_without_completed_breakdown_is_a_failure():
     from pipeline.resources import PeoplePortalError
 
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
-    year = 2026
+    year = 2034  # its own season: sow_tasks counts every current SOW of a season
     project = f"t53-no-stale-{uuid4()}"
     _seed_project(url, project, "No Cached Breakdown", year)
     content = _pdf("Synthetic SOW with no saved breakdown.")

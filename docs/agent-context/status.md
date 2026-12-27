@@ -2,6 +2,104 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Direct commits count as SOW evidence — 2026-12-24
+
+Yash decided on 2026-12-24 that commits pushed straight to a repo count as evidence, the same way PRs do. The trigger was one project whose repos have no PRs, only direct commits, and which showed 0 of 14 tasks done.
+
+- **Which commits (`pipeline/projects/commit_evidence.py`).**
+  - A commit counts when it is on the default branch, has one parent, falls inside the project's work window, is dated at or before `as_of`, and belongs to no PR.
+  - A commit also does not count when its subject names one of the repo's PR numbers (`#N`).
+  - Merge commits and PR commits are excluded, so nothing is counted twice.
+- **Matching.**
+  - The commits go through their own prompt (`prompts/sow_commit_match_v1.md`, tool `sow_commit_match`), in batches of up to 200.
+  - The calls use the same per-project isolation, retry and fail-closed rules as PR matching.
+  - Judgments go into `sow_match_judgments` with `evidence_kind='commit'` and evidence id `org/repo@sha`.
+  - Links are stored in `horizon_projects.sow_task_commit_matches`, which is new and private, in the same transaction as the PR links.
+- **Completion.**
+  - A linked commit counts like a merged PR: its `committed_at` is the merge time.
+  - `derive_completion` and `build_status` use PRs and commits together.
+  - `sow_status_integrity` takes `completed_at` from both.
+  - `sow_matches_integrity` rejects any commit link that is not a real default-branch commit of a repo in that project.
+- **Checked on a copy of the local data (Gemini).**
+  - 203 candidate commits produced 28 commit links. The project with no PRs went from 0/14 done to 4 done and 6 partial.
+  - A second pass made 0 model calls and produced the same links.
+  - Both integrity checks passed.
+- **Not changed.** Member delivery in ranking (`metrics_delivery.py`) still reads PR matches only.
+
+## SOW breakdown runs once per semester — 2026-12-24
+
+Yash's decision on 2026-12-24 is that the SOW breakdown runs once a semester. Progress for the rest of the semester is measured against those tasks, and the
+rule that every teaching week needs a task stays.
+
+- **Prompt pinned per season (`horizon_projects.sow_breakdown_seasons`).**
+  - The first `sow_tasks` run of a season pins the current `sow-breakdown-vN` (`pin_season_prompt`).
+  - Every task-selection query (T5.3, T5.4, T5.8, T5.9, checks, publish) compares against
+    `horizon_projects.breakdown_prompt_version(season_type, season_year, default)` instead of the code constant.
+  - A later prompt change therefore applies from the next semester on. A SOW that arrives late is broken down with the season's pinned prompt; old prompt files stay on disk (`prompt_path`).
+- **Revised SOWs are held (`horizon_projects.sow_revisions`).**
+  - When a project already has a complete breakdown this semester and a different file arrives, `sow_documents` keeps the broken-down document current and records the new file as held.
+  - It does not write the new file into `sow_files` and logs a warning.
+- **Admin override (`scripts/sow_freeze.py`).**
+  - `status` shows the pinned prompt and the held revisions.
+  - `accept --project X` accepts a held revision. The next pool run makes it current, and the next signals run breaks it down.
+  - `pin-prompt --version sow-breakdown-vN` moves a whole season to another prompt, so every SOW is broken down again.
+- **Checked on a copy of the local data.** After the schema applied, Fall 2026 pinned `sow-breakdown-v4` and selection returned exactly the published run's 85 tasks.
+- **Test isolation.** Three `tests/test_t53_assets_db.py` tests now use their own season years, because they read every current SOW of a season. The file passes 11/11 on a fresh database.
+
+## Stable, cached T5.4 matching — 2026-12-24
+
+- **Why.** Gemini is nondeterministic. Two matching runs on the same data shared only 24% of their links, and that churn reached the project health scores. The product owner approved a cache.
+- **Judgment cache (`horizon_projects.sow_match_judgments`, new and private).**
+  - Each row stores one validated judgment for one (task, evidence item) pair. "Not linked" answers are stored too.
+  - The key has three parts:
+    - the prompt contract: `prompt_version` plus a SHA-256 of the prompt text and tool schema;
+    - a hash of the task content: key, title, description, acceptance criteria and due date;
+    - the evidence item: `evidence_kind` (`pull_request` today, commits later), `evidence_id` (`org/repo#n`) and a hash of its title, body and commit messages as sent.
+  - The answering model (often the `gemini-3.5-flash-lite` fallback) is recorded on the row but is not part of the key.
+- **Matching.**
+  - Only PRs with an unjudged pair go to the model, still with the full task list. Only their unjudged pairs are stored, and a stored judgment always wins.
+  - A new or edited PR is the only one judged. An edited or new task re-judges only its own pairs. A prompt change re-judges everything.
+  - A malformed answer is never cached, so those pairs are asked again on the next run.
+  - New judgments and the run's links commit in one transaction, and the links are read back from the stored judgments.
+  - New metadata: `pairs`, `cached_pairs`, `judged_prs`, `judged_pairs`, `unjudged_pairs`, `cache_hit_rate` and `answered_models`, in total and per project.
+- **Completion is deterministic.**
+  - `done` needs a high-confidence matched PR merged as of the run. `partial` means any other matched PR is merged or still open. Otherwise the task is `not_done`.
+  - The model's completion answers are no longer used. On the two published local runs this rule agreed with them on 167 of 170 task statuses.
+  - An open PR that later merges turns its task done with no model call.
+  - `sow_task_status` derives completion again from the persisted links and fails closed if the result differs from the matching asset's output.
+- **Live check (throwaway copy of the local DB).**
+  - Pass 1 made 4 calls and judged 2,926 pairs into 75 links. All 4 calls were answered by the fallback model.
+  - Pass 2 made 0 calls and produced identical links and statuses.
+
+## LLM calls survive Gemini overloads and stop losing answers silently — 2026-12-24
+
+- **Client (`pipeline/llm.py`).**
+  - Four attempts per model with jittered backoff, about 2–16 s apart.
+  - A `MALFORMED_FUNCTION_CALL` answer is retried.
+  - A `MAX_TOKENS` answer reports `stop_reason="max_tokens"` even when a function call is present.
+  - Usage records thinking and cached tokens.
+  - `thinking(client, "low")` sets Gemini's thinking level, which now also counts against the output limit. It is used for matching, findings and explanations.
+- **Matching (`sow_task_matches`).**
+  - No model call for a project with no candidate PRs.
+  - Output limit raised from 4096 to 16384 tokens. A cut-off batch is split in half instead of dropped.
+  - One client per asset.
+  - A project the provider refuses is retried once, 90 s after the others. If it is still refused, the asset fails closed before writing.
+  - Metadata gives per-project candidates, calls, splits and dropped batches. A project with candidates but no match logs a warning.
+- **Breakdown retries.** Retries are now plain user turns that name the actual validation error. The rejected function call is no longer replayed, which Gemini 3 refuses without its thought signature, and an assistant-final turn is no longer used, which Claude refuses. A cut-off answer is never kept.
+- **Explanations.** Concurrency rose from 4 to 8. When Gemini's client has already retried an overload, `explain` falls back instead of retrying it again.
+
+## Calmer project health (v3), local-run fixes and no publication history card — 2026-12-23
+
+- **Rubric `project-health-v3`** (proposed, see `docs/project-health-rubric.md`). Measures score
+  gradually instead of 100/50/0. A dimension is the mean of its measures, not the worst one. Small
+  samples and non-teaching weeks are skipped, and PRs merged is paced by teaching weeks. The web
+  app says "Watch" / "Needs attention" instead of "At risk" / "Off track".
+- **Fixes found in a full local run:**
+  - `automation.py` subsets `blame_ownership` before execution, so resources no longer conflict.
+  - Re-running `sow_documents` keeps `sow_files.uploaded_at` when the file is unchanged.
+  - `sow_fetch_integrity` checks a signals run against the pool's source proof.
+- **Web app.** The project page no longer shows the "Publication history" card.
+
 ## Source health and write guards — 2026-12-05
 
 - Pool preflight now stops on unhealthy upstream health/connection/protection errors with a
