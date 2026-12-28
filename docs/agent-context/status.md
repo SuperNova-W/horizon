@@ -2,6 +2,12 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
+
+- Yash decided that LLM signals and snapshots are generated only on the homelab. `.github/workflows/pipeline.yml` and `ci.yml` were deleted, so pull requests no longer run tests automatically. Run the commands in the README's Test section before merging.
+- `docs/github-actions.md` became [`docs/scheduled-pipeline.md`](../scheduled-pipeline.md).
+- `run-pipeline.sh` now blanks the source settings for the signals stage. Without that, signals preflight refused to start on the homelab. Checked on the server: preflight fails with the settings visible and passes with them blanked. A full scheduled run has not happened yet; the next is 2026-12-31.
+
 ## Snapshot calendar and the nightly homelab run — 2026-12-28
 
 - **Calendar.** The dashboard's "View portfolio as of" dropdown is now a month calendar (`webui/src/features/portfolio/SnapshotCalendar.tsx`). Only days with a published snapshot can be chosen, and it also shows on phones, where the dropdown was hidden. Days are read from the API's snapshot labels; if a label has no full date, the old dropdown is used.
