@@ -53,10 +53,9 @@ describe('Horizon data sources', () => {
     expect(screen.getByRole('link', { name: /Active Projects/ })).toHaveTextContent('6')
     const activity = screen.getByRole('region', { name: 'Activity snapshot' })
     expect(within(activity).getByText('26')).toBeInTheDocument()
-    const snapshots = screen.getByRole<HTMLSelectElement>('combobox', {
-      name: 'Portfolio snapshot',
-    })
-    await user.selectOptions(snapshots, snapshots.options[1]!.value)
+    await user.click(screen.getByRole('button', { name: /View portfolio as of/ }))
+    const calendar = screen.getByRole('dialog', { name: 'Choose a snapshot date' })
+    await user.click(within(calendar).getAllByRole('button', { pressed: false }).at(-1)!)
     expect(await within(activity).findByText('32')).toBeInTheDocument()
     const sidebar = screen.getByRole('complementary', { name: 'Workspace sidebar' })
     expect(within(sidebar).queryByLabelText(/account menu/i)).not.toBeInTheDocument()

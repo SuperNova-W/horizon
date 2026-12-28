@@ -16,6 +16,8 @@ import type { PortfolioProject, PortfolioStatus } from '../../api/contracts/prov
 import { useMockSource } from '../../api/data-source'
 import { PortfolioPulse, PublicationStack } from './portfolio-icons'
 import { PortfolioContext, usePortfolio } from './context'
+import { SnapshotCalendar } from './SnapshotCalendar'
+import { datedSnapshots } from './snapshot-dates'
 
 const labels = {
   all: 'All',
@@ -48,10 +50,22 @@ export function StatusBadge({ status }: { status: PortfolioStatus }) {
 
 export function SnapshotControl() {
   const portfolio = useContext(PortfolioContext)
-  const snapshots = portfolio?.query.data?.snapshots ?? []
+  const loaded = portfolio?.query.data?.snapshots
+  // Keep the last list while another snapshot loads, so the control does not blink.
+  const [snapshots, setSnapshots] = useState(loaded ?? [])
+  if (loaded?.length && loaded !== snapshots) setSnapshots(loaded)
+  const dated = datedSnapshots(snapshots)
+  if (portfolio && dated)
+    return (
+      <SnapshotCalendar
+        snapshots={dated}
+        value={portfolio.snapshotId}
+        onSelect={portfolio.selectSnapshot}
+      />
+    )
   return (
     <label className="snapshot-control">
-      View portfolio as of
+      <span className="snapshot-control-label">View portfolio as of</span>
       <select
         aria-label="Portfolio snapshot"
         disabled={!snapshots.length}
@@ -124,17 +138,26 @@ function Filters({ value, onChange }: { value: string; onChange: (value: Filter)
   )
 }
 
-/** Link to one project's published page, pinned to the snapshot being viewed. */
-function projectDetailLink(project: PortfolioProject, snapshotId: string) {
+/** Link to one project's page, pinned to the snapshot being viewed. */
+function projectDetailLink({ id, semester }: PortfolioProject, snapshotId: string) {
+  // The API leaves the semester blank for the current season, which the project page then resolves
+  // itself. Only the fictional demo has other semester names, and it selects by period.
+  const search: Record<string, string> = /^\w+-\d{4}$/.test(semester)
+    ? { season: semester, run: snapshotId }
+    : semester
+      ? { periodId: snapshotId }
+      : { run: snapshotId }
   return {
-    pathname: `/projects/${encodeURIComponent(project.id)}`,
-    search: /^\w+-\d{4}$/.test(project.semester)
-      ? new URLSearchParams({ season: project.semester, run: snapshotId }).toString()
-      : new URLSearchParams({ periodId: snapshotId }).toString(),
+    pathname: `/projects/${encodeURIComponent(id)}`,
+    search: new URLSearchParams(search).toString(),
   }
 }
 
-export function PortfolioDashboard({ projectHealthLinks = false }: { projectHealthLinks?: boolean }) {
+export function PortfolioDashboard({
+  projectHealthLinks = false,
+}: {
+  projectHealthLinks?: boolean
+}) {
   // The fictional demo keeps its separate project-health page; the published app filters here.
   const mock = useMockSource() || projectHealthLinks
   const [params] = useSearchParams()
@@ -142,7 +165,8 @@ export function PortfolioDashboard({ projectHealthLinks = false }: { projectHeal
   const data = query.data?.publication.state === 'missing' ? undefined : query.data
   const projects = data?.projects ?? []
   const requested = params.get('status')
-  const statusFilter = !mock && requested && requested !== 'all' && requested in labels ? requested : null
+  const statusFilter =
+    !mock && requested && requested !== 'all' && requested in labels ? requested : null
   const tileLink = (filter: string) =>
     mock
       ? `/project-health?status=${filter}`
@@ -179,7 +203,9 @@ export function PortfolioDashboard({ projectHealthLinks = false }: { projectHeal
       count: projects.filter((project) => project.status === 'insufficient').length,
     },
   ]
-  const shown = statusFilter ? projects.filter((project) => matches(project, statusFilter)) : projects
+  const shown = statusFilter
+    ? projects.filter((project) => matches(project, statusFilter))
+    : projects
   const companies = [...new Set(shown.map((project) => project.companyId))]
   return (
     <>
@@ -528,18 +554,7 @@ export function PortfolioProjects() {
                         <dd>Unavailable</dd>
                       </div>
                     </dl>
-                    <Link
-                      className="read-link"
-                      to={{
-                        pathname: `/projects/${encodeURIComponent(selected.id)}`,
-                        search: /^\w+-\d{4}$/.test(selected.semester)
-                          ? new URLSearchParams({
-                              season: selected.semester,
-                              run: snapshotId,
-                            }).toString()
-                          : new URLSearchParams({ periodId: snapshotId }).toString(),
-                      }}
-                    >
+                    <Link className="read-link" to={projectDetailLink(selected, snapshotId)}>
                       Inspect component evidence →
                     </Link>
                   </>

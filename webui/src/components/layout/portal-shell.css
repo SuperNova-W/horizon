@@ -181,7 +181,7 @@
 
   .portal-toolbar .portal-sidebar-trigger,
   .portal-sidebar,
-  .portal-toolbar .snapshot-control,
+  .portal-toolbar .snapshot-control-label,
   .portal-toolbar .connection-indicator {
     display: none;
   }

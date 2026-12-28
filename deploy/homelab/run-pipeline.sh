@@ -4,7 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 compose() { docker compose --profile jobs "$@"; }
-if ! compose run --rm pipeline pipeline.automation_schedule "$@" | tee /dev/stderr | grep -q "pipeline due: True"; then
+# Captured rather than piped through `tee /dev/stderr`: under systemd stderr is a socket that cannot be
+# reopened, so tee failed and every night looked like "not a pipeline day". A failing gate now fails the unit.
+gate=$(compose run --rm pipeline pipeline.automation_schedule "$@")
+echo "$gate"
+if [[ "$gate" != *"pipeline due: True"* ]]; then
   echo "Not a pipeline day."; exit 0
 fi
 set +e

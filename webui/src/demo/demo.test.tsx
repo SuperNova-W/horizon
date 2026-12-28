@@ -313,10 +313,8 @@ describe('Yash reference portfolio interactions', () => {
     await user.click(screen.getByRole('tab', { name: 'Overview' }))
     await user.keyboard('{End}')
     expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true')
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Portfolio snapshot' }),
-      healthPeriods[1]!.id,
-    )
+    await user.click(screen.getByRole('button', { name: /View portfolio as of/ }))
+    await user.click(screen.getByRole('button', { name: 'Monday, October 19, 2026' }))
     await waitFor(() =>
       expect(screen.getByRole('tabpanel')).toHaveTextContent('Historical trend analysis'),
     )

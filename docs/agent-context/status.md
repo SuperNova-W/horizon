@@ -2,6 +2,12 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Snapshot calendar and the nightly homelab run — 2026-12-28
+
+- **Calendar.** The dashboard's "View portfolio as of" dropdown is now a month calendar (`webui/src/features/portfolio/SnapshotCalendar.tsx`). Only days with a published snapshot can be chosen, and it also shows on phones, where the dropdown was hidden. Days are read from the API's snapshot labels; if a label has no full date, the old dropdown is used.
+- **Project links keep the chosen snapshot.** They used `periodId`, which the published project page ignores, so it always opened the latest run. They now pass `run`. Project pages also show dates in New York time, like the rankings.
+- **Nightly run.** `deploy/homelab/run-pipeline.sh` piped its calendar gate through `tee /dev/stderr`, which fails under systemd, so every night ended as "Not a pipeline day." with a success status. No scheduled homelab run had started before this fix. A failing gate now fails the unit.
+
 ## Direct commits count as SOW evidence — 2026-12-24
 
 Yash decided on 2026-12-24 that commits pushed straight to a repo count as evidence, the same way PRs do. The trigger was one project whose repos have no PRs, only direct commits, and which showed 0 of 14 tasks done.

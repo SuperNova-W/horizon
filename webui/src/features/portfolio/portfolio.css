@@ -597,3 +597,117 @@
     gap: 0.65rem;
   }
 }
+
+.snapshot-calendar {
+  position: relative;
+}
+.snapshot-calendar-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.snapshot-calendar-trigger:hover {
+  background: var(--surface-hover);
+}
+.snapshot-calendar-trigger small {
+  color: var(--text-muted);
+}
+.snapshot-calendar-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: min(19rem, calc(100vw - 24px));
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+}
+.snapshot-calendar-month,
+.snapshot-calendar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.snapshot-calendar-month strong {
+  font-size: 14px;
+}
+.snapshot-calendar-panel button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.snapshot-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+.snapshot-calendar-grid > * {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.snapshot-calendar-grid > span {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+.snapshot-calendar-grid > .snapshot-calendar-weekday {
+  min-height: 24px;
+  font-size: 11px;
+  opacity: 1;
+}
+.snapshot-calendar-grid > button {
+  background: var(--accent-surface);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  font-weight: 700;
+}
+.snapshot-calendar-grid > button:hover {
+  border-color: var(--accent-text);
+}
+.snapshot-calendar-grid > button[aria-pressed='true'] {
+  background: var(--horizon-accent);
+  color: var(--on-accent);
+}
+.snapshot-calendar-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 760px) {
+  .portal-toolbar .snapshot-control {
+    flex: 0 1 auto;
+    flex-direction: row;
+  }
+  /* Anchor the panel to the toolbar so it cannot run off a narrow screen. */
+  .portal-toolbar .snapshot-calendar {
+    position: static;
+  }
+  .snapshot-calendar-panel {
+    right: 12px;
+  }
+  .snapshot-calendar-trigger small {
+    display: none;
+  }
+  .snapshot-calendar-trigger,
+  .snapshot-calendar-grid > button {
+    min-height: 44px;
+  }
+}

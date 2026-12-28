@@ -1,13 +1,13 @@
 import type { ProjectMeta } from '../../api/contracts/projects'
-import { shortDate } from '../../format'
+import { clubDate } from '../rankings/display'
 
 export function Freshness({ meta }: { meta: ProjectMeta }) {
   return (
     <p>
       {meta.stale && 'Stale · '}
-      Published <time dateTime={meta.publishedAt}>{shortDate.format(new Date(meta.publishedAt))}</time>
+      Published <time dateTime={meta.publishedAt}>{clubDate(meta.publishedAt)}</time>
       {' · Data as of '}
-      <time dateTime={meta.asOf}>{shortDate.format(new Date(meta.asOf))}</time>
+      <time dateTime={meta.asOf}>{clubDate(meta.asOf)}</time>
     </p>
   )
 }
