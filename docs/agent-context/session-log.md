@@ -3,6 +3,19 @@
 What was done, in order, and why. Newest last. Add to it when you make a decision or hit
 something surprising.
 
+## 2026-12-05: pool source health and write guards
+
+- Added a distinct unhealthy-upstream preflight result and fail-fast source checks. Authentik health
+  endpoint failures, source connection failures and protection aborts skip before source work;
+  401/403 and configuration errors remain ordinary failures. Mid-pool protection aborts print a
+  stop line and remain nonzero.
+- Routed Gitea shared pagination through `safe_http`; the existing source/storage design stages
+  complete inputs before its one-transaction asset writer. Project/SOW deletion decisions depend
+  on completed successful listings or exports, and repository run completion stays last.
+- GitHub Actions turns only pool exit 78 into a successful job output `skipped=true`, which prevents
+  the downstream signals job from running. No real source service or database was contacted.
+- Fakes-only checks: full suite 692 passed / 70 skipped; Ruff and workflow YAML parsing passed.
+
 ## 2026-11-08: specs rewrite
 
 - All 41 feature specs (T1.1 to T7.D) were rewritten with Yash so each can be handed to an
@@ -78,3 +91,13 @@ something surprising.
 - One context per canonical person; filter/page changes retain visible selected contexts, season/publication changes clear them, context replacement is explicit. No persisted selections or contact details.
 - Explicit UUID survives omitted-season default; invalid numeric minima visibly block candidate reads and export. CSV uses original published scores/ranks/date and six columns with formula neutralization.
 - Master/Sol each verified75 API and197 UI tests plus all required gates; original native desktop/mobile/download evidence and actual retained ranking-publisher read passed. Feature acceptance does not close complete weekly/generated-type/live-schema gates.
+## 2026-12-04: Authentik scheduled roster and database SOW imports
+
+- The scheduled pipeline now accepts `peopleportal` and `authentik`; GitHub Actions defaults to
+  the repository variable value or `authentik`. Preflight labels and checks the chosen export
+  source, and does not invoke People Portal in Authentik mode.
+- Added private additive `horizon_projects.sow_files` storage and `scripts/upload_sows.py`. The
+  Authentik resource reads that table when no local `HORIZON_SOW_DIR` override is configured;
+  missing/unreadable/empty-season SOW sources raise `SowSourceUnavailable`.
+- Focused tests: 42 passed. Full non-DB suite: 633 passed, 66 skipped. DB integration tests were
+  skipped because `TEST_POSTGRES_URL` was unset. No live database operation or upload was run.

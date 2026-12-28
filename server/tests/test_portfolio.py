@@ -58,3 +58,20 @@ def test_weekly_change_states():
     assert weekly_change_lines(first_week) == ([], "no_baseline")
     quiet = [_change("p1", "X", "baseline", "Compared.", 90, False)]
     assert weekly_change_lines(quiet) == ([], "computed")
+
+
+def test_snapshot_options_list_every_season_run_newest_first():
+    from datetime import datetime, timezone
+    from app.portfolio import snapshot_options
+    dec23 = datetime(2026, 12, 24, 2, 27, tzinfo=timezone.utc)
+    dec24 = datetime(2026, 12, 24, 21, 14, tzinfo=timezone.utc)
+    rows = [{"run_id": "b", "published_at": dec24}, {"run_id": "a", "published_at": dec23}]
+    assert snapshot_options(rows, "a", dec23) == [
+        {"id": "b", "label": "Latest Dec 24, 2026"},
+        {"id": "a", "label": "Published Dec 23, 2026"},
+    ]
+    same_day = [{"run_id": "c", "published_at": datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc)}, *rows]
+    assert [o["label"] for o in snapshot_options(same_day, "a", dec23)][:2] == [
+        "Latest Dec 24, 2026 6:00 PM ET", "Published Dec 24, 2026 4:14 PM ET"]
+    # A failed list read still offers the run being shown.
+    assert snapshot_options([], "a", dec23) == [{"id": "a", "label": "Latest Dec 23, 2026"}]

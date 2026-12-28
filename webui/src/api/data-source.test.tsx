@@ -63,9 +63,7 @@ describe('Horizon data sources', () => {
     expect(within(sidebar).queryByRole('button', { name: /sign out/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Dismiss preview notice' }))
     expect(screen.queryByText('Demo data')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: 'Insights' }))
-    expect(await screen.findByRole('table', { name: 'Portfolio comparison' })).toBeInTheDocument()
-    expect(screen.queryByText('Demo data')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Insights' })).not.toBeInTheDocument()
   })
 
   it('marks the demo shell and validates fixtures through the real response parsers', async () => {

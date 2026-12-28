@@ -44,7 +44,7 @@ export function DemoToolbar() {
   )
 }
 export function Dashboard() {
-  return <PortfolioDashboard />
+  return <PortfolioDashboard projectHealthLinks />
 }
 export function Rankings() {
   return <ReadRankingsPage registry={useDemo().registry} scoreMaximum={100} />
@@ -117,7 +117,7 @@ export function createDemoExperience(ready: () => boolean): AppExperience {
               <Dashboard />
             ) : route.path === '/rankings' ? (
               <Rankings />
-            ) : ['/projects', '/project-health'].includes(route.path) ? (
+            ) : route.path === '/project-health' ? (
               <Projects />
             ) : (
               route.element

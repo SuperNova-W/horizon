@@ -1182,6 +1182,15 @@ horizon_projects.sow_task_overrides (      -- written by leads/exec through T6.7
    - `owner_pks`: union of `author_pk` of matched merged PRs and resolved `authentik_user_pk` of their commits.
    - The latest `sow_task_overrides` row for a task replaces completion/owners and records it in `rationale`.
 4. Assets `sow_task_matches` and `sow_task_status`, each writing all of the run's rows in one transaction. Publishing, and the run's final status, is handled by T5.8.
+5. Judgment cache (deliberate deviation, 2026-12-24): `horizon_projects.sow_match_judgments` stores each validated (task, evidence item) judgment, including "not linked" answers.
+   - **Key.** The prompt version plus a SHA-256 of the prompt and tool schema, the task content (key, title, description, acceptance criteria, due date), and the evidence item. An evidence item is `evidence_kind`, `evidence_id` and a content hash; for a PR, that is org/repo/number plus title, body and commit messages. The key does not include the answering model, which is recorded on the row.
+   - **What gets judged.** Only PRs with an unjudged pair are sent, with the full task list, and only their unjudged pairs are stored. Unchanged inputs therefore give identical links with no model call. A prompt change re-judges everything.
+   - **Completion.** Completion is derived, not taken from the model. `done` needs a high-confidence matched PR merged as of the run; `partial` means any other matched PR is merged or open; otherwise the task is `not_done`. An open PR that merges later turns its task done without a new model call.
+6. Direct commits as evidence (deliberate deviation, 2026-12-24). Some teams push straight to the default branch without PRs.
+   - **Which commits count.** A single-parent commit on the default branch, inside the project's work window, at or before `as_of`. It must not be in `pr_linked_commit_messages`, and its subject must not name one of the repo's PR numbers.
+   - **Matching.** These commits are matched by a separate prompt (`prompts/sow_commit_match_v1.md`, tool `sow_commit_match`) and cached as `evidence_kind='commit'`, with evidence id `org/repo@sha`.
+   - **Storage.** Links go to `horizon_projects.sow_task_commit_matches`.
+   - **Completion.** A linked commit counts as a merged PR: `merged_at` = `committed_at`, and its author is the owner.
 
 #### Done when
 - Unit tests for every deterministic rule above, including overrides and overdue.

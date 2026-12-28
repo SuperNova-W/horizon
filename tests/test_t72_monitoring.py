@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from dagster import Backoff, AssetKey, DagsterEvent, DagsterEventType, DagsterInstance, build_run_status_sensor_context, job, op
+from dagster import AssetKey, DagsterEvent, DagsterEventType, DagsterInstance, build_run_status_sensor_context, job, op
 
 from pipeline.monitoring import (
     SOURCE_RETRY_POLICY,
@@ -21,10 +21,8 @@ from pipeline.sensors import horizon_run_failure_sensor, horizon_logical_failure
 AS_OF = datetime(2026, 11, 14, tzinfo=timezone.utc)
 
 
-def test_source_retry_policy_is_three_exponential_attempts():
-    assert SOURCE_RETRY_POLICY.max_retries == 3
-    assert SOURCE_RETRY_POLICY.delay == 30
-    assert SOURCE_RETRY_POLICY.backoff == Backoff.EXPONENTIAL
+def test_source_retry_policy_is_disabled_to_avoid_repeating_source_load():
+    assert SOURCE_RETRY_POLICY is None
     asset_defs = defs.get_repository_def().assets_defs_by_key
     network_assets = (
         AssetKey(["horizon_gt_features", "gitea_repository"]), AssetKey(["horizon_gt_features", "authentik_users"]),
@@ -361,3 +359,44 @@ def test_sensor_is_registered_without_activating_a_webhook():
     ):
         assert any(key.name == name for key in checks)
     assert horizon_logical_failure_sensor in repo.sensor_defs
+
+
+def test_sow_freshness_check_ignores_superseded_documents():
+    """Superseded (is_current=false) SOW rows from an old source must not make the season stale."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from pipeline.checks import sow_source_contract_freshness
+
+    now = datetime(2026, 12, 7, 4, tzinfo=timezone.utc)
+    queries: list[str] = []
+
+    class _Result:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def fetchone(self):
+            return self.rows[0]
+
+        def fetchall(self):
+            return self.rows
+
+    class _Connection:
+        def execute(self, sql, params=None):
+            queries.append(sql)
+            if "to_regclass" in sql:
+                return _Result([(True,)])
+            assert "is_current" in sql
+            return _Result([("sow-database-1", "p1", "FALL", 2026, now - timedelta(minutes=5))])
+
+    class _Postgres:
+        @contextmanager
+        def connect(self):
+            yield _Connection()
+
+    context = SimpleNamespace(run=SimpleNamespace(tags={"horizon/as_of": now.isoformat()}))
+    result = sow_source_contract_freshness.node_def.compute_fn.decorated_fn(
+        context, {}, SimpleNamespace(season_type="FALL", season_year=2026, projects=[]), _Postgres(),
+    )
+    assert result.passed
+    assert any("is_current" in sql for sql in queries)

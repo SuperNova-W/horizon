@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
+from ..llm import thinking
+
 
 PROMPT_VERSION = "sow-findings-v2"  # v2 (2026-12-03): summaries name tasks by title, never by key
 PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_findings_v2.md"
@@ -141,7 +143,7 @@ def structured_call(client: Any, *, model: str, messages: list[dict[str, str]], 
     """Make one provider attempt; caller owns the two-attempt total budget."""
     response = client.messages.create(model=model, max_tokens=2048, system=system,
         messages=messages, tools=[tool_spec()],
-        tool_choice={"type": "tool", "name": "record_sow_findings"})
+        tool_choice={"type": "tool", "name": "record_sow_findings"}, **thinking(client, "low"))
     blocks = getattr(response, "content", [])
     return next((block.input for block in blocks
                  if getattr(block, "type", None) == "tool_use"

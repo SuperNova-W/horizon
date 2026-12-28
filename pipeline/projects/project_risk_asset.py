@@ -23,7 +23,7 @@ def frozen_timeline_task_facts(connection, project_run: ProjectRun) -> list[list
         FROM horizon_projects.sow_tasks t JOIN horizon_projects.sow_breakdowns b USING(breakdown_id)
         JOIN horizon_projects.sow_documents d USING(sow_id)
         WHERE d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
-          AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+          AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s) AND b.status='complete'
         ORDER BY t.project_pk,t.sort_order,t.task_key""",
         (project_run.as_of,project_run.season_type,project_run.season_year,SOW_BREAKDOWN_PROMPT_VERSION)).fetchall()
     return [[str(task_id),project_pk,milestone,due_date_source,source_ref,sort_order]

@@ -73,3 +73,15 @@ def test_secrets_stay_out_of_the_repr():
     rendered = repr(PipelineSettings(HORIZON_GITEA_API_TOKEN="s3cret"))
 
     assert "s3cret" not in rendered
+
+
+def test_safe_http_and_clone_defaults_are_exposed():
+    settings = PipelineSettings(_env_file=None)
+    assert settings.authentik_min_interval_seconds == 1.0
+    assert settings.gitea_min_interval_seconds == 0.5
+    assert settings.authentik_max_requests == 300
+    assert settings.gitea_max_requests == 20_000
+    assert settings.http_abort_latency_seconds == 10.0
+    assert settings.http_request_timeout_seconds == 30.0
+    assert settings.http_max_pages == 500
+    assert settings.git_clone_min_interval_seconds == 5.0

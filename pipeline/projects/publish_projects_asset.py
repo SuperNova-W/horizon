@@ -319,7 +319,7 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                     FROM horizon_projects.sow_tasks t JOIN horizon_projects.sow_task_status s USING(task_id)
                     JOIN horizon_projects.sow_breakdowns b USING(breakdown_id) JOIN horizon_projects.sow_documents d USING(sow_id)
                     WHERE s.run_id=%s AND t.project_pk=%s AND d.is_current AND d.uploaded_at<=%s
-                      AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+                      AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s) AND b.status='complete'
                     ORDER BY t.due_date NULLS LAST,t.sort_order,t.task_key""",(project_run.run_id,pk,run[2],SOW_BREAKDOWN_PROMPT_VERSION)).fetchall()
                 owner_ids=sorted({owner for r in task_rows for owner in (r[13] or [])})
                 owner_names={owner:(display or username) for owner,display,username in connection.execute("SELECT authentik_user_pk,display_name,username FROM horizon_gt_features.project_members WHERE project_pk=%s AND authentik_user_pk=ANY(%s)",(pk,owner_ids)).fetchall()} if owner_ids else {}

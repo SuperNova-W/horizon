@@ -76,7 +76,7 @@ def test_an_invalid_answer_is_retried_once_then_falls_back():
     result = explanations.explain(client, "m", _input())
     assert len(client.calls) == 2
     assert result["generated"] is False and result["model"] == explanations.FALLBACK_MODEL
-    assert "Overall score 61.2" in result["summary"]
+    assert "Overall score 61 out of 100" in result["summary"]
     assert set(result["bucket_notes"]) == set(BUCKETS)
     assert result["data_gaps"] == ["Verified task completion: no owned tasks"]
 
@@ -107,7 +107,7 @@ def test_fallback_for_an_unranked_member():
     data["buckets"]["delivery"]["score"] = None
     result = explanations.fallback(data)
     assert result["summary"].startswith("No overall score: the status is insufficient data.")
-    assert result["bucket_notes"]["delivery"] == "No score: none of its metrics has data."
+    assert result["bucket_notes"]["delivery"] == "No score yet: none of its measures has data."
 
 
 @pytest.mark.parametrize("words", [120])

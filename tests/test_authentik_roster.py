@@ -7,7 +7,7 @@ import pytest
 from pipeline.authentik_roster import (AuthentikRosterClient, build_roster, normalize_role,
                                        subteam_context)
 from pipeline.config import PipelineSettings
-from pipeline.resources import PeoplePortalClient, build_resources
+from pipeline.resources import PeoplePortalClient, SowSourceUnavailable, build_resources
 
 PROJECT = {"pk": "p1", "name": "IonQFALL2026",
            "attributes": {"seasonType": "FALL", "seasonYear": 2026, "friendlyName": "IonQ",
@@ -68,6 +68,8 @@ def test_member_without_title_is_unknown_not_dropped():
 
 
 def test_get_projects_reads_authentik_and_validates_like_people_portal(monkeypatch):
+    from pipeline.authentik_roster import clear_authentik_project_cache
+    clear_authentik_project_cache()
     lead = _user(7, "lena", {"lead": "Technical Lead"})
     groups = {
         "list": {"results": [
@@ -84,7 +86,9 @@ def test_get_projects_reads_authentik_and_validates_like_people_portal(monkeypat
         "lead": {"pk": "lead", "name": "IonQLeadershipFALL2026", "users_obj": [lead], "children_obj": []},
     }
 
+    requests = []
     def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
         assert request.headers["Authorization"] == "Bearer tok"
         path = request.url.path.rstrip("/").split("/")[-1]
         return httpx.Response(200, json=groups["list" if path == "groups" else path])
@@ -92,17 +96,35 @@ def test_get_projects_reads_authentik_and_validates_like_people_portal(monkeypat
     transport = httpx.MockTransport(handler)
     real_client = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda **kw: real_client(transport=transport, **kw))
-    sources = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="tok").get_projects("FALL", 2026)
+    client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="tok")
+    sources = client.get_projects("FALL", 2026)
+    assert client.get_projects("FALL", 2026) is sources
+    assert len(requests) == 4
+    assert requests[0].url.params["page_size"] == "50"
     assert [p.project_pk for p in sources.projects] == ["p1"]
     assert sources.projects[0].gitea_org == "IonQFALL2026"
     assert [(m.authentik_user_pk, m.roles) for m in sources.members] == [("7", ("tech_lead",))]
     assert sources.role_mapping_version.startswith("authentik-direct")
 
 
-def test_sow_and_survey_are_valid_empty_exports():
+def test_missing_sow_source_is_unavailable_but_survey_is_valid_empty():
     client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="tok")
-    assert client.get_sows("FALL", 2026) == []
+    with pytest.raises(SowSourceUnavailable):
+        client.get_sows("FALL", 2026)
     assert client.get_survey_responses("FALL", 2026) == {"surveyVersion": "not-deployed", "rounds": [], "responses": []}
+
+
+def test_unreadable_database_sow_source_is_unavailable(monkeypatch):
+    import psycopg
+    from pipeline import authentik_roster
+    from pipeline.project_sources import ProjectRow, ProjectSources
+    project = ProjectRow("p1", "FALL", 2026, "IonQFALL2026", "IonQFALL2026", "IonQ", None, None, False)
+    monkeypatch.setitem(authentik_roster._PROJECTS_BY_SEASON, ("FALL", 2026),
+                        ProjectSources("FALL", 2026, "v", [project], [], datetime.now(timezone.utc)))
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("db down")))
+    client = AuthentikRosterClient(authentik_url="https://auth.test", authentik_token="t", database_url="configured")
+    with pytest.raises(SowSourceUnavailable):
+        client.get_sows("FALL", 2026)
 
 
 def test_build_resources_selects_the_roster_source():

@@ -9,7 +9,9 @@ from .analysis_contracts import ProjectRiskSnapshot, SowFindingsSnapshot, canoni
 from .assets import ProjectRun, _selected_tasks
 from ..health_rubric import (RUBRIC_VERSION, RUBRIC_VERSIONS, TRAILING_WEEKS, combine_dimensions, compute_delivery,
                             compute_flow, compute_ownership, compute_quality, compute_risk,
-                            latest_complete_week_anchor, trailing_window_inputs, WEIGHTS)
+                            latest_complete_week_anchor, quiet_period_reason, teaching_days_between,
+                            trailing_window_inputs, WEIGHTS)
+from ..academic_calendar import semester as academic_semester
 from .read_models import ProjectDetailDocument
 from .run_metrics import NEW_YORK
 from .sow_breakdown import PROMPT_VERSION as SOW_BREAKDOWN_PROMPT_VERSION
@@ -22,7 +24,7 @@ from .project_risk_asset import (frozen_timeline_task_facts, latest_asof_overrid
             "project_risk_flags":AssetIn(["horizon_projects","project_risk_flags"]),
             "sow_findings":AssetIn(["horizon_projects","sow_findings"])},
        group_name="14_project_health",kinds={"python","postgres"},owners=["team:innovateshah"],
-       tags={"spec":"T5.8"},description="Computes project health (rubric project-health-v2) from the run snapshot, risk findings, and prior public project state.",
+       tags={"spec":"T5.8"},description=f"Computes project health (rubric {RUBRIC_VERSION}) from the run snapshot, risk findings, and prior public project state.",
        metadata={"table":"horizon_projects.project_health","privacy":"private"})
 def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_risk_flags:ProjectRiskSnapshot,
                    sow_findings:SowFindingsSnapshot,postgres:PostgresResource)->int:
@@ -124,6 +126,13 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
         for pk,week,key,value,reason in metrics: by_metric[(pk,week,key)]=(value,reason)
         # v2: Flow and Quality read the trailing complete weeks (newest first), with each week's counts.
         window_weeks=[r[0] for r in flow_week_rows[:TRAILING_WEEKS]]
+        # v3: activity is judged against teaching days. The Flow window is the trailing weeks;
+        # the active-engineer window is the 14 days the ownership metric counts activity in.
+        term=academic_semester(run[0],run[1])
+        flow_start,flow_end=(min(window_weeks),max(window_weeks)+timedelta(days=6)) if window_weeks else (None,None)
+        flow_teaching_days=(teaching_days_between(term,flow_start,flow_end)[0] if term and window_weeks else None)
+        flow_quiet=quiet_period_reason(term,flow_start,flow_end) if window_weeks else None
+        activity_quiet=quiet_period_reason(term,today-timedelta(days=13),today)
         metric_evidence={(pk,week,key):ev for pk,week,key,ev in connection.execute("""SELECT project_pk,week_start,metric_key,evidence
             FROM horizon_projects.project_metrics WHERE run_id=%s AND week_start=ANY(%s)""",
             (project_run.run_id,window_weeks)).fetchall()} if window_weeks else {}
@@ -133,7 +142,7 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             FROM horizon_projects.sow_task_status s JOIN horizon_projects.sow_tasks t USING(task_id)
             JOIN horizon_projects.sow_breakdowns b USING(breakdown_id) JOIN horizon_projects.sow_documents d USING(sow_id)
             WHERE s.run_id=%s AND d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
-              AND b.sha256=d.sha256 AND b.prompt_version=%s AND b.status='complete'
+              AND b.sha256=d.sha256 AND b.prompt_version=horizon_projects.breakdown_prompt_version(d.season_type,d.season_year,%s) AND b.status='complete'
             ORDER BY t.project_pk,t.due_date NULLS LAST,t.sort_order""",
             (project_run.run_id,project_run.as_of,run[0],run[1],SOW_BREAKDOWN_PROMPT_VERSION)).fetchall()
         task_by_project={pk:[] for pk,_,_,_ in projects}
@@ -154,20 +163,21 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             due_tasks=[{**t,"today":today} for t in task_by_project.get(pk,[])]
             delivery=compute_delivery(tasks=due_tasks,has_sow=(pk not in no_sow_projects))
             f=trailing_window_inputs(window_weeks,lambda week,key,pk=pk:(
-                (by_metric[(pk,week,key)][0],metric_evidence.get((pk,week,key))) if (pk,week,key) in by_metric else None))
+                (by_metric[(pk,week,key)][0],metric_evidence.get((pk,week,key))) if (pk,week,key) in by_metric else None),
+                teaching_days=flow_teaching_days)
             own_week=today-timedelta(days=today.weekday())
             own={key:project_metrics.get((own_week,key)) for key in ("active_contributors","team_size_engineering","active_engineers","top_owner_share","former_member_line_share")}
             project_repo_slugs={f"{r[1]}/{r[2]}" for r in repo_rows if r[0]==pk}
             no_code="no_repository" if not project_repo_slugs else None
             window_reason=no_code or ("no_reporting_week" if no_reporting_week else None)
             flow=compute_flow(values=f,prs_touched=f["prs_touched"],active_contributors=own["active_contributors"],
-                missing_reason=window_reason)
+                missing_reason=window_reason,quiet_reason=flow_quiet)
             quality=compute_quality(merged=f["merged_total"],approved_share=f["merged_prs_approved_share"],
                 changes_requested_share=f["changes_requested_share"],missing_reason=window_reason)
             complete=bool(project_repo_slugs) and all(slug in project_run.source_runs for slug in project_repo_slugs)
             ownership=compute_ownership(top_owner_share=own["top_owner_share"],former_member_line_share=own["former_member_line_share"],
                 active_engineers=own["active_engineers"],team_size_engineering=own["team_size_engineering"],
-                complete_source=complete,has_members=pk in members,missing_reason=no_code)
+                complete_source=complete,has_members=pk in members,missing_reason=no_code,quiet_reason=activity_quiet)
             baseline_doc=prior_docs.get(pk)
             prev_count=None
             if baseline_doc is not None:

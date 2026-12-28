@@ -1041,14 +1041,15 @@ class PostgresResource(ConfigurableResource):
             cursor.executemany(
                 """
                 INSERT INTO horizon_gt_features.project_repositories (
-                    project_pk, organization, repository, default_branch, retrieved_at
-                ) VALUES (%s, %s, %s, %s, %s)
+                    project_pk, organization, repository, default_branch, retrieved_at, source
+                ) VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (organization, repository) DO UPDATE SET
                     project_pk = EXCLUDED.project_pk,
                     default_branch = EXCLUDED.default_branch,
-                    retrieved_at = EXCLUDED.retrieved_at
+                    retrieved_at = EXCLUDED.retrieved_at,
+                    source = EXCLUDED.source
                 """,
-                [(r.project_pk, r.organization, r.repository, r.default_branch, at)
+                [(r.project_pk, r.organization, r.repository, r.default_branch, at, r.source)
                  for r in repositories],
             )
             cursor.executemany(

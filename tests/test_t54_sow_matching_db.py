@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -46,7 +46,8 @@ class _Portal:
 
 
 class _Messages:
-    def __init__(self, number, repo): self.number, self.repo, self.calls = number, repo, []
+    def __init__(self, number, repo, confidence="high"):
+        self.number, self.repo, self.calls, self.confidence = number, repo, [], confidence
     def create(self, **kwargs):
         self.calls.append(kwargs)
         name = kwargs["tools"][0]["name"]
@@ -62,7 +63,7 @@ class _Messages:
             tool = "sow_breakdown"
         else:
             value = {"matches":[{"task_key":"API-1","pr_number":self.number,"repository":self.repo,
-                     "confidence":"medium","reason":"PR title and merged commit implement the API."}],
+                     "confidence":self.confidence,"reason":"PR title and merged commit implement the API."}],
                      "completion":[{"task_key":"API-1","completion":"done",
                                      "rationale":"Merged implementation covers acceptance criteria."}]}
             tool = "sow_match"
@@ -200,6 +201,23 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
           FROM horizon_projects.sow_breakdowns WHERE sow_id=%s GROUP BY prompt_version ORDER BY prompt_version""",
           (sow_id,)).fetchall()
         assert generations==[("sow-breakdown-v1",1),(PROMPT_VERSION,1)]
+    # T5.4 judgment cache: the repeat run asked the model nothing and linked exactly the same pairs.
+    assert len([c for c in claude.messages.calls if c["tools"][0]["name"]=="sow_match"])==2
+    cached_match_event=next(event for event in cached_result.get_asset_materialization_events()
+                            if event.asset_key.to_user_string()=="horizon_projects/sow_task_matches")
+    cached_match_metadata=cached_match_event.event_specific_data.materialization.metadata
+    assert cached_match_metadata["model_calls"].value==0
+    assert cached_match_metadata["cache_hit_rate"].value==1.0
+    assert cached_match_metadata["cached_pairs"].value==302 and cached_match_metadata["judged_prs"].value==0
+    with psycopg.connect(url) as conn:
+        def run_links(rid):
+            return conn.execute("""SELECT task_id,organization,repository,pr_number,confidence,reason
+              FROM horizon_projects.sow_task_matches WHERE run_id=%s ORDER BY 1,2,3,4""",(rid,)).fetchall()
+        assert run_links(run_id)==run_links(cached_result.run_id) and len(run_links(run_id))==1
+        judgments=conn.execute("""SELECT count(*),count(*) FILTER (WHERE matched),array_agg(DISTINCT answered_model),
+            array_agg(DISTINCT evidence_kind),array_agg(DISTINCT judged_run_id)
+          FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s""",(f"{org}/{repo}#%",)).fetchone()
+        assert judgments==(302,1,["recorded-stub-model"],["pull_request"],[run_id])
     print(f"T5.3/T5.4 version cache: run={run_id}; v2_cached_run={cached_result.run_id}; "
           f"old_v1_retained=1; v2_task_keys=API-1,DOC-2; v2_second_run_model_calls=0")
     matching_payload=result.output_for_node("horizon_projects__sow_task_matches")
@@ -268,7 +286,8 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         assert counts==(2,1,2)
         print(f"T5.4 actual Dagster run={run_id}; parsed_tasks={counts[0]}, matches={counts[1]}, statuses={counts[2]}")
         status=conn.execute("SELECT completion,completion_value,timeline_status,evidence_state,completed_at,owner_pks FROM horizon_projects.sow_task_status s JOIN horizon_projects.sow_tasks t USING(task_id) WHERE s.run_id=%s AND t.project_pk=%s AND t.task_key='API-1'",(run_id,project_pk)).fetchone()
-        assert status==("done",1.0,"done","uncertain",as_of,["user-100"])
+        # Completion is derived: a high-confidence match merged as of the run makes the task done.
+        assert status==("done",1.0,"done","supported",as_of,["user-100"])
         unfinished=conn.execute("SELECT completion,timeline_status,evidence_state,owner_pks FROM horizon_projects.sow_task_status s JOIN horizon_projects.sow_tasks t USING(task_id) WHERE s.run_id=%s AND t.project_pk=%s AND t.task_key='DOC-2'",(run_id,project_pk)).fetchone()
         assert unfinished==("not_done","not_started","none",["user-100"])
         assert conn.execute("SELECT status FROM horizon_projects.project_runs WHERE run_id=%s",(run_id,)).fetchone()[0]=="running"
@@ -344,3 +363,105 @@ def test_actual_parsed_t53_tasks_feed_matches_and_status_transactionally():
         assert conn.execute("SELECT count(*) FROM horizon_projects.sow_task_status WHERE run_id=%s",(run_id,)).fetchone()[0]==selected_task_count
         assert conn.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND prompt_version='sow-breakdown-v1'",(sow_id,)).fetchone()[0]==1
         assert conn.execute("SELECT count(*) FROM horizon_projects.sow_breakdowns WHERE sow_id=%s AND prompt_version=%s",(sow_id,PROMPT_VERSION)).fetchone()[0]==1
+
+
+class _LinkMessages(_Messages):
+    """Breakdown as ``_Messages``; matching links fixed (PR number -> (task key, confidence)) pairs."""
+
+    def __init__(self, links, repo):
+        super().__init__(0, repo)
+        self.links = links
+
+    def create(self, **kwargs):
+        if kwargs["tools"][0]["name"] != "sow_match":
+            return super().create(**kwargs)
+        self.calls.append(kwargs)
+        shown = {p["number"] for p in json.loads(kwargs["messages"][0]["content"])["pull_requests"]}
+        value = {"matches": [{"task_key": key, "pr_number": number, "repository": self.repo, "confidence": confidence,
+                              "reason": f"PR {number} implements {key}."}
+                             for number, (key, confidence) in sorted(self.links.items()) if number in shown],
+                 "completion": []}
+        return SimpleNamespace(model="fallback-lite", content=[SimpleNamespace(type="tool_use", name="sow_match", input=value)])
+
+
+def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks():
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    validate_local_test_database(url)
+    PostgresResource(database_url=url).ensure_schema()
+    project_pk, repo = f"t54-cache-{uuid4()}", f"repo-{uuid4().hex[:8]}"
+    as_of = datetime(2026, 11, 14, 17, tzinfo=timezone.utc)
+    org, _ = _seed(url, project_pk, repo, 83, as_of)
+    content = _pdf("Section API: deliver dashboard @alex.")
+    sow_id = f"sow-{uuid4()}"
+    document = {"sow_id": sow_id, "project_pk": project_pk, "season_type": "FALL", "season_year": 2026,
+                "file_name": "synthetic.pdf", "content_type": "application/pdf",
+                "sha256": hashlib.sha256(content).hexdigest(), "size_bytes": len(content), "uploaded_by": "uploader",
+                "uploaded_at": as_of, "download_url": "https://download.fixture.invalid/source"}
+    with psycopg.connect(url) as conn:
+        conn.execute("""INSERT INTO horizon_projects.sow_documents
+          (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,uploaded_by_pk,
+           uploaded_at,retrieved_at,is_current)
+          VALUES (%s,%s,'FALL',2026,%s,'application/pdf',%s,'uploader',%s,%s,true)""",
+          (sow_id, project_pk, document["file_name"], document["sha256"], as_of, as_of))
+    claude = _Claude(0, repo)
+    # #83 (merged) is the API; #84 is open at the first run and merges before the second.
+    claude.messages = _LinkMessages({83: ("API-1", "high"), 84: ("DOC-2", "high"), 160: ("DOC-2", "low")}, repo)
+    resources = {"postgres": PostgresResource(database_url=url), "peopleportal": _Portal(document, content),
+                 "breakdown_client": claude}
+
+    def weekly(run_as_of):
+        run_config = {"ops": {"horizon_projects__sow_documents": {"config": {"season_type": "FALL", "season_year": 2026}},
+            "horizon_projects__project_run": {"config": {"season_type": "FALL", "season_year": 2026,
+                                                         "as_of": run_as_of.isoformat()}}}}
+        before = len([c for c in claude.messages.calls if c["tools"][0]["name"] == "sow_match"])
+        with DagsterInstance.ephemeral() as instance:
+            result = materialize(ASSETS, resources=resources, run_config=run_config, instance=instance,
+                                 raise_on_error=False)
+        assert result.success, result.all_events
+        calls = [c for c in claude.messages.calls if c["tools"][0]["name"] == "sow_match"][before:]
+        shown = [sorted(p["number"] for p in json.loads(c["messages"][0]["content"])["pull_requests"]) for c in calls]
+        with psycopg.connect(url) as conn:
+            rows = conn.execute("""SELECT t.task_key,m.pr_number,m.confidence,m.reason
+              FROM horizon_projects.sow_task_matches m JOIN horizon_projects.sow_tasks t USING (task_id)
+              WHERE m.run_id=%s AND t.project_pk=%s ORDER BY 1,2""", (result.run_id, project_pk)).fetchall()
+            status = dict(conn.execute("""SELECT t.task_key,s.completion FROM horizon_projects.sow_task_status s
+              JOIN horizon_projects.sow_tasks t USING (task_id) WHERE s.run_id=%s AND t.project_pk=%s""",
+              (result.run_id, project_pk)).fetchall())
+        return result, shown, rows, status
+
+    first, shown, first_rows, status = weekly(as_of)
+    assert [len(batch) for batch in shown] == [150, 1]
+    assert [(k, n, c) for k, n, c, _ in first_rows] == [("API-1", 83, "high"), ("DOC-2", 84, "high")]
+    assert status == {"API-1": "done", "DOC-2": "partial"}  # #84 is still open as of the first run
+    with psycopg.connect(url) as conn:
+        conn.execute("""INSERT INTO horizon_gt_features.gitea_pull_requests
+          (organization,repository,number,title,body,author_login,author_pk,state,merged,created_at,merged_at,closed_at,
+           base_branch,head_branch,html_url,retrieved_at)
+          VALUES (%s,%s,160,'Guide draft','docs','alex',NULL,'open',FALSE,TIMESTAMPTZ '2026-11-15 13:00:00+00',
+            NULL,NULL,'main','guide',%s,now())""", (org, repo, f"https://gitea.fixture.invalid/{org}/{repo}/pulls/160"))
+        stored = conn.execute("SELECT count(*) FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s",
+                              (f"{org}/{repo}#%",)).fetchone()[0]
+    assert stored == 302
+
+    # A week later: #85 and #160 are new, #83 gained a commit (content changed), #84 merged (state only).
+    second, shown, second_rows, status = weekly(as_of + timedelta(days=2))
+    assert shown == [[83, 85, 160]]
+    by_pair = {(k, n): (c, r) for k, n, c, r in second_rows}
+    assert by_pair[("DOC-2", 84)] == dict(((k, n), (c, r)) for k, n, c, r in first_rows)[("DOC-2", 84)]
+    assert set(by_pair) == {("API-1", 83), ("DOC-2", 84), ("DOC-2", 160)}
+    assert status == {"API-1": "done", "DOC-2": "done"}  # #84 merged: no model call needed
+    event = next(e for e in second.get_asset_materialization_events()
+                 if e.asset_key.to_user_string() == "horizon_projects/sow_task_matches")
+    metadata = event.event_specific_data.materialization.metadata
+    assert metadata["model_calls"].value == 1 and metadata["judged_prs"].value == 3
+    assert metadata["judged_pairs"].value == 6 and metadata["cached_pairs"].value == 302 - 2
+    with psycopg.connect(url) as conn:
+        answered = conn.execute("""SELECT judged_run_id,answered_model,requested_model,count(*)
+          FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s GROUP BY 1,2,3 ORDER BY 4 DESC""",
+          (f"{org}/{repo}#%",)).fetchall()
+    assert answered == [(first.run_id, "fallback-lite", "recorded-stub-model", 302),
+                        (second.run_id, "fallback-lite", "recorded-stub-model", 6)]
+
+    # Inputs unchanged since the second run: no call, identical links.
+    third, shown, third_rows, status = weekly(as_of + timedelta(days=2, hours=1))
+    assert shown == [] and third_rows == second_rows and status == {"API-1": "done", "DOC-2": "done"}

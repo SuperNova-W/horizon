@@ -27,6 +27,14 @@ PROVIDERS = ("anthropic", "gemini")
 DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash"}
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta"
 MAX_RATE_LIMIT_WAIT = 65.0  # seconds; a longer requested wait moves on to the next model
+THINKING_LEVELS = ("low", "medium", "high")
+MODEL_COOLDOWN_SECONDS = 300.0  # skip a model that just failed every attempt, so later calls go
+                                # straight to the fallback instead of re-waiting out its backoff
+_COOLDOWN_UNTIL: dict[str, float] = {}  # model -> time.monotonic() deadline, shared by all clients
+
+
+def reset_cooldowns() -> None:
+    _COOLDOWN_UNTIL.clear()  # Gemini 3 thinkingLevel; 3.8 Flash rejects "minimal"
 
 
 # --- errors (names match the Anthropic SDK so existing retry checks keep working) ---
@@ -77,6 +85,8 @@ class ToolUseBlock:
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    thoughts_tokens: int = 0  # Gemini thinking, billed as output and counted against max_tokens
+    cached_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -194,7 +204,8 @@ def _gemini_parts(content: Any) -> list[dict[str, Any]]:
 def gemini_request(*, max_tokens: int, system: Any = None, messages: Sequence[Mapping[str, Any]],
                    tools: Sequence[Mapping[str, Any]] | None = None,
                    tool_choice: Mapping[str, Any] | None = None,
-                   temperature: float | None = None) -> dict[str, Any]:
+                   temperature: float | None = None,
+                   thinking_level: str | None = None) -> dict[str, Any]:
     """Translate an Anthropic Messages request into a Gemini generateContent body."""
 
     contents = []
@@ -211,6 +222,12 @@ def gemini_request(*, max_tokens: int, system: Any = None, messages: Sequence[Ma
     body: dict[str, Any] = {"contents": contents, "generationConfig": {"maxOutputTokens": int(max_tokens)}}
     if temperature is not None:
         body["generationConfig"]["temperature"] = temperature
+    if thinking_level is not None:
+        if thinking_level not in THINKING_LEVELS:
+            raise ValueError(f"Gemini thinking_level must be one of {', '.join(THINKING_LEVELS)}.")
+        # Thinking tokens count against maxOutputTokens; without a level the model thinks at its
+        # default, which can starve a large tool call of output budget.
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking_level}
     if system:
         text = system if isinstance(system, str) else "\n\n".join(
             block.get("text", "") for block in system if isinstance(block, Mapping))
@@ -237,6 +254,7 @@ def gemini_request(*, max_tokens: int, system: Any = None, messages: Sequence[Ma
 
 
 _FINISH = {"STOP": "end_turn", "MAX_TOKENS": "max_tokens"}
+_MALFORMED = ("MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL")
 
 
 def gemini_message(payload: Mapping[str, Any], requested_model: str) -> Message:
@@ -258,11 +276,23 @@ def gemini_message(payload: Mapping[str, Any], requested_model: str) -> Message:
         elif "text" in part:
             blocks.append(TextBlock(text=part["text"]))
     finish = candidate.get("finishReason", "STOP")
-    stop = "tool_use" if any(block.type == "tool_use" for block in blocks) else _FINISH.get(finish, finish.lower())
+    if finish in _MALFORMED:
+        # The model tried to call the tool but produced arguments Gemini could not parse. It is a
+        # transient generation failure, retried like an empty answer.
+        raise APIStatusError(f"Gemini returned a malformed tool call ({finish}).", status_code=200,
+                             model=requested_model)
+    if finish == "MAX_TOKENS":
+        stop = "max_tokens"  # even with a function call present: its arguments may be cut short
+    elif any(block.type == "tool_use" for block in blocks):
+        stop = "tool_use"
+    else:
+        stop = _FINISH.get(finish, finish.lower())
     usage = payload.get("usageMetadata") or {}
     return Message(model=payload.get("modelVersion") or requested_model, content=blocks, stop_reason=stop,
                    usage=Usage(int(usage.get("promptTokenCount") or 0),
-                               int(usage.get("candidatesTokenCount") or 0)))
+                               int(usage.get("candidatesTokenCount") or 0),
+                               int(usage.get("thoughtsTokenCount") or 0),
+                               int(usage.get("cachedContentTokenCount") or 0)))
 
 
 def _retry_details(error: Mapping[str, Any]) -> tuple[float | None, bool]:
@@ -294,6 +324,32 @@ def _status_error(status: int, body: Any, model: str) -> LLMError:
     return APIStatusError(text, status_code=status, model=model)
 
 
+def _backoff(attempt: int) -> float:
+    """Exponential backoff with equal jitter: about 2-4 s, 4-8 s, 8-16 s, capped at 30 s."""
+
+    ceiling = min(30.0, 4.0 * 2 ** attempt)
+    return ceiling / 2 + random.uniform(0, ceiling / 2)
+
+
+def is_unavailable(error: BaseException) -> bool:
+    """Whether ``error`` means the provider could not answer now (overload, rate limit,
+    connection, an empty or malformed answer), as opposed to a request Horizon got wrong."""
+
+    status = getattr(error, "status_code", None)
+    name = type(error).__name__
+    if name in ("OverloadedError", "RateLimitError", "APIConnectionError", "APITimeoutError",
+                "InternalServerError"):
+        return True
+    return status in (200, 429, 500, 502, 503, 504, 529)
+
+
+def thinking(client: Any, level: str) -> dict[str, Any]:
+    """Extra ``messages.create`` arguments that set Gemini's thinking level; empty for other
+    providers, whose SDKs would reject the argument."""
+
+    return {"thinking_level": level} if isinstance(client, GeminiClient) else {}
+
+
 class _Messages:
     def __init__(self, client: "GeminiClient"):
         self._client = client
@@ -301,9 +357,9 @@ class _Messages:
     def create(self, *, model: str, max_tokens: int, messages: Sequence[Mapping[str, Any]],
                system: Any = None, tools: Sequence[Mapping[str, Any]] | None = None,
                tool_choice: Mapping[str, Any] | None = None, temperature: float | None = None,
-               **_ignored: Any) -> Message:
+               thinking_level: str | None = None, **_ignored: Any) -> Message:
         body = gemini_request(max_tokens=max_tokens, system=system, messages=messages, tools=tools,
-                              tool_choice=tool_choice, temperature=temperature)
+                              tool_choice=tool_choice, temperature=temperature, thinking_level=thinking_level)
         return self._client.generate(model, body)
 
 
@@ -316,7 +372,7 @@ class GeminiClient:
     """
 
     def __init__(self, api_key: str, *, fallback_models: Sequence[str] = (), timeout_seconds: float = 90.0,
-                 attempts_per_model: int = 3, base_url: str = GEMINI_API_URL,
+                 attempts_per_model: int = 4, base_url: str = GEMINI_API_URL,
                  sleep: Callable[[float], None] = time.sleep, transport: Any = None):
         key = (api_key or "").strip()
         if not key:
@@ -355,6 +411,9 @@ class GeminiClient:
         models = tuple(dict.fromkeys((model, *self._fallbacks)))
         last: LLMError | None = None
         for candidate in models:
+            if candidate != models[-1] and _COOLDOWN_UNTIL.get(candidate, 0.0) > time.monotonic():
+                continue  # it failed every attempt moments ago; the last model is always tried
+            exhausted = True
             for attempt in range(self._attempts):
                 try:
                     return self._post(candidate, body)
@@ -371,13 +430,16 @@ class GeminiClient:
                     if error.status_code == 200:
                         last = error  # an empty answer under load: retry, then fall back
                         if attempt + 1 < self._attempts:
-                            self._sleep(min(20.0, 2.0 * 2 ** attempt) + random.random())
+                            self._sleep(_backoff(attempt))
                         continue
                     if error.status_code == 404 and candidate != models[-1]:
                         last = error
+                        exhausted = False
                         break  # model retired or unknown; try the next one
                     raise
                 if attempt + 1 < self._attempts:
-                    self._sleep(min(20.0, 2.0 * 2 ** attempt) + random.random())
+                    self._sleep(_backoff(attempt))
+            if exhausted and candidate != models[-1]:
+                _COOLDOWN_UNTIL[candidate] = time.monotonic() + MODEL_COOLDOWN_SECONDS
         assert last is not None
         raise last

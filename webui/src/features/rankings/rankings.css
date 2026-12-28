@@ -225,35 +225,6 @@
   }
 }
 
-.ranking-group table {
-  table-layout: fixed;
-  min-width: 56rem;
-}
-.ranking-group th:nth-child(1) {
-  width: 6%;
-}
-.ranking-group th:nth-child(2) {
-  width: 16%;
-}
-.ranking-group th:nth-child(3) {
-  width: 14%;
-}
-.ranking-group th:nth-child(4) {
-  width: 10%;
-}
-.ranking-group th:nth-child(5) {
-  width: 12%;
-}
-.ranking-group th:nth-child(6) {
-  width: 10%;
-}
-.ranking-group th:nth-child(7) {
-  width: 15%;
-}
-.ranking-group th:nth-child(8) {
-  width: 17%;
-}
-
 .ranking-group :is(th, td) {
   padding-inline: clamp(0.6rem, 1.3vw, 1.25rem);
   vertical-align: middle;
@@ -280,7 +251,85 @@
   min-height: 2rem;
 }
 .rankings-shortlist-entry {
-  margin: 0 0 1rem;
+  margin-left: auto;
+  align-self: flex-end;
+}
+
+.ranking-group table {
+  table-layout: auto;
+  min-width: 44rem;
+}
+
+.ranking-group th:nth-child(1),
+.ranking-group td:nth-child(1) {
+  width: 3.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ranking-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.ranking-group-head small,
+.ranking-member small,
+.ranking-score small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.ranking-member,
+.ranking-score {
+  display: grid;
+  gap: 0.2rem;
+  justify-items: start;
+}
+
+.ranking-score .score-bar {
+  width: 7rem;
+}
+
+.bucket-score {
+  display: inline-block;
+  min-width: 2.4rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.4rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.bucket-score[data-tone='high'] {
+  color: var(--success);
+  background: var(--success-surface);
+}
+
+.bucket-score[data-tone='mid'] {
+  color: var(--foreground);
+  background: var(--muted, rgb(127 127 127 / 0.12));
+}
+
+.bucket-score[data-tone='low'] {
+  color: var(--warning);
+  background: var(--warning-surface);
+}
+
+.bucket-score[data-empty] {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.ranking-legend {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  margin-block: 0.5rem 1rem;
+}
+
+.ranking-legend span {
+  font-size: 0.75rem;
 }
 
 .shortlist-intro,
@@ -366,4 +415,159 @@
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.ranking-group :is(th, td):nth-child(n + 4) {
+  text-align: center;
+}
+
+/* Member page (2026-12-25 redesign) */
+.member-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem 2.5rem;
+}
+
+.member-hero-score .score-bar {
+  width: 12rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.member-hero-facts {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.member-hero-facts div {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.member-hero-facts dt {
+  color: var(--muted-foreground);
+  min-width: 3rem;
+}
+
+.member-hero-facts dd {
+  margin: 0;
+}
+
+.member-hero-note {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+  margin: 0;
+}
+
+.member-summary {
+  line-height: 1.6;
+  margin: 0;
+}
+
+.member-summary-source {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  margin: 0.5rem 0 0;
+}
+
+.member-gaps {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted-foreground);
+}
+
+.member-gaps strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.member-breakdown {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.member-bucket + .member-bucket {
+  border-top: 1px solid var(--border);
+  padding-top: 1.25rem;
+}
+
+.member-bucket header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.6rem;
+}
+
+.member-bucket h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.member-bucket header .score-bar {
+  width: 9rem;
+  margin-left: auto;
+}
+
+.member-bucket-weight,
+.member-bucket-missing {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.member-bucket-missing {
+  margin-left: auto;
+}
+
+.member-metric-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.member-metric-table :is(th, td) {
+  padding: 0.45rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--border);
+}
+
+.member-metric-table thead th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  font-size: 0.75rem;
+  border-top: 0;
+}
+
+.member-metric-table tbody th {
+  font-weight: 600;
+  width: 34%;
+}
+
+.member-metric-table tbody th small {
+  display: block;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-size: 0.72rem;
+}
+
+.member-metric-missing {
+  color: var(--muted-foreground);
+}
+
+.member-metric-table a {
+  color: var(--accent-text);
+}
+
+.member-metric-table .member-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

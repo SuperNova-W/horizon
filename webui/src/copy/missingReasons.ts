@@ -8,6 +8,12 @@ const missingReasons: Record<string, string> = {
   no_peer_ratings: 'No eligible peer ratings were recorded.',
   no_ratings: 'No eligible ratings were recorded.',
   missing_roster: 'Semester membership data was unavailable.',
+  group_too_small: 'Too few teammates had this data to compare against.',
+  no_owned_tasks: 'No SOW tasks are linked to this member yet.',
+  no_eligible_lines: 'No eligible lines of code were found.',
+  no_engineer_prs: 'No pull requests by engineers on this project.',
+  no_project_repositories: 'The project has no repository yet.',
+  no_resolved_git_identity: 'Their Git commits are not linked to their club account yet.',
 }
 
 export function explainMissing(reason: string) {
@@ -15,4 +21,11 @@ export function explainMissing(reason: string) {
     missingReasons[reason] ??
     (reason.includes('_') ? `Unavailable (${reason.replaceAll('_', ' ')}).` : reason)
   )
+}
+
+/** Turns a published gap such as "X is missing due to no_review_requests" into "X: <reason>". */
+export function explainDataGap(gap: string) {
+  const match = /^(.+?) is missing due to ([a-z_]+)\.?$/.exec(gap.trim())
+  if (!match) return { metric: null, reason: explainMissing(gap) }
+  return { metric: match[1]!, reason: explainMissing(match[2]!) }
 }

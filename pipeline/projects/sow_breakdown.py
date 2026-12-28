@@ -16,6 +16,18 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 # v4 (2026-12-03): detailed, week-sized tasks and at least one task due in every teaching week.
 PROMPT_VERSION = "sow-breakdown-v4"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_breakdown_v4.md"
+
+
+def prompt_path(version: str = PROMPT_VERSION) -> Path:
+    """The prompt file of a breakdown prompt version. Old versions stay on disk: a semester keeps
+    the version it was pinned to, so a SOW that arrives late is broken down the same way."""
+
+    if not re.fullmatch(r"sow-breakdown-v[0-9]+", version or ""):
+        raise ValueError(f"Unknown SOW breakdown prompt version {version!r}.")
+    path = Path(__file__).parent / "prompts" / (version.replace("-", "_") + ".md")
+    if not path.is_file():
+        raise ValueError(f"SOW breakdown prompt {version!r} has no prompt file.")
+    return path
 MAX_OUTPUT_TOKENS = 16384  # a detailed task every week is about 15 to 25 tasks
 MAX_SOW_BYTES = 15 * 1024 * 1024
 
@@ -209,8 +221,9 @@ def tool_spec() -> dict[str, Any]:
 
 def build_messages(*, file_name: str, content_type: str, content: bytes, project_name: str, window_start: date, window_end: date, today: date,
                    calendar: str | None = None, schedule_window: tuple[date, date] | None = None,
-                   weeks: list[tuple[date, date]] | None = None) -> tuple[str, list[dict[str, Any]]]:
-    instructions = PROMPT_PATH.read_text()
+                   weeks: list[tuple[date, date]] | None = None,
+                   prompt_version: str = PROMPT_VERSION) -> tuple[str, list[dict[str, Any]]]:
+    instructions = prompt_path(prompt_version).read_text()
     text = f"Project: {project_name}\nSemester window: {window_start} through {window_end}\nToday's date: {today}\n"
     if calendar and schedule_window:
         text += (f"\nUniversity of Maryland academic calendar:\n{calendar}\n"
@@ -250,7 +263,10 @@ def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], 
         block = next((item for item in blocks if getattr(item, "type", None) == "tool_use" and getattr(item, "name", None) == "sow_breakdown"), None)
         raw = block.input if block is not None else None
         result = None
-        if raw is None:
+        if getattr(response, "stop_reason", None) == "max_tokens":
+            # A cut-short call can still parse as a valid but incomplete plan; never keep it.
+            last_error = ValueError("The model's sow_breakdown answer was cut off at the output limit")
+        elif raw is None:
             last_error = ValueError("The model response omitted the required sow_breakdown tool result")
         else:
             try:
@@ -261,7 +277,12 @@ def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], 
             if schema_retries == 0:
                 raise ValueError("The model returned an invalid SOW breakdown after one retry.") from last_error
             schema_retries -= 1
-            messages = [*messages, {"role": "assistant", "content": "The prior structured result was invalid. Retry once and correct every schema and date error."}]
+            # A user turn that names the actual problem. An assistant-final turn is a prefill that
+            # current Claude models reject, and it never told the model what was wrong.
+            detail = str(last_error)[:1500]
+            messages = [*messages, {"role": "user", "content": (
+                "Your previous sow_breakdown result was rejected: " + detail
+                + "\nReturn the complete breakdown again with every schema and date error corrected.")}]
             continue
         empty = uncovered_weeks(result.tasks, term, pace_window) if term is not None and pace_window else []
         if not empty:
@@ -271,16 +292,15 @@ def structured_call(client: Any, *, model: str, messages: list[dict[str, Any]], 
                                    + ", ".join(f"{a:%b %d}" for a, _ in empty) + ".")
             return result, raw
         coverage_retries -= 1
-        tool_id = getattr(block, "id", None) or "sow_breakdown_1"
         feedback = (f"Not accepted: {len(empty)} teaching week(s) have no task due. Every teaching week needs at least "
                     f"one task with its recommended_due_date inside it; you returned {len(result.tasks)} task(s) for "
                     f"{len(teaching_weeks(term, pace_window))} weeks. Weeks without a task: "
                     + "; ".join(f"{a:%a %b %d} to {b:%a %b %d}" for a, b in empty)
                     + ". Return the complete breakdown again: split deliverables into their sequential steps and keep "
                       "every description and acceptance criterion detailed.")
-        messages = [*messages,
-                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_id, "name": "sow_breakdown", "input": raw}]},
-                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": True, "content": feedback}]}]
+        # Ask again from the original request plus the feedback, rather than replaying the rejected
+        # call: Gemini 3 rejects a replayed function call that lacks its thought signature.
+        messages = [*messages, {"role": "user", "content": feedback}]
 
 
 def _planned(tasks: list[Task], term: Any, window: tuple[date, date]) -> list[tuple[date | None, str, str | None]]:

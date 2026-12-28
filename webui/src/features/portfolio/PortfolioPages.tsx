@@ -124,11 +124,31 @@ function Filters({ value, onChange }: { value: string; onChange: (value: Filter)
   )
 }
 
-export function PortfolioDashboard() {
-  const filteredProjectsPath = useMockSource() ? '/project-health' : '/projects'
-  const { query } = usePortfolio()
+/** Link to one project's published page, pinned to the snapshot being viewed. */
+function projectDetailLink(project: PortfolioProject, snapshotId: string) {
+  return {
+    pathname: `/projects/${encodeURIComponent(project.id)}`,
+    search: /^\w+-\d{4}$/.test(project.semester)
+      ? new URLSearchParams({ season: project.semester, run: snapshotId }).toString()
+      : new URLSearchParams({ periodId: snapshotId }).toString(),
+  }
+}
+
+export function PortfolioDashboard({ projectHealthLinks = false }: { projectHealthLinks?: boolean }) {
+  // The fictional demo keeps its separate project-health page; the published app filters here.
+  const mock = useMockSource() || projectHealthLinks
+  const [params] = useSearchParams()
+  const { query, snapshotId } = usePortfolio()
   const data = query.data?.publication.state === 'missing' ? undefined : query.data
   const projects = data?.projects ?? []
+  const requested = params.get('status')
+  const statusFilter = !mock && requested && requested !== 'all' && requested in labels ? requested : null
+  const tileLink = (filter: string) =>
+    mock
+      ? `/project-health?status=${filter}`
+      : filter === 'all' || filter === statusFilter
+        ? '/dashboard'
+        : `/dashboard?status=${filter}`
   const summary = [
     {
       label: 'Active Projects',
@@ -159,7 +179,8 @@ export function PortfolioDashboard() {
       count: projects.filter((project) => project.status === 'insufficient').length,
     },
   ]
-  const companies = [...new Set(projects.map((project) => project.companyId))]
+  const shown = statusFilter ? projects.filter((project) => matches(project, statusFilter)) : projects
+  const companies = [...new Set(shown.map((project) => project.companyId))]
   return (
     <>
       <div className="outlook-hero">
@@ -176,8 +197,9 @@ export function PortfolioDashboard() {
         {summary.map(({ icon: Icon, ...item }) => (
           <Link
             key={item.filter}
-            to={`${filteredProjectsPath}?status=${item.filter}`}
+            to={tileLink(item.filter)}
             className="summary-tile"
+            aria-current={statusFilter === item.filter ? 'true' : undefined}
           >
             <span className="summary-tile-label">
               <Icon
@@ -190,9 +212,13 @@ export function PortfolioDashboard() {
             </span>
             <strong>{data ? item.count : '—'}</strong>
             <small>
-              {data
-                ? 'Across available companies · View projects →'
-                : 'Awaiting authorized publications'}
+              {!data
+                ? 'Awaiting authorized publications'
+                : mock
+                  ? 'Across available companies · View projects →'
+                  : statusFilter === item.filter
+                    ? 'Showing below · Show all'
+                    : 'Across available companies · Filter below'}
             </small>
           </Link>
         ))}
@@ -201,22 +227,36 @@ export function PortfolioDashboard() {
         <Card
           title="Portfolio health"
           icon={PortfolioPulse}
-          description="Companies grouped by published project status."
+          description={
+            statusFilter
+              ? `Showing ${labels[statusFilter as Filter]} companies.`
+              : 'Companies grouped by published project status.'
+          }
           action={
-            <Link className="button button-secondary" to="/projects">
-              View all projects →
-            </Link>
+            mock ? (
+              <Link className="button button-secondary" to="/project-health">
+                View all projects →
+              </Link>
+            ) : statusFilter ? (
+              <Link className="button button-secondary" to="/dashboard">
+                Show all
+              </Link>
+            ) : undefined
           }
         >
           <PortfolioState>
             <div className="company-overview-grid">
               {companies.map((id) => {
-                const group = projects.filter((project) => project.companyId === id)
+                const group = shown.filter((project) => project.companyId === id)
                 const first = group[0]!
                 return (
                   <Link
                     key={id}
-                    to={`${filteredProjectsPath}?company=${encodeURIComponent(id)}`}
+                    to={
+                      mock
+                        ? `/project-health?company=${encodeURIComponent(id)}`
+                        : projectDetailLink(first, snapshotId)
+                    }
                     className="company-overview"
                   >
                     <div>

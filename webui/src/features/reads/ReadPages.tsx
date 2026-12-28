@@ -439,7 +439,7 @@ export function ReadProjectDetailPage({ registry, scoreMaximum }: RegistryProps)
         title="Project detail"
         description="Health signals, evidence references, and reporting trends."
       />
-      <Link className="read-link" to="/projects">
+      <Link className="read-link" to="/project-health">
         ← All project health
       </Link>
       <Card

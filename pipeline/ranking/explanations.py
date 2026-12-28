@@ -24,15 +24,16 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from ..llm import GeminiClient, is_unavailable, thinking
 from .members import RankedMember
 from .read_models import StoredMetric, StoredScore, comparison_group_label
 from .rubric import RoleRubric
 
-PROMPT_VERSION = "explain-v1"
-PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v1.md"
+PROMPT_VERSION = "explain-v2"  # v2 (2026-12-25): plainer wording, rounded numbers, no raw codes
+PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v2.md"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 FALLBACK_MODEL = "deterministic-fallback"
-MAX_CONCURRENT = 4
+MAX_CONCURRENT = 8  # Gemini Flash's per-minute limits allow far more; 4 left the stage waiting
 TOOL_NAME = "member_explanation"
 _WORD = re.compile(r"\S+")
 
@@ -106,13 +107,13 @@ def fallback(data: Mapping[str, Any]) -> dict[str, Any]:
     if data["overall_score"] is None:
         headline = f"No overall score: the status is {data['status'].replace('_', ' ')}."
     else:
-        headline = f"Overall score {data['overall_score']:.1f}."
-    summary = (f"{headline} Compared with {data['comparison_group']} ({data['comparison_group_size']} people); "
-               f"coverage is {data['coverage']:.0%}. Missing data lowers coverage and is not low performance.")
+        headline = f"Overall score {data['overall_score']:.0f} out of 100."
+    summary = (f"{headline} Compared with {data['comparison_group']} ({data['comparison_group_size']} people), "
+               f"with data for {data['coverage']:.0%} of the rubric. Missing data is not counted as low performance.")
     notes, gaps = {}, []
     for key, bucket in data["buckets"].items():
-        notes[key] = (f"Bucket score {bucket['score']:.1f}." if bucket["score"] is not None
-                      else "No score: none of its metrics has data.")
+        notes[key] = (f"Scored {bucket['score']:.0f} out of 100." if bucket["score"] is not None
+                      else "No score yet: none of its measures has data.")
         for metric in bucket["metrics"]:
             if metric["missing_reason"]:
                 gaps.append(f"{metric['label']}: {metric['missing_reason'].replace('_', ' ')}")
@@ -146,7 +147,7 @@ def _ask(client, model: str, data: Mapping[str, Any]) -> tuple[ToolOutput, str]:
     response = client.messages.create(
         model=model, max_tokens=800, system=PROMPT_PATH.read_text(),
         messages=[{"role": "user", "content": json.dumps(data, sort_keys=True)}],
-        tools=[_tool(keys)], tool_choice={"type": "auto"},
+        tools=[_tool(keys)], tool_choice={"type": "auto"}, **thinking(client, "low"),
     )
     calls = [block for block in response.content
              if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == TOOL_NAME]
@@ -174,12 +175,17 @@ def explain(
 
     if client is None:
         return fallback(data)
+    # GeminiClient already retried overloads and short rate limits and fell back across models;
+    # retrying its final error again here multiplied one member into dozens of HTTP attempts.
+    retried_by_client = isinstance(client, GeminiClient)
     tries, waits = 0, 0
     while tries < 2:
         try:
             output, used_model = _ask(client, model, data)
             return {**output.model_dump(), "model": used_model, "generated": True}
         except Exception as error:  # noqa: BLE001 -- any failure falls back
+            if retried_by_client and is_unavailable(error):
+                break
             if _is_rate_limit(error) and waits < rate_limit_retries:
                 waits += 1
                 sleep(min(30.0, 2 ** waits) + random.random())
@@ -189,7 +195,7 @@ def explain(
 
 
 def explain_all(client, model: str, inputs: Sequence[Mapping[str, Any]], **options) -> list[dict[str, Any]]:
-    """Explanations in input order, with at most four requests in flight."""
+    """Explanations in input order, with at most ``MAX_CONCURRENT`` requests in flight."""
 
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT) as pool:
         return list(pool.map(lambda data: explain(client, model, data, **options), inputs))

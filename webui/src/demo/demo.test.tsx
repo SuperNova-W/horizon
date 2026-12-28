@@ -287,7 +287,7 @@ describe('Yash reference portfolio interactions', () => {
   })
   it('filters grouped companies and clears selection when there are no matches', async () => {
     const user = userEvent.setup()
-    renderDemo('/projects')
+    renderDemo('/project-health')
     await screen.findByRole('group', { name: 'Company results' })
     await user.click(screen.getByRole('button', { name: 'At Risk' }))
     await waitFor(() =>
@@ -308,7 +308,7 @@ describe('Yash reference portfolio interactions', () => {
   })
   it('supports selected project tabs, keyboard navigation, and real snapshot changes', async () => {
     const user = userEvent.setup()
-    renderDemo('/projects')
+    renderDemo('/project-health')
     await screen.findByRole('group', { name: 'Company results' })
     await user.click(screen.getByRole('tab', { name: 'Overview' }))
     await user.keyboard('{End}')

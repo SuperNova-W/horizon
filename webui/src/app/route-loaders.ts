@@ -19,6 +19,5 @@ export function loadMember() {
 export function loadedMember() {
   return memberPage?.MemberPage
 }
-export const loadProjects = () => import('../features/projects/ProjectsListPage')
 export const loadProject = () => import('../features/projects/ProjectPages')
 export const loadLeadMatching = () => import('../features/lead-matching/LeadMatchingPage')

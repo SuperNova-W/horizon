@@ -25,7 +25,7 @@ export function PortfolioProvider({
   const [selected, selectSnapshot] = useState('')
   const { pathname } = useLocation()
   const active =
-    ['/dashboard', '/projects', '/project-health', '/insights'].includes(pathname) ||
+    ['/dashboard', '/project-health', '/insights'].includes(pathname) ||
     pathname.startsWith('/projects/')
   const query = useHorizonReadQuery({
     feature: 'portfolio',
@@ -40,7 +40,9 @@ export function PortfolioProvider({
           : {
               // Published projects overview (GET /api/v1/portfolio), built from
               // the current project publication's health, risk flags and metrics.
-              path: '/api/v1/portfolio',
+              path: selected
+                ? `/api/v1/portfolio?${new URLSearchParams({ run: selected })}`
+                : '/api/v1/portfolio',
               parse: parsePortfolioSnapshot,
             }))
       : undefined,

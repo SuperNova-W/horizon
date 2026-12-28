@@ -3,6 +3,29 @@
 -- another. Consumers should use only runs with status = 'complete'.
 
 CREATE SCHEMA IF NOT EXISTS horizon_gt_features;
+-- A pool marker is committed only after the source snapshot and every
+-- repository capture have passed their completeness checks.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.pool_runs (
+    pool_run_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    source_dagster_run_id TEXT NOT NULL,
+    repository_run_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at TIMESTAMPTZ,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed')),
+    request_stats JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS pool_runs_season_completed_idx
+    ON horizon_gt_features.pool_runs (season_type, season_year, completed_at DESC)
+    WHERE status='complete';
+CREATE TABLE IF NOT EXISTS horizon_gt_features.pool_consumptions (
+    pool_run_id UUID PRIMARY KEY REFERENCES horizon_gt_features.pool_runs(pool_run_id),
+    signals_dagster_run_id TEXT NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at TIMESTAMPTZ,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed'))
+);
 
 -- Successful optional-source exports, including legitimately empty batches.
 -- Callers write this evidence in the same transaction as their source rows.
@@ -512,6 +535,11 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.project_repositories (
 );
 CREATE INDEX IF NOT EXISTS project_repositories_project_idx
     ON horizon_gt_features.project_repositories (project_pk);
+-- 2026-12-04: how each repository was found: 'org' (the project's Gitea org), 'discovered'
+-- (a personal repository whose owner and collaborators are mostly the project's members) or
+-- 'configured' (pipeline/project_repositories.yaml).
+ALTER TABLE horizon_gt_features.project_repositories
+    ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'org';
 
 CREATE TABLE IF NOT EXISTS horizon_gt_features.gitea_pull_requests (
     organization TEXT, repository TEXT, number BIGINT, title TEXT NOT NULL, body TEXT NOT NULL,
@@ -822,6 +850,21 @@ CREATE TABLE IF NOT EXISTS horizon_api.publications (
 -- document key is immutable; an executive replacement with a new source ID
 -- deactivates (but retains) the old row and all of its breakdown/task history.
 CREATE SCHEMA IF NOT EXISTS horizon_projects;
+-- Imported source files are private. The public API schema receives grants only
+-- for explicitly allowlisted read models below.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_files (
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    gitea_org TEXT NOT NULL,
+    project_name TEXT,
+    file_name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    sha256 TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    content BYTEA NOT NULL,
+    PRIMARY KEY (season_type, season_year, gitea_org)
+);
+REVOKE ALL ON TABLE horizon_projects.sow_files FROM PUBLIC;
 CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
     run_id TEXT PRIMARY KEY,
     season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
@@ -833,6 +876,8 @@ CREATE TABLE IF NOT EXISTS horizon_projects.project_runs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_at TIMESTAMPTZ
 );
+ALTER TABLE horizon_projects.project_runs
+    ADD COLUMN IF NOT EXISTS pool_run_id UUID;
 -- T5.9 owns these additive, private provenance fields for the staged
 -- risk → findings → health contract. T5.8 reuses them; it must not add copies.
 ALTER TABLE horizon_projects.project_runs
@@ -903,6 +948,49 @@ CREATE UNIQUE INDEX IF NOT EXISTS sow_breakdowns_completed_cache_idx
 CREATE INDEX IF NOT EXISTS sow_breakdowns_history_idx
     ON horizon_projects.sow_breakdowns (sow_id, created_at DESC);
 
+-- The SOW breakdown runs once per semester (product decision 2026-12-24); progress for the rest
+-- of the semester is measured against those tasks. The first project run of a season pins the
+-- breakdown prompt version, so a later prompt change applies to the next semester only.
+-- scripts/sow_freeze.py is the explicit admin override.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_breakdown_seasons (
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    pinned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    pinned_by TEXT NOT NULL DEFAULT 'first-project-run',
+    PRIMARY KEY (season_type, season_year)
+);
+REVOKE ALL ON TABLE horizon_projects.sow_breakdown_seasons FROM PUBLIC;
+
+-- The season's pinned breakdown prompt, or the code's current version before the first run.
+CREATE OR REPLACE FUNCTION horizon_projects.breakdown_prompt_version(
+    p_season_type TEXT, p_season_year INT, p_default TEXT) RETURNS TEXT
+LANGUAGE sql STABLE AS $$
+    SELECT coalesce((SELECT prompt_version FROM horizon_projects.sow_breakdown_seasons
+                      WHERE season_type = p_season_type AND season_year = p_season_year), p_default)
+$$;
+
+-- A revised SOW file for a project that already has a breakdown this semester is held, not
+-- made current: the semester keeps its first task list. An admin accepts a revision with
+-- scripts/sow_freeze.py; the next pool run then makes it current and the next signals run breaks
+-- it down.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_revisions (
+    season_type TEXT NOT NULL CHECK (season_type IN ('FALL', 'SPRING')),
+    season_year INT NOT NULL,
+    project_pk TEXT NOT NULL,
+    pending_sha256 TEXT NOT NULL CHECK (pending_sha256 ~ '^[0-9a-f]{64}$'),
+    pending_sow_id TEXT NOT NULL,
+    pending_file_name TEXT NOT NULL,
+    held_sow_id TEXT NOT NULL,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    accepted_at TIMESTAMPTZ,
+    accepted_by TEXT,
+    applied_at TIMESTAMPTZ,
+    PRIMARY KEY (season_type, season_year, project_pk, pending_sha256)
+);
+REVOKE ALL ON TABLE horizon_projects.sow_revisions FROM PUBLIC;
+
 CREATE TABLE IF NOT EXISTS horizon_projects.sow_tasks (
     task_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     breakdown_id UUID NOT NULL REFERENCES horizon_projects.sow_breakdowns (breakdown_id),
@@ -943,6 +1031,24 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_matches (
 CREATE INDEX IF NOT EXISTS sow_task_matches_task_idx
     ON horizon_projects.sow_task_matches (task_id,run_id);
 
+-- Direct commits (on the default branch, in no pull request) as a second kind of task evidence,
+-- for teams that push without PRs (product decision 2026-12-24). A linked commit counts like a
+-- merged pull request as of its commit time.
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_commit_matches (
+    run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
+    task_id UUID NOT NULL REFERENCES horizon_projects.sow_tasks(task_id),
+    organization TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    committed_at TIMESTAMPTZ NOT NULL,
+    confidence TEXT NOT NULL CHECK (confidence IN ('high','medium','low')),
+    reason TEXT NOT NULL,
+    PRIMARY KEY (run_id,task_id,organization,repository,commit_sha)
+);
+CREATE INDEX IF NOT EXISTS sow_task_commit_matches_task_idx
+    ON horizon_projects.sow_task_commit_matches (task_id,run_id);
+REVOKE ALL ON TABLE horizon_projects.sow_task_commit_matches FROM PUBLIC;
+
 CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_status (
     run_id TEXT NOT NULL REFERENCES horizon_projects.project_runs(run_id),
     task_id UUID NOT NULL REFERENCES horizon_projects.sow_tasks(task_id),
@@ -959,6 +1065,30 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_status (
         OR (completion='partial' AND completion_value=0.5 AND timeline_status IN ('in_progress','overdue'))
         OR (completion='not_done' AND completion_value=0 AND timeline_status IN ('not_started','overdue','in_progress'))),
     CHECK (completed_at IS NULL OR completion='done')
+);
+
+-- 2026-12-24 T5.4 judgment cache (private). One validated model judgment per
+-- (prompt contract, task content, evidence content) pair, so unchanged inputs give the
+-- same links every week with no model call. matched=FALSE rows are real "no link" answers.
+-- evidence_kind is 'pull_request' today; direct commits will be another kind. The answering
+-- model is recorded but is not part of the key (provider fallbacks must not invalidate it).
+CREATE TABLE IF NOT EXISTS horizon_projects.sow_match_judgments (
+    prompt_version TEXT NOT NULL,
+    prompt_sha256 TEXT NOT NULL,            -- prompt text + tool schema + prompt_version
+    evidence_kind TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,              -- pull_request: 'org/repo#number'
+    evidence_sha256 TEXT NOT NULL,          -- identity, title, body, commit messages as sent
+    task_sha256 TEXT NOT NULL,              -- key, title, description, acceptance, due date
+    matched BOOLEAN NOT NULL,
+    confidence TEXT CHECK (confidence IN ('high','medium','low')),
+    reason TEXT,
+    answered_model TEXT NOT NULL,
+    requested_model TEXT NOT NULL,
+    judged_run_id TEXT NOT NULL,
+    judged_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (prompt_version, prompt_sha256, evidence_kind, evidence_id, evidence_sha256, task_sha256),
+    CHECK ((matched AND confidence IS NOT NULL AND reason IS NOT NULL)
+        OR (NOT matched AND confidence IS NULL AND reason IS NULL))
 );
 
 -- T5.9 private, reviewable model suggestions. There are deliberately no rows

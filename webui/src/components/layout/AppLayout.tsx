@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation, matchPath } from 'react-router-dom'
+import { Link, Outlet, useLocation, matchPath } from 'react-router-dom'
 import {
   PanelLeft,
   ChevronRight,
@@ -31,31 +31,34 @@ function Navigation({
     if (previous.current) moveFrom(marker, previous.current)
     previous.current = marker.getBoundingClientRect()
   }, [location.pathname])
-  const order = ['/dashboard', '/projects', '/projects/lead-matching', '/insights', '/rankings', '/settings']
+  const order = ['/dashboard', '/projects/lead-matching', '/insights', '/rankings', '/settings']
   const visible = routes
     .filter((route) => route.navigation)
     .sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path))
   const exactRoute = visible.find((route) => matchPath({ path: route.path, end: true }, location.pathname))
+  // A project page is opened from the dashboard, so the dashboard stays current there.
+  const fromDashboard = matchPath({ path: '/projects/:projectPk', end: true }, location.pathname)
   const activeRoute = exactRoute ?? visible
     .filter((route) => matchPath({ path: route.path, end: false }, location.pathname))
     .sort((a, b) => b.path.length - a.path.length)[0]
+    ?? (fromDashboard ? visible.find((route) => route.path === '/dashboard') : undefined)
   return (
     <nav ref={navigation} aria-label="Primary navigation" className="portfolio-navigation">
       {visible.map((route) => (
-        <NavLink
+        <Link
           key={route.path}
           to={route.path}
-          end={route.path !== activeRoute?.path || Boolean(exactRoute)}
+          aria-current={route.path === activeRoute?.path ? 'page' : undefined}
           onClick={onNavigate}
           onPointerEnter={() => void route.preload?.()}
           onFocus={() => void route.preload?.()}
           onPointerDown={() => void route.preload?.()}
-          className={({ isActive }) => (isActive ? 'top-nav-link active' : 'top-nav-link')}
+          className={route.path === activeRoute?.path ? 'top-nav-link active' : 'top-nav-link'}
         >
           <i className="portal-nav-marker" aria-hidden="true" />
           {route.navigation && <route.navigation.icon size={16} aria-hidden="true" />}
           <span>{route.title}</span>
-        </NavLink>
+        </Link>
       ))}
     </nav>
   )

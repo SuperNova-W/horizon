@@ -23,16 +23,20 @@ import { Pagination } from '../../components/ui/Pagination'
 import { motionAllowed, moveFrom } from '../../components/ui/motion'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { rubricV1 } from '../../rubric'
-import { percent, shortDate } from '../../format'
-import { rankingStatus } from './display'
+import { percent } from '../../format'
+import {
+  bucketShortLabels,
+  clubDate,
+  clubDateTime,
+  rankingStatus,
+  runLabels,
+  scoreTone,
+  wholeScore,
+} from './display'
 import './rankings.css'
 
 const PAGE_SIZE = 50
 const EMPTY_SEMESTERS: never[] = []
-const dateLabel = (value: string) => {
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? shortDate.format(date) : value
-}
 
 function groupedRows(rows: DraftT62Ranking[], engineers: boolean) {
   const groups = new Map<string, { label: string; rows: DraftT62Ranking[] }>()
@@ -95,6 +99,8 @@ function columns(
   prefetch: (row: DraftT62Ranking, run: string, event?: PointerEvent) => void,
   open: (row: DraftT62Ranking, run: string, element: HTMLElement | null) => void,
 ): TableColumn<DraftT62Ranking>[] {
+  // Engineers are grouped by project, so project and role would repeat on every row.
+  const mixedProjects = new Set(rowSet.map((row) => row.projectPk)).size > 1
   return [
     {
       id: 'rank',
@@ -103,90 +109,99 @@ function columns(
     },
     {
       id: 'name',
-      heading: 'Name',
+      heading: 'Member',
       render: (row) => (
-        <Link
-          to={memberUrl(row, season, runId, returnTo)}
-          onClick={(event) => {
-            if (
-              event.button !== 0 ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey
-            )
-              return
-            event.preventDefault()
-            open(row, runId, event.currentTarget.closest('tr'))
-          }}
-          onPointerEnter={(event) => prefetch(row, runId, event)}
-          onPointerDown={(event) => prefetch(row, runId, event)}
-          onFocus={() => prefetch(row, runId)}
-          data-transition-name
-        >
-          {row.name}
-        </Link>
+        <span className="ranking-member">
+          <Link
+            to={memberUrl(row, season, runId, returnTo)}
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return
+              event.preventDefault()
+              open(row, runId, event.currentTarget.closest('tr'))
+            }}
+            onPointerEnter={(event) => prefetch(row, runId, event)}
+            onPointerDown={(event) => prefetch(row, runId, event)}
+            onFocus={() => prefetch(row, runId)}
+            data-transition-name
+          >
+            {row.name}
+          </Link>
+          {mixedProjects && <small>{row.projectName}</small>}
+        </span>
       ),
-    },
-    { id: 'project', heading: 'Project', render: (row) => row.projectName },
-    {
-      id: 'role',
-      heading: 'Role',
-      render: (row) => (row.role === 'engineer' ? 'Engineer' : 'Tech lead'),
     },
     {
       id: 'score',
-      heading: 'Overall score',
-      render: (row) =>
-        row.status === 'ranked' ? (
-          <div data-transition-score>
-            <ScoreBar value={row.overallScore} maximum={100} label={`${row.name} overall score`} />
-          </div>
-        ) : (
-          <span title={rankingStatus[row.status].reason}>—</span>
-        ),
-    },
-    { id: 'coverage', heading: 'Coverage', render: (row) => percent.format(row.coverage) },
-    {
-      id: 'status',
-      heading: 'Status',
-      render: ({ status }) => (
-        <details className="ranking-status">
-          <summary
-            className="ranking-badge"
-            data-status={status}
-            title={rankingStatus[status].reason}
-          >
-            {rankingStatus[status].label}
-          </summary>
-          <span className="ranking-status-note">{rankingStatus[status].reason}</span>
-        </details>
+      heading: 'Score',
+      render: (row) => (
+        <span className="ranking-score">
+          {row.status === 'ranked' && row.overallScore !== null ? (
+            <span data-transition-score>
+              <ScoreBar
+                value={wholeScore(row.overallScore)}
+                maximum={100}
+                label={`${row.name} overall score`}
+              />
+            </span>
+          ) : (
+            <span
+              className="ranking-badge"
+              data-status={row.status}
+              title={rankingStatus[row.status].reason}
+            >
+              {rankingStatus[row.status].label}
+            </span>
+          )}
+          <small title="Share of the rubric that has data for this member">
+            {percent.format(row.coverage)} data
+          </small>
+        </span>
       ),
     },
-    {
-      id: 'buckets',
-      heading: 'Buckets',
-      render: (row) => (
-        <div className="bucket-bars">
-          {bucketKeys(rowSet).map((key) => {
-            const rubric = rubricV1[row.role][key]
-            const label = rubric?.label ?? key.replaceAll('_', ' ')
-            const score = row.bucketScores[key] ?? null
-            const wording = `${label}: ${score ?? 'No score'}${rubric ? ` · Weight ${rubric.weight}%` : ''}`
+    ...bucketKeys(rowSet).map((key): TableColumn<DraftT62Ranking> => {
+      const role = rowSet[0]?.role ?? 'engineer'
+      const rubric = rubricV1[role][key]
+      const label = rubric?.label ?? key.replaceAll('_', ' ')
+      return {
+        id: `bucket-${key}`,
+        heading: bucketShortLabels[key] ?? label,
+        align: 'right',
+        render: (row) => {
+          const score = row.bucketScores[key] ?? null
+          const wording = `${label}: ${score === null ? 'No data' : wholeScore(score)}${rubric ? ` · Weight ${rubric.weight}%` : ''}`
+          if (row.status !== 'ranked' || score === null)
             return (
-              <span key={key} title={wording}>
-                {row.status !== 'ranked' || score === null ? (
-                  <span aria-label={wording}>—</span>
-                ) : (
-                  <meter aria-label={wording} min={0} max={100} value={score} />
-                )}
+              <span className="bucket-score" data-empty title={wording} aria-label={wording}>
+                —
               </span>
             )
-          })}
-        </div>
-      ),
-    },
+          return (
+            <span className="bucket-score" data-tone={scoreTone(score)} title={wording} aria-label={wording}>
+              {wholeScore(score)}
+            </span>
+          )
+        },
+      }
+    }),
   ]
+}
+
+function bucketLegend(rows: readonly DraftT62Ranking[]) {
+  const role = rows[0]?.role ?? 'engineer'
+  return bucketKeys(rows)
+    .map((key) => {
+      const rubric = rubricV1[role][key]
+      return rubric ? `${bucketShortLabels[key] ?? rubric.label} = ${rubric.label} (${rubric.weight}%)` : null
+    })
+    .filter(Boolean)
+    .join(' · ')
 }
 
 export function PublishedRankings() {
@@ -226,6 +241,7 @@ export function PublishedRankings() {
   const runs = usePublishedRankingRuns(season)
   const runOptions = runs.data ?? []
   const finalRun = runOptions.find((entry) => entry.isFinal)
+  const labels = runLabels(runOptions)
   const selectedRun =
     run === 'current'
       ? runOptions.find((entry) => entry.isCurrent)
@@ -331,9 +347,6 @@ export function PublishedRankings() {
 
   return (
     <Card title="Rankings explorer" icon={ListOrdered}>
-      <p className="rankings-shortlist-entry">
-        <Link className="button button-secondary" to="/rankings/shortlist">Build an event shortlist</Link>
-      </p>
       <div className="filter-bar ranking-filters">
         <label className="select-label">
           Semester
@@ -396,16 +409,19 @@ export function PublishedRankings() {
           >
             <option value="current">Current run</option>
             {finalRun && (
-              <option value="final">Final · {dateLabel(finalRun.asOf)}</option>
+              <option value="final">Final · {labels.get(finalRun.runId) ?? clubDate(finalRun.asOf)}</option>
             )}
             {runOptions.map((entry) => (
               <option key={entry.runId} value={entry.runId}>
-                {dateLabel(entry.asOf)}
+                {labels.get(entry.runId)}
                 {entry.isFinal ? ' · Final run' : ''}
               </option>
             ))}
           </select>
         </label>
+        <Link className="button button-secondary rankings-shortlist-entry" to="/rankings/shortlist">
+          Build an event shortlist
+        </Link>
       </div>
       {semesters.isLoading ? (
         <LoadingState label="Loading semesters" />
@@ -446,14 +462,30 @@ export function PublishedRankings() {
                   <span className="ranking-badge">{meta.isFinal ? 'Final' : 'Provisional'}</span>
                   <span>Rubric v1</span>
                   <span>
-                    Data as of <time dateTime={meta.asOf}>{dateLabel(meta.asOf)}</time> · published{' '}
-                    {new Date(meta.publishedAt).toLocaleString()}
+                    Data as of <time dateTime={meta.asOf}>{clubDate(meta.asOf)}</time> · published{' '}
+                    <time dateTime={meta.publishedAt}>{clubDateTime(meta.publishedAt)}</time>
                   </span>
                 </p>
+                {data.length > 0 && (
+                  <p className="ranking-legend">
+                    Scores run 0–100 within each comparison group. — means no data for that part of
+                    the rubric: it lowers the member's data share but never counts as a low score.
+                    <br />
+                    <span>{bucketLegend(data)}</span>
+                  </p>
+                )}
                 {data.length === 0 && <p>No members match these filters.</p>}
                 {[...groups].map(([key, group]) => (
                   <section key={key} className="ranking-group">
-                    {key && <h3>{group.label}</h3>}
+                    {key && (
+                      <div className="ranking-group-head">
+                        <h3>{group.label}</h3>
+                        <small>
+                          {group.rows.filter((row) => row.status === 'ranked').length} ranked of{' '}
+                          {group.rows.length}
+                        </small>
+                      </div>
+                    )}
                     <DataTable
                       caption={
                         group.label === 'Tech leads'

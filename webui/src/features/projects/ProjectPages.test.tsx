@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { projectOperations, type SowTimelineDocument } from '../../api/contracts/projects'
 import { renderReadPage } from '../../test/render-read-page'
 import { ProjectPage } from './ProjectPages'
-import { ProjectsPage } from './ProjectsListPage'
 import { SowTimeline } from './SowTimeline'
 
 const meta = {
@@ -303,11 +302,11 @@ describe('published project health presentation', () => {
       if (url.pathname.endsWith('/semesters'))
         return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
       if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
-      if (url.pathname.endsWith('/history')) return { meta, page: { limit: 50, offset: 0, total: 0 }, data: [] }
       return { meta, data: { summary, detail: insufficientDetail } }
     }, true)
     const health = await screen.findByRole('region', { name: 'Project health' })
-    expect(health).toHaveTextContent('Insufficient data')
+    expect(health).toHaveTextContent('Not enough data yet')
+    expect(health).toHaveTextContent('A score appears when at least 60% of the rubric has data.')
     expect(health).toHaveTextContent('Rubric coverage55%')
     expect(health).toHaveTextContent('Not scored: Source coverage is incomplete.')
     expect(health).toHaveTextContent('Active contributorsOwnership data was unavailable.No dataContext')
@@ -402,95 +401,21 @@ describe('SOW timeline', () => {
 })
 
 describe('published project pages', () => {
-  it('shows paginated project cards, ratios, exact risk counts, freshness and pinned links', async () => {
-    const user = userEvent.setup()
-    const fetcher = renderReadPage(
-      '/projects?season=FALL-2026&offset=50',
-      <ProjectsPage />,
-      (url) => {
-        if (url.pathname.endsWith('/semesters'))
-          return { data: [
-            { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
-            { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
-          ] }
-        if (url.searchParams.get('offset') === '0') {
-          const firstPage = Array.from({ length: 50 }, (_, index) => ({
-            ...summary,
-            projectPk: index === 0 ? 'beacon' : `project-${index}`,
-            friendlyName: index === 0 ? 'Beacon' : `Project ${index}`,
-            hasSow: index === 0,
-            riskCounts: index === 0 ? summary.riskCounts : { info: 0, warning: 0, critical: 0 },
-          }))
-          return { meta, page: { limit: 50, offset: 0, total: 51 }, data: firstPage }
-        }
-        return {
-          meta,
-          page: { limit: 50, offset: 50, total: 51 },
-          data: [summary],
-        }
-      },
-      true,
-    )
-    expect(await screen.findByText('50% complete · 1 overdue')).toBeInTheDocument()
-    expect(screen.getByText('warning 2')).toBeInTheDocument()
-    expect(screen.getByText(/Published/)).toHaveTextContent('Nov 9, 2026')
-    expect(screen.getByRole('link', { name: 'View Beacon' })).toHaveAttribute(
-      'href',
-      `/projects/beacon?season=FALL-2026&run=${meta.runId}&offset=50`,
-    )
-    expect(screen.getByText('Showing 51–51 of 51 projects')).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledWith(
-      expect.any(URL),
-      expect.objectContaining({ credentials: 'omit' }),
-    )
-    await user.click(screen.getByRole('button', { name: 'Previous projects' }))
-    expect(await screen.findByText('Showing 1–50 of 51 projects')).toBeInTheDocument()
-    const calls = fetcher.mock.calls.map(([input]) => new URL(String(input)))
-    expect(calls.filter((url) => url.pathname === '/api/v1/projects')
-      .every((url) => url.searchParams.get('season') === 'FALL-2026')).toBe(true)
-    expect(calls.some((url) => url.searchParams.get('offset') === '0' && url.searchParams.get('run') === meta.runId)).toBe(true)
-  })
-
-  it('selects the newest published semester across domains without falling back to older projects', async () => {
-    const fetcher = renderReadPage(
-      '/projects',
-      <ProjectsPage />,
-      (url) => {
-        if (url.pathname.endsWith('/semesters')) return { data: [
-          { season: 'SPRING-2027', seasonType: 'SPRING', seasonYear: 2027, domains: ['rankings'] },
-          { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
-        ] }
-        return undefined
-      },
-      true,
-    )
-    expect(await screen.findByRole('heading', { name: 'No project publication' })).toBeInTheDocument()
-    const projectReads = fetcher.mock.calls.map(([input]) => new URL(String(input)))
-      .filter((url) => url.pathname === '/api/v1/projects')
-    expect(projectReads.length).toBeGreaterThan(0)
-    expect(projectReads.every((url) => url.searchParams.get('season') === 'SPRING-2027')).toBe(true)
-  })
-
-  it('waits for the semester registry, then uses one resolved season for detail, history, timeline and back link', async () => {
+  it('waits for the semester registry, then uses one resolved season for detail and timeline', async () => {
     let releaseSemesters!: (value: unknown) => void
     const delayedSemesters = new Promise<unknown>((resolve) => { releaseSemesters = resolve })
     const fetcher = renderReadPage(
-      '/projects/beacon?run=current&offset=25&historyOffset=50',
+      '/projects/beacon?run=current&offset=25',
       <Routes><Route path="/projects/:projectPk" element={<ProjectPage />} /></Routes>,
       (url) => {
         if (url.pathname.endsWith('/semesters')) return delayedSemesters
         if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
-        if (url.pathname.endsWith('/history')) return {
-          meta,
-          page: { limit: 50, offset: 50, total: 51 },
-          data: [{ runId: meta.runId, asOf: meta.asOf, percentComplete: 0.5, tasksOverdue: 1, riskCounts: { info: 0, warning: 2, critical: 0 } }],
-        }
         return { meta, data: { summary, detail } }
       },
       true,
     )
     await waitFor(() => expect(fetcher.mock.calls.some(([input]) => new URL(String(input)).pathname.endsWith('/semesters'))).toBe(true))
-    const publicationPaths = ['/api/v1/projects/beacon', '/api/v1/projects/beacon/history', '/api/v1/projects/beacon/sow-timeline']
+    const publicationPaths = ['/api/v1/projects/beacon', '/api/v1/projects/beacon/sow-timeline']
     expect(fetcher.mock.calls.map(([input]) => new URL(String(input)).pathname).filter((path) => publicationPaths.includes(path))).toEqual([])
 
     await act(async () => {
@@ -507,11 +432,9 @@ describe('published project pages', () => {
     })
     const requests = fetcher.mock.calls.map(([input]) => new URL(String(input)))
     expect(requests.find((url) => url.pathname === publicationPaths[0])?.searchParams.get('run')).toBe('current')
-    expect(requests.find((url) => url.pathname === publicationPaths[1])?.searchParams.get('offset')).toBe('50')
-    expect(requests.find((url) => url.pathname === publicationPaths[2])?.searchParams.get('run')).toBe(meta.runId)
-    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
-      'href', `/projects?run=${meta.runId}&offset=25&season=SPRING-2027`,
-    )
+    expect(requests.find((url) => url.pathname === publicationPaths[1])?.searchParams.get('run')).toBe(meta.runId)
+    expect(requests.some((url) => url.pathname.endsWith('/history'))).toBe(false)
+    expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/dashboard')
   })
 
   it('does not block an explicit historical season and run while the semester registry is pending', async () => {
@@ -527,11 +450,6 @@ describe('published project pages', () => {
       (url) => {
         if (url.pathname.endsWith('/semesters')) return delayedSemesters
         if (url.pathname.endsWith('/sow-timeline')) return { meta: pinnedMeta, data: pinnedTimeline }
-        if (url.pathname.endsWith('/history')) return {
-          meta: pinnedMeta,
-          page: { limit: 50, offset: 0, total: 0 },
-          data: [],
-        }
         return { meta: pinnedMeta, data: { summary, detail: pinnedDetail } }
       },
       true,
@@ -543,9 +461,9 @@ describe('published project pages', () => {
     expect(await screen.findByRole('heading', { name: 'Beacon' })).toBeInTheDocument()
     await waitFor(() => {
       const reads = fetcher.mock.calls.map(([input]) => new URL(String(input))).filter((url) => url.pathname.startsWith('/api/v1/projects/beacon'))
-      expect(reads.filter((url) => url.pathname.endsWith('/history') || url.pathname.endsWith('/sow-timeline')).length).toBe(2)
+      expect(reads.filter((url) => url.pathname.endsWith('/sow-timeline')).length).toBe(1)
       expect(reads.every((url) => url.searchParams.get('season') === 'FALL-2026')).toBe(true)
-      expect(reads.every((url) => url.pathname.endsWith('/history') || url.searchParams.get('run') === pinnedRun)).toBe(true)
+      expect(reads.every((url) => url.searchParams.get('run') === pinnedRun)).toBe(true)
     })
     await act(async () => {
       releaseSemesters({ data: [
@@ -553,12 +471,10 @@ describe('published project pages', () => {
         { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
       ] })
     })
-    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
-      'href', `/projects?season=FALL-2026&run=${pinnedRun}&offset=25`,
-    )
+    expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/dashboard')
   })
 
-  it('loads exact detail/history envelopes and pins the timeline to the resolved project run', async () => {
+  it('loads the exact detail envelope, pins the timeline to the resolved project run and skips history', async () => {
     const fetcher = renderReadPage(
       '/projects/beacon?run=current&offset=50#task-UI%3A1',
       <Routes>
@@ -571,29 +487,12 @@ describe('published project pages', () => {
             { season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] },
           ] }
         if (url.pathname.endsWith('/sow-timeline')) return { meta, data: timeline }
-        if (url.pathname.endsWith('/history'))
-          return {
-            meta,
-            page: { limit: 50, offset: 0, total: 2 },
-            data: [
-              {
-                runId: 'prior', asOf: '2026-11-01T00:00:00Z', percentComplete: 0,
-                tasksOverdue: 0, riskCounts: { info: 0, warning: 0, critical: 0 },
-              },
-              {
-                runId: meta.runId, asOf: meta.asOf, percentComplete: 0.5,
-                tasksOverdue: 1, riskCounts: { info: 0, warning: 2, critical: 0 },
-              },
-            ],
-          }
         return { meta, data: { summary, detail } }
       },
       true,
     )
     expect(await screen.findByRole('heading', { name: 'Beacon' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
-      'href', `/projects?run=${meta.runId}&offset=50&season=SPRING-2027`,
-    )
+    expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/dashboard')
     expect(await screen.findByRole('heading', { name: 'SOW progress' })).toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: 'SOW timeline' })).getByText('Prepare the release').closest('details')).toHaveAttribute('open')
     const flags = screen.getByRole('region', { name: 'Risk flags' })
@@ -601,10 +500,10 @@ describe('published project pages', () => {
     expect(within(flags).getByText('Review delay')).toBeInTheDocument()
     expect(within(flags).getByText('Two reviews are overdue.')).toBeInTheDocument()
     const health = screen.getByRole('region', { name: 'Project health' })
-    expect(health).toHaveTextContent('68/ 100At risk')
+    expect(health).toHaveTextContent('68/ 100Watch')
     expect(health).toHaveTextContent('Rubric coverage55%')
     expect(health).toHaveTextContent('Delivery25% weight68')
-    expect(health).toHaveTextContent('Tasks with supporting evidence55%At risk')
+    expect(health).toHaveTextContent('Tasks with supporting evidence55%Watch')
     expect(health).toHaveTextContent('Context')
     expect(health).toHaveTextContent('Ownership source unavailable.')
     expect(health).toHaveTextContent('Not scored: Insufficient source data.')
@@ -623,14 +522,12 @@ describe('published project pages', () => {
     expect(within(ownership).getAllByText('—')).toHaveLength(2)
     expect(await screen.findByText('Median open PR age')).toBeInTheDocument()
     expect(screen.getByText('Median open PR age').closest('figure')).toHaveTextContent('days')
-    const history = await screen.findByText('SOW completion by run')
-    const [first, last] = history.closest('figure')!.querySelectorAll('circle')
-    expect(first).toHaveAttribute('cy', '126')
-    expect(last).toHaveAttribute('cy', '69')
+    expect(screen.queryByText('Publication history')).not.toBeInTheDocument()
+    expect(screen.queryByText('SOW completion by run')).not.toBeInTheDocument()
     const calls = fetcher.mock.calls.map(([input]) => new URL(String(input)))
     expect(
       calls.find((url) => url.pathname.endsWith('/sow-timeline'))?.searchParams.get('run'),
     ).toBe(meta.runId)
-    expect(calls.find((url) => url.pathname.endsWith('/history'))?.searchParams.get('limit')).toBe('50')
+    expect(calls.some((url) => url.pathname.endsWith('/history'))).toBe(false)
   })
 })

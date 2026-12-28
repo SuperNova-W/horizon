@@ -36,10 +36,8 @@ describe('Horizon workspace', () => {
     renderApp('/dashboard')
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
     expect(within(nav).getByRole('link', { name: 'Member Rankings' })).toBeInTheDocument()
-    await user.click(within(nav).getByRole('link', { name: 'Projects' }))
-    expect(
-      await screen.findByRole('heading', { name: 'All projects', level: 1 }),
-    ).toBeInTheDocument()
+    await user.click(within(nav).getByRole('link', { name: 'Member Rankings' }))
+    expect(await screen.findByRole('heading', { name: 'Member Rankings' })).toBeInTheDocument()
     await user.click(within(nav).getByRole('link', { name: 'Dashboard' }))
     expect(await screen.findByRole('heading', { name: 'Your Horizon Outlook' })).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
@@ -69,7 +67,7 @@ describe('Horizon workspace', () => {
     const sidebarCurrent = within(sidebar).getAllByRole('link', { current: 'page' })
     expect(sidebarCurrent).toHaveLength(1)
     expect(sidebarCurrent[0]).toHaveAccessibleName('Tech lead matching')
-    expect(within(sidebar).getByRole('link', { name: 'Projects' })).not.toHaveClass('active')
+    expect(within(sidebar).getByRole('link', { name: 'Dashboard' })).not.toHaveClass('active')
 
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     const drawer = screen.getByRole('dialog', { name: 'Workspace navigation' })
@@ -77,10 +75,10 @@ describe('Horizon workspace', () => {
     const drawerCurrent = within(drawerNav).getAllByRole('link', { current: 'page' })
     expect(drawerCurrent).toHaveLength(1)
     expect(drawerCurrent[0]).toHaveAccessibleName('Tech lead matching')
-    expect(within(drawerNav).getByRole('link', { name: 'Projects' })).not.toHaveClass('active')
+    expect(within(drawerNav).getByRole('link', { name: 'Dashboard' })).not.toHaveClass('active')
   })
 
-  it.each(['/projects', '/projects/beacon'])('keeps Projects current at %s', (path) => {
+  it.each(['/projects/beacon'])('keeps Dashboard current on a project page (%s)', (path) => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(null, { status: 404 })),
@@ -89,7 +87,9 @@ describe('Horizon workspace', () => {
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
     const current = within(nav).getAllByRole('link', { current: 'page' })
     expect(current).toHaveLength(1)
-    expect(current[0]).toHaveAccessibleName('Projects')
+    expect(current[0]).toHaveAccessibleName('Dashboard')
+    expect(within(nav).queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Insights' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Tech lead matching' })).not.toHaveClass('active')
   })
 
@@ -130,10 +130,8 @@ describe('Horizon workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     const dialog = screen.getByRole('dialog', { name: 'Workspace navigation' })
     expect(dialog).toHaveAttribute('open')
-    await user.click(within(dialog).getByRole('link', { name: 'Projects' }))
+    await user.click(within(dialog).getByRole('link', { name: 'Member Rankings' }))
     expect(dialog).not.toHaveAttribute('open')
-    expect(
-      await screen.findByRole('heading', { name: 'All projects', level: 1 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Member Rankings' })).toBeInTheDocument()
   })
 })

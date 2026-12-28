@@ -19,6 +19,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+from functools import wraps
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -40,6 +42,7 @@ from .project_sources import (
     parse_project_sources,
 )
 from .storage import PostgresResource
+from .safe_http import UpstreamProtectionAbort, UpstreamUnhealthy, max_pages, paced_clone, safe_client
 
 # The blame invocation, in one place because two things depend on it agreeing:
 # the flags git is run with, and the header line written above each captured
@@ -64,7 +67,22 @@ _LS_FILES_TIMEOUT_SECONDS = 120.0
 _PEOPLEPORTAL_USER_PATH = "peopleportal.atheesh.org/onboardeduser"
 _GITEA_PAGE_SIZE = 50
 _GITEA_LOG = logging.getLogger("horizon.gitea")
-_GITEA_MAX_PAGES = 10_000
+_AUTHENTIK_ROSTER_CACHE: dict[str, AuthentikRoster] = {}
+_AUTHENTIK_ROSTER_LOCK = threading.RLock()
+
+
+def _synchronize_roster(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _AUTHENTIK_ROSTER_LOCK:
+            return function(*args, **kwargs)
+    return wrapped
+
+
+def clear_authentik_roster_cache() -> None:
+    """Clear process memoization, primarily for isolated tests."""
+    with _AUTHENTIK_ROSTER_LOCK:
+        _AUTHENTIK_ROSTER_CACHE.clear()
 
 
 class GiteaError(RuntimeError):
@@ -81,6 +99,10 @@ class AuthentikError(RuntimeError):
 
 class PeoplePortalError(RuntimeError):
     """People Portal answered, but not with a usable projects payload."""
+
+
+class SowSourceUnavailable(PeoplePortalError):
+    """No SOW source is configured or reachable; callers must keep stored SOWs as they are."""
 
 
 class SowBreakdownClient(ConfigurableResource):
@@ -119,6 +141,19 @@ class SowBreakdownClient(ConfigurableResource):
             return config.client(timeout_seconds=self.timeout_seconds)
         except (ValueError, RuntimeError) as exc:
             raise PipelineConfigError(str(exc)) from exc
+
+
+@dataclass(frozen=True)
+class GiteaRepositoryListing:
+    """One repository from Gitea's instance-wide search, for outside-org discovery."""
+
+    owner: str
+    name: str
+    default_branch: str
+    fork: bool
+    empty: bool
+    archived: bool
+    updated_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -307,6 +342,17 @@ class GiteaClient(ConfigurableResource):
     # season being backfilled. The weekly run leaves this off.
     include_archived: bool = False
 
+    def ping(self) -> None:
+        """Check Gitea's version endpoint and authenticated user identity."""
+        api_base = self._api_base()
+        with safe_client("gitea", timeout=30, headers=self._headers()) as client:
+            for path in ("/version", "/user"):
+                response = client.get(f"{api_base}{path}")
+                if response.status_code >= 500:
+                    raise UpstreamUnhealthy("Gitea")
+                if not 200 <= response.status_code < 300:
+                    raise GiteaError(f"Gitea ping endpoint {path} returned {response.status_code}.")
+
     def get_repository(self, org: str, name: str) -> Repository:
         """Describe one repository. Exactly one API call."""
 
@@ -354,10 +400,10 @@ class GiteaClient(ConfigurableResource):
         seen_review_ids: set[tuple[int, int]] = set()
 
         try:
-            with httpx.Client(
+            with safe_client("gitea",
                 timeout=self.timeout_seconds,
                 headers=self._headers(),
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 pull_payloads = self._get_paginated_list(
                     client,
@@ -417,10 +463,10 @@ class GiteaClient(ConfigurableResource):
         seen_commits: set[tuple[int, str]] = set()
 
         try:
-            with httpx.Client(
+            with safe_client("gitea",
                 timeout=self.timeout_seconds,
                 headers=self._headers(),
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 pull_payloads = self._get_paginated_list(
                     client,
@@ -484,6 +530,7 @@ class GiteaClient(ConfigurableResource):
         *,
         params: dict[str, str] | None = None,
         expected_total_out: list[int] | None = None,
+        unwrap: str | None = None,
     ) -> list[dict]:
         """Fetch a complete Gitea list using its count and Link pagination contract.
 
@@ -498,8 +545,8 @@ class GiteaClient(ConfigurableResource):
         page = 1
 
         while True:
-            if page > _GITEA_MAX_PAGES:
-                raise GiteaError(f"Gitea pagination exceeded {_GITEA_MAX_PAGES} pages for {path}.")
+            if page > max_pages():
+                raise UpstreamProtectionAbort(f"Gitea pagination exceeded {max_pages()} pages for {path}.")
             query = {**(params or {}), "page": str(page), "limit": str(_GITEA_PAGE_SIZE)}
             url = f"{api_base}{path}"
             try:
@@ -521,6 +568,8 @@ class GiteaClient(ConfigurableResource):
                 payload = response.json()
             except ValueError as exc:
                 raise GiteaError(f"GET {url} page {page} did not return JSON.") from exc
+            if unwrap is not None and isinstance(payload, dict):
+                payload = payload.get(unwrap)  # e.g. /repos/search wraps its page in {"data": [...]}
             if not isinstance(payload, list) or not all(
                 isinstance(item, dict) for item in payload
             ):
@@ -586,10 +635,10 @@ class GiteaClient(ConfigurableResource):
         api_base = self._api_base()
         path = f"/orgs/{quote(org, safe='')}/repos"
         try:
-            with httpx.Client(
+            with safe_client("gitea",
                 timeout=self.timeout_seconds,
                 headers=self._headers(),
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 payloads = self._get_paginated_list(client, api_base, path)
         except httpx.HTTPError as exc:
@@ -616,6 +665,41 @@ class GiteaClient(ConfigurableResource):
             raise GiteaError(f"Gitea listed duplicate repositories in {org}.")
         return repositories
 
+    def _paginated(self, path: str, what: str, **kwargs) -> list[dict]:
+        try:
+            with safe_client("gitea", timeout=self.timeout_seconds, headers=self._headers(),
+                             follow_redirects=False) as client:
+                return self._get_paginated_list(client, self._api_base(), path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise GiteaError(f"Gitea {what} failed: {type(exc).__name__}.") from exc
+
+    def list_organization_names(self) -> set[str]:
+        """Login of every Gitea organization (casefolded)."""
+        return {str(org.get("username") or org.get("name") or "").casefold()
+                for org in self._paginated("/orgs", "organization list")} - {""}
+
+    def list_all_repositories(self) -> list[GiteaRepositoryListing]:
+        """Every repository the token can see (an admin token sees all), paginated and complete."""
+        listings = []
+        for payload in self._paginated("/repos/search", "repository search", unwrap="data"):
+            owner = (payload.get("owner") or {}).get("login")
+            name = payload.get("name")
+            if not isinstance(owner, str) or not owner or not isinstance(name, str) or not name:
+                raise GiteaError("Gitea repository search returned a repository without an owner or name.")
+            updated = payload.get("updated_at")
+            listings.append(GiteaRepositoryListing(
+                owner=owner, name=name, default_branch=str(payload.get("default_branch") or ""),
+                fork=bool(payload.get("fork", False)), empty=bool(payload.get("empty", False)),
+                archived=bool(payload.get("archived", False)) and not self.include_archived,
+                updated_at=datetime.fromisoformat(updated.replace("Z", "+00:00")) if isinstance(updated, str) and updated else None))
+        return listings
+
+    def list_repository_collaborators(self, owner: str, name: str) -> list[str]:
+        """Logins of a repository's collaborators (the owner is not included)."""
+        path = f"/repos/{quote(owner, safe='')}/{quote(name, safe='')}/collaborators"
+        return [str(user["login"]) for user in self._paginated(path, f"collaborators of {owner}/{name}")
+                if isinstance(user.get("login"), str) and user["login"]]
+
     def get_repository_activity(self, org: str, name: str, default_branch: str) -> dict[str, int | None]:
         """Open issues (excluding PRs) and branches with commits ahead of the default.
 
@@ -625,8 +709,8 @@ class GiteaClient(ConfigurableResource):
         path = f"/repos/{quote(org, safe='')}/{quote(name, safe='')}"
         result = {"open_issues": None, "branches_ahead": None}
         try:
-            with httpx.Client(timeout=self.timeout_seconds, headers=self._headers(),
-                              follow_redirects=True) as client:
+            with safe_client("gitea",timeout=self.timeout_seconds, headers=self._headers(),
+                              follow_redirects=False) as client:
                 issues = self._get_paginated_list(client, self._api_base(), f"{path}/issues",
                                                   params={"state": "open", "type": "issues"})
             numbers = [issue.get("number") for issue in issues]
@@ -635,11 +719,13 @@ class GiteaClient(ConfigurableResource):
                     or any(issue.get("pull_request") or issue.get("state") != "open" for issue in issues)):
                 raise GiteaError("Invalid open issue snapshot.")
             result["open_issues"] = len(issues)
+        except UpstreamProtectionAbort:
+            raise
         except (GiteaError, httpx.HTTPError):
             pass
         try:
-            with httpx.Client(timeout=self.timeout_seconds, headers=self._headers(),
-                              follow_redirects=True) as client:
+            with safe_client("gitea",timeout=self.timeout_seconds, headers=self._headers(),
+                              follow_redirects=False) as client:
                 branches = self._get_paginated_list(client, self._api_base(), f"{path}/branches")
             names = [branch.get("name") for branch in branches]
             if (any(not isinstance(n, str) or not n for n in names)
@@ -661,6 +747,8 @@ class GiteaClient(ConfigurableResource):
                     raise GiteaError("Invalid branch comparison count.")
                 ahead += count > 0
             result["branches_ahead"] = ahead
+        except UpstreamProtectionAbort:
+            raise
         except (GiteaError, httpx.HTTPError):
             pass
         return result
@@ -677,10 +765,10 @@ class GiteaClient(ConfigurableResource):
         reviews: list[GiteaPRReviewRow] = []
         requests: list[GiteaPRReviewRequestRow] = []
         try:
-            with httpx.Client(
+            with safe_client("gitea",
                 timeout=self.timeout_seconds,
                 headers=self._headers(),
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 reported_total: list[int] = []
                 pull_payloads = self._get_paginated_list(
@@ -982,10 +1070,10 @@ class GiteaClient(ConfigurableResource):
             headers["Authorization"] = f"token {self.api_token}"
 
         try:
-            with httpx.Client(
+            with safe_client("gitea",
                 timeout=self.timeout_seconds,
                 headers=headers,
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 response = client.get(url)
         except httpx.HTTPError as exc:
@@ -1027,8 +1115,34 @@ class AuthentikClient(ConfigurableResource):
     api_token: str | None = None
     timeout_seconds: float = 30.0
 
+    def ping(self) -> None:
+        """Check liveness, then make one authenticated, one-row API request."""
+        base = (self.base_url or "").strip().rstrip("/")
+        if not base:
+            raise PipelineConfigError("HORIZON_AUTHENTIK_URL is not set.")
+        with safe_client("authentik", timeout=30, follow_redirects=False) as client:
+            response = client.get(f"{base}/-/health/live/")
+            if response.status_code in (401, 403):
+                raise AuthentikError(f"Authentik liveness ping returned {response.status_code}.")
+            if not 200 <= response.status_code < 300:
+                raise UpstreamUnhealthy("Authentik")
+            response = client.get(
+                f"{base}/api/v3/core/users/", params={"page_size": 1},
+                headers={"Accept": "application/json", "Authorization": f"Bearer {self._require_api_token()}"},
+            )
+            if response.status_code >= 500:
+                raise UpstreamUnhealthy("Authentik")
+            if not 200 <= response.status_code < 300:
+                raise AuthentikError(f"Authentik API ping returned {response.status_code}.")
+
+    @_synchronize_roster
     def get_peopleportal_roster(self) -> AuthentikRoster:
         """Fetch every page; any failed or malformed page fails the roster."""
+
+        cache_key = (self.base_url or "").strip().rstrip("/").lower()
+        cached = _AUTHENTIK_ROSTER_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
 
         api_base = self._api_base()
         headers = {
@@ -1039,16 +1153,18 @@ class AuthentikClient(ConfigurableResource):
         total_pages: int | None = None
 
         try:
-            with httpx.Client(
+            with safe_client("authentik",
                 timeout=self.timeout_seconds,
                 headers=headers,
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 page = 1
                 while total_pages is None or page <= total_pages:
+                    if page > max_pages():
+                        raise UpstreamProtectionAbort("Authentik roster pagination exceeded HORIZON_HTTP_MAX_PAGES.")
                     response = client.get(
                         f"{api_base}/core/users/",
-                        params={"path": _PEOPLEPORTAL_USER_PATH, "page": page},
+                        params={"path": _PEOPLEPORTAL_USER_PATH, "page": page, "page_size": 50},
                     )
                     if response.status_code >= 400:
                         raise AuthentikError(
@@ -1108,7 +1224,9 @@ class AuthentikClient(ConfigurableResource):
                     "build identity mappings from an inconsistent roster."
                 )
             seen_pks.add(user.authentik_user_pk)
-        return AuthentikRoster(users=parsed, retrieved_at=retrieved_at)
+        roster = AuthentikRoster(users=parsed, retrieved_at=retrieved_at)
+        _AUTHENTIK_ROSTER_CACHE[cache_key] = roster
+        return roster
 
     def _parse_user(self, payload: dict, retrieved_at: datetime) -> AuthentikUser:
         pk_value = payload.get("pk")
@@ -1166,6 +1284,26 @@ class PeoplePortalClient(ConfigurableResource):
     service_token: str | None = None
     timeout_seconds: float = 30.0
     sow_download_hosts: str | None = None
+
+    def ping(self) -> None:
+        """Check the authenticated roster endpoint without downloading its payload."""
+        base = (self.base_url or "").strip().rstrip("/")
+        token = (self.service_token or "").strip()
+        if not base or not token:
+            raise PipelineConfigError(
+                "People Portal preflight needs HORIZON_PEOPLEPORTAL_BASE_URL and "
+                "HORIZON_PEOPLEPORTAL_SERVICE_TOKEN."
+            )
+        url = f"{base}/api/horizon/projects"
+        with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+            response = client.head(
+                url,
+                headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+            )
+        if response.status_code >= 500:
+            raise UpstreamUnhealthy("roster source")
+        if not 200 <= response.status_code < 300:
+            raise PeoplePortalError(f"People Portal preflight returned {response.status_code}.")
 
     def _validate_sow_download_url(self, value: str) -> None:
         parsed = urlparse(value)
@@ -1238,10 +1376,10 @@ class PeoplePortalClient(ConfigurableResource):
         """Fetch and validate the complete T5.2 SOW export for one semester."""
         base = (self.base_url or "").strip().rstrip("/")
         if not base:
-            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_BASE_URL is required for SOW ingestion.")
+            raise SowSourceUnavailable("HORIZON_PEOPLEPORTAL_BASE_URL is required for SOW ingestion.")
         token = (self.service_token or "").strip()
         if not token:
-            raise PipelineConfigError("HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is required for SOW ingestion.")
+            raise SowSourceUnavailable("HORIZON_PEOPLEPORTAL_SERVICE_TOKEN is required for SOW ingestion.")
         url = f"{base}/api/horizon/sows"
         try:
             with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
@@ -1250,9 +1388,17 @@ class PeoplePortalClient(ConfigurableResource):
                     params={"seasonType": season_type, "seasonYear": str(season_year)},
                     headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
                 )
-                response.raise_for_status()
-                payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
+        except httpx.HTTPError as exc:
+            raise SowSourceUnavailable(f"People Portal SOW export is unreachable: {type(exc).__name__}.") from exc
+        if response.status_code >= 500:
+            raise SowSourceUnavailable(f"People Portal SOW export returned {response.status_code}.")
+        if response.status_code >= 400:
+            raise PeoplePortalError(
+                f"GET {url} returned {response.status_code}. Check the URL and service token."
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
             raise PeoplePortalError(f"People Portal SOW export failed: {type(exc).__name__}.") from exc
         from .projects.sow_breakdown import parse_sow_export
 
@@ -1443,20 +1589,12 @@ class GitWorkspace(ConfigurableResource):
 
         url, auth_env = self.clone_source(repository)
         try:
-            run_git(
+            paced_clone(url, lambda: run_git(
                 [
-                    "clone",
-                    "--quiet",
-                    "--no-tags",
-                    "--single-branch",
-                    "--branch",
-                    repository.default_branch,
-                    url,
-                    str(destination),
-                ],
-                timeout=self.clone_timeout_seconds,
-                env=auth_env,
-            )
+                    "clone", "--quiet", "--no-tags", "--single-branch", "--branch",
+                    repository.default_branch, url, str(destination),
+                ], timeout=self.clone_timeout_seconds, env=auth_env,
+            ))
         except Exception:
             shutil.rmtree(destination, ignore_errors=True)
             raise
@@ -1526,7 +1664,8 @@ def _roster_resource(resolved: PipelineSettings) -> ConfigurableResource:
         return AuthentikRosterClient(authentik_url=resolved.authentik_url,
                                      authentik_token=resolved.authentik_api_token,
                                      include_archived=resolved.include_archived,
-                                     sow_dir=resolved.sow_dir)
+                                     sow_dir=resolved.sow_dir,
+                                     database_url=resolved.database_url)
     if source != "peopleportal":
         raise PipelineConfigError("HORIZON_ROSTER_SOURCE must be 'peopleportal' or 'authentik'.")
     return PeoplePortalClient(
@@ -1546,6 +1685,8 @@ def _llm_resource(resolved: PipelineSettings) -> SowBreakdownClient:
 
 def build_resources(
     settings: PipelineSettings | None = None,
+    *,
+    stage: str = "pool",
 ) -> dict[str, ConfigurableResource]:
     """Build the resource map from the environment.
 
@@ -1555,6 +1696,19 @@ def build_resources(
     """
 
     resolved = settings or get_pipeline_settings()
+    if stage == "signals":
+        # These objects satisfy the full Definitions resource map without
+        # configuring an HTTP or git client. A mistaken stage-2 call fails
+        # locally before it can open a connection to an upstream service.
+        return {
+            "gitea": Stage2ForbiddenResource("Gitea"),
+            "authentik": Stage2ForbiddenResource("Authentik"),
+            "peopleportal": Stage2ForbiddenResource("People Portal"),
+            "workspace": Stage2ForbiddenResource("git"),
+            "breakdown_client": _llm_resource(resolved),
+            "postgres": PostgresResource(database_url=resolved.database_url,
+                                          blame_line_retention_runs=getattr(resolved, "blame_line_retention_runs", 1)),
+        }
     return {
         "gitea": GiteaClient(
             base_url=resolved.gitea_url,
@@ -1570,5 +1724,22 @@ def build_resources(
         "workspace": GitWorkspace(clone_protocol=resolved.git_clone_protocol,
                                   https_token=resolved.gitea_api_token),
         "postgres": PostgresResource(database_url=resolved.database_url,
-                                      blame_line_retention_runs=resolved.blame_line_retention_runs),
+                                      blame_line_retention_runs=getattr(resolved, "blame_line_retention_runs", 1)),
     }
+
+
+@dataclass(frozen=True)
+class Stage2ForbiddenResource:
+    """A stage-2 resource guard that cannot initialize or reach an upstream."""
+
+    service: str
+    stage2_offline: bool = True
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        def forbidden(*_args, **_kwargs):
+            raise RuntimeError(f"stage 2 may not call {self.service}")
+
+        return forbidden

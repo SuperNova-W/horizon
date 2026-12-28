@@ -366,7 +366,7 @@ describe('T6.4 rankings page', () => {
       },
     )
     const project = await screen.findByRole('combobox', { name: 'Project' })
-    await screen.findByRole('option', { name: 'Nov 1, 2026' })
+    await screen.findByRole('option', { name: 'Oct 31, 2026' })
     await waitFor(() => expect(project).toHaveValue('proj-a'))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Published run' }), 'run-old')
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=run-old'))
@@ -401,15 +401,15 @@ describe('T6.4 rankings page', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
-    ).toEqual(['Rank', 'Name', 'Project', 'Role', 'Overall score', 'Coverage', 'Status', 'Buckets'])
+    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency', 'Reviews', 'Lead rating', 'Club'])
     const rowsInTable = within(table).getAllByRole('row')
-    expect(within(rowsInTable[1]!).getByLabelText(/Code ownership: 91/)).toHaveAttribute('value', '91')
-    expect(within(rowsInTable[1]!).getByLabelText(/Delivery against the SOW: 72/)).toHaveAttribute('value', '72')
+    expect(within(rowsInTable[1]!).getByLabelText(/Code ownership: 91/)).toHaveTextContent('91')
+    expect(within(rowsInTable[1]!).getByLabelText(/Delivery against the SOW: 72/)).toHaveTextContent('72')
     expect(
-      within(rowsInTable[2]!).getByLabelText('Code ownership: No score · Weight 30%'),
+      within(rowsInTable[2]!).getByLabelText('Code ownership: No data · Weight 30%'),
     ).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No score · Weight 20%')).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(8)
+    expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No data · Weight 20%')).toBeInTheDocument()
+    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(9)
     queryClient.clear()
   })
 
@@ -483,7 +483,7 @@ describe('T6.4 rankings page', () => {
     const runSelect = await screen.findByRole('combobox', { name: 'Published run' })
     await screen.findByRole('region', { name: 'Project A engineers rankings' })
     expect(runSelect).toHaveValue('run-current')
-    expect(screen.getByRole('option', { name: 'Nov 8, 2026' })).toHaveValue('run-current')
+    expect(screen.getByRole('option', { name: 'Nov 7, 2026' })).toHaveValue('run-current')
     await user.selectOptions(runSelect, 'current')
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('run=current'))
     expect(runSelect).toHaveValue('current')

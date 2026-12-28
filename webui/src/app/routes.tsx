@@ -1,20 +1,20 @@
 import { MemberRoute } from './MemberRoute'
 import { lazy, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { ChartNoAxesCombined, LayoutDashboard, Settings2, UsersRound } from 'lucide-react'
+import { LayoutDashboard, Settings2, UsersRound } from 'lucide-react'
+import { Navigate } from 'react-router-dom'
 import {
   PortfolioDashboard,
   PortfolioProjects,
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { loadLeadMatching, loadMember, loadProject, loadProjects, loadRankings, loadShortlist } from './route-loaders'
+import { loadLeadMatching, loadMember, loadProject, loadRankings, loadShortlist } from './route-loaders'
 
 const RankingsPage = lazy(() => loadRankings().then((module) => ({ default: module.RankingsPage })))
 const ShortlistPage = lazy(() => loadShortlist().then((module) => ({ default: module.ShortlistPage })))
 const ProjectPage = lazy(() => loadProject().then((module) => ({ default: module.ProjectPage })))
 const LeadMatchingPage = lazy(() => loadLeadMatching().then((module) => ({ default: module.LeadMatchingPage })))
-const ProjectsPage = lazy(() => loadProjects().then((module) => ({ default: module.ProjectsPage })))
 
 export interface HorizonRoute {
   path: string
@@ -49,20 +49,15 @@ export const horizonRoutes: readonly HorizonRoute[] = [
     title: 'Event shortlist',
     element: <ShortlistPage />,
   },
-  {
-    path: '/projects',
-    preload: loadProjects,
-    title: 'Projects',
-    element: <ProjectsPage />,
-    navigation: { icon: ChartNoAxesCombined, description: 'Projects & progress' },
-  },
+  // The projects list duplicated the dashboard and was removed (2026-12-25); old links land on the dashboard.
+  { path: '/projects', title: 'Dashboard', element: <Navigate to="/dashboard" replace /> },
   { path: '/project-health', title: 'Projects', element: <PortfolioProjects /> },
   { path: '/projects/lead-matching', preload: loadLeadMatching, title: 'Tech lead matching', element: <LeadMatchingPage />, navigation: { icon: UsersRound, description: 'Published file evidence matching' } },
   {
     path: '/insights',
     title: 'Insights',
+    // Hidden from the sidebar for now (2026-12-25); the page still works at /insights.
     element: <PortfolioInsights />,
-    navigation: { icon: ChartNoAxesCombined, description: 'Portfolio comparison' },
   },
   {
     path: '/rankings/members/:userPk',

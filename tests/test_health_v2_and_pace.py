@@ -64,7 +64,7 @@ def test_projects_without_repositories_say_so():
     delivery = {"key": "delivery", "weight": 30, "score": 100, "missingReason": None, "measures": []}
     risk = compute_risk(delta=0, current_finding_rows_exist=True, previous_published_count_exists=True)
     combined = combine_dimensions([delivery, flow, quality, ownership, risk])
-    assert combined["rubricVersion"] == RUBRIC_VERSION == "project-health-v2"
+    assert combined["rubricVersion"] == RUBRIC_VERSION == "project-health-v3"
     assert combined["status"] == "insufficient_data" and combined["coverage"] == 0.45  # the API shows "No code yet"
 
 
@@ -151,9 +151,11 @@ def test_a_plan_with_an_empty_week_is_sent_back_once_naming_the_weeks():
     result, _ = structured_call(model, model="m", messages=[{"role": "user", "content": "SOW"}], system="s",
                                 window_start=date(2026, 8, 31), window_end=date(2026, 12, 11), term=FALL, pace_window=WINDOW)
     assert len(model.calls) == 2 and not uncovered_weeks(result.tasks, FALL, WINDOW)
-    feedback = model.calls[1]["messages"][-1]["content"][0]
-    assert feedback["type"] == "tool_result" and feedback["tool_use_id"] == "tu_1"
-    assert "13 teaching week(s) have no task due" in feedback["content"] and "Mon Dec 07" in feedback["content"]
+    retry = model.calls[1]["messages"]
+    # Feedback is a plain user turn; the rejected call is not replayed (Gemini 3 needs its signature).
+    assert retry[-1]["role"] == "user" and all(m["role"] == "user" for m in retry)
+    feedback = retry[-1]["content"]
+    assert "13 teaching week(s) have no task due" in feedback and "Mon Dec 07" in feedback
 
 
 def test_a_plan_still_short_after_the_retry_is_kept_with_a_warning():

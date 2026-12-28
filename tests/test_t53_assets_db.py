@@ -268,12 +268,21 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
         assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks WHERE project_pk=%s", (project_ok,)).fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE dagster_run_id=%s AND source_key='sows'", (retry.run_id,)).fetchone()[0] == 1
 
-    # A corrected SOW with a new source ID is current while its old breakdown
-    # and task remain reachable through their historical foreign keys.
+    # A corrected SOW is held while the semester keeps its first breakdown (2026-12-24 decision):
+    # the broken-down document stays current and the revision waits for an admin.
     replacement_bytes = _pdf("Section API: new upload; deliver the dashboard by December 1, 2026.")
     replacement = _metadata(sow_replacement, project_ok, year, replacement_bytes)
     portal.rows = [replacement, rows[1]]
     portal.content_by_id[sow_replacement] = replacement_bytes
+    _run(url, portal, breakdown, year)
+    with psycopg.connect(url) as connection:
+        assert connection.execute("SELECT sow_id FROM horizon_projects.sow_documents WHERE project_pk=%s AND is_current", (project_ok,)).fetchall() == [(sow_ok,)]
+        assert connection.execute("SELECT count(*) FROM horizon_projects.sow_tasks WHERE project_pk=%s", (project_ok,)).fetchone()[0] == 1
+        assert connection.execute("""UPDATE horizon_projects.sow_revisions SET accepted_at=now(),accepted_by='test'
+            WHERE project_pk=%s AND pending_sow_id=%s AND held_sow_id=%s""", (project_ok, sow_replacement, sow_ok)).rowcount == 1
+
+    # Once accepted, the corrected SOW with a new source ID is current while its old breakdown
+    # and task remain reachable through their historical foreign keys.
     replacement_run = _run(url, portal, breakdown, year)
     with psycopg.connect(url) as connection:
         assert connection.execute("SELECT sow_id,is_current FROM horizon_projects.sow_documents WHERE project_pk=%s AND sow_id IN (%s,%s) ORDER BY sow_id", (project_ok, sow_ok, sow_replacement)).fetchall() == [(sow_ok, False), (sow_replacement, True)]
@@ -310,6 +319,36 @@ def test_registered_assets_source_proof_replacement_history_cache_failure_isolat
     assert first_run_id != replacement_run.run_id
 
 
+def test_signals_stage_reconciles_against_the_pools_source_proof():
+    """Stage 2 reads persisted SOW rows and fetches nothing, so its proof is the pool's source run."""
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    year = 2031  # its own season: the other tests here read every current FALL 2026 SOW
+    project = f"t53-signals-{uuid4()}"
+    _seed_project(url, project, "Signals Project", year)
+    content = _pdf("Section API: deliver dashboard by November 20, 2026.")
+    sow_id = f"sow-signals-{uuid4()}"
+    pool = _run(url, FakePeoplePortal([_metadata(sow_id, project, year, content)], {sow_id: content}),
+                FakeBreakdownResource(), year)
+    with psycopg.connect(url) as connection:
+        rows = connection.execute("""SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,
+            sha256,uploaded_by_pk,uploaded_at FROM horizon_projects.sow_documents
+            WHERE season_type='FALL' AND season_year=%s AND is_current ORDER BY project_pk""", (year,)).fetchall()
+    refs = [SowDocumentRef(*row) for row in rows]
+    postgres = PostgresResource(database_url=url)
+    check = sow_fetch_integrity.op.compute_fn.decorated_fn
+
+    signals = SimpleNamespace(run=SimpleNamespace(run_id=f"signals-{uuid4()}", tags={
+        "horizon/pool_run_id": str(uuid4()), "horizon/source_run_id": pool.run_id}))
+    result = check(signals, refs, postgres)
+    assert result.passed, result.description
+    assert result.metadata["run_id"].value == pool.run_id
+
+    # A run that is not a signals consumption still needs a proof from its own run.
+    repository = SimpleNamespace(run=SimpleNamespace(run_id=f"repository-{uuid4()}", tags={
+        "horizon/source_run_id": pool.run_id}))
+    assert not check(repository, refs, postgres).passed
+
+
 def test_transport_failure_has_no_success_proof_before_asset_opens_transaction():
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
     from pipeline.projects.assets import SowRunConfig
@@ -328,6 +367,139 @@ def test_transport_failure_has_no_success_proof_before_asset_opens_transaction()
         )
     with psycopg.connect(url) as connection:
         assert connection.execute("SELECT count(*) FROM horizon_gt_features.source_fetch_runs WHERE source_key='sows'").fetchone()[0] == before
+
+
+def test_unavailable_sow_source_preserves_current_rows_and_records_materialization_status():
+    from pipeline.projects.assets import SowRunConfig
+    from pipeline.resources import SowSourceUnavailable
+
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    year = 2026
+    projects = [f"t53-outage-{uuid4()}" for _ in range(2)]
+    for project_pk in projects:
+        _seed_project(url, project_pk, "Outage Project", year)
+    content = _pdf("Synthetic SOW retained during source outage.")
+    sow_ids = [f"sow-outage-{uuid4()}" for _ in projects]
+    run_id = f"t53-unavailable-{uuid4()}"
+    with psycopg.connect(url) as connection:
+        for project_pk, sow_id in zip(projects, sow_ids):
+            row = _metadata(sow_id, project_pk, year, content)
+            connection.execute("""INSERT INTO horizon_projects.sow_documents
+                (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,uploaded_by_pk,
+                 uploaded_at,retrieved_at,is_current,last_seen_fetch_run_id)
+                VALUES (%s,%s,'FALL',%s,%s,%s,%s,%s,%s,now(),TRUE,%s)""",
+                (sow_id, project_pk, year, row["file_name"], row["content_type"], row["sha256"],
+                 row["uploaded_by"], row["uploaded_at"], run_id))
+
+    class UnavailablePortal:
+        def get_sows(self, *_args):
+            raise SowSourceUnavailable("fixture offline")
+
+    metadata = {}
+    context = SimpleNamespace(run=SimpleNamespace(run_id=run_id + "-retry"),
+                              log=SimpleNamespace(warning=lambda _message: None),
+                              add_output_metadata=lambda values: metadata.update(values))
+    refs = sow_documents.op.compute_fn.decorated_fn(
+        context, SowRunConfig(season_type="FALL", season_year=year), UnavailablePortal(),
+        PostgresResource(database_url=url))
+    assert {ref.sow_id for ref in refs} == set(sow_ids)
+    assert metadata["source_status"].value == "source_unavailable"
+    with psycopg.connect(url) as connection:
+        assert connection.execute("""SELECT sow_id,is_current,last_seen_fetch_run_id
+            FROM horizon_projects.sow_documents WHERE sow_id=ANY(%s) ORDER BY sow_id""",
+            (sow_ids,)).fetchall() == sorted((sow_id, True, run_id) for sow_id in sow_ids)
+        assert connection.execute("""SELECT count(*) FROM horizon_gt_features.source_fetch_runs
+            WHERE dagster_run_id=%s AND source_key='sows'""", (context.run.run_id,)).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("prompt_version", ["sow-breakdown-v4", "sow-breakdown-v3"])
+def test_unreadable_current_sow_reuses_latest_completed_breakdown(prompt_version):
+    from pipeline.projects.assets import _selected_tasks
+    from pipeline.resources import PeoplePortalError
+
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    # Its own season per case: sow_tasks and _selected_tasks read every current SOW of a season.
+    year = 2032 if prompt_version == "sow-breakdown-v4" else 2033
+    project = f"t53-stale-{uuid4()}"
+    _seed_project(url, project, "Stale Breakdown Project", year)
+    content = _pdf("Synthetic SOW kept for stale reuse.")
+    sow_id = f"sow-stale-{uuid4()}"
+    row = _metadata(sow_id, project, year, content)
+    with psycopg.connect(url) as connection:
+        connection.execute("""INSERT INTO horizon_projects.sow_documents
+            (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,uploaded_by_pk,
+             uploaded_at,retrieved_at,is_current,last_seen_fetch_run_id)
+            VALUES (%s,%s,'FALL',%s,%s,%s,%s,%s,%s,now(),TRUE,'stale-fixture')""",
+            (sow_id, project, year, row["file_name"], row["content_type"], row["sha256"],
+             row["uploaded_by"], row["uploaded_at"]))
+        breakdown_id = connection.execute("""INSERT INTO horizon_projects.sow_breakdowns
+            (sow_id,sha256,model,prompt_version,warnings,raw_output,status)
+            VALUES (%s,%s,'fixture-model',%s,'[]'::jsonb,'{}'::jsonb,'complete') RETURNING breakdown_id""",
+            (sow_id, row["sha256"], prompt_version)).fetchone()[0]
+        connection.execute("""INSERT INTO horizon_projects.sow_tasks
+            (breakdown_id,project_pk,task_key,title,description,acceptance_criteria,deliverable_type,
+             milestone,due_date,due_date_source,source_ref,sort_order,assignee_pks,assignee_evidence)
+            VALUES (%s,%s,'OLD-1','Cached task','Do the cached work.','The work is done.','code',
+             'Milestone',%s,'stated','Section: fixture',0,'{}','[]'::jsonb)""",
+            (breakdown_id, project, date(year, 11, 20)))
+
+    class BrokenFilePortal:
+        def get_sows(self, *_args):
+            return [row]
+
+        def download_sow(self, *_args):
+            raise PeoplePortalError("fixture file unreadable")
+
+    as_of = datetime(year, 11, 14, tzinfo=timezone.utc)
+    run = ProjectRun(f"project-run-{uuid4()}", "FALL", year, as_of, {}, "running")
+    output = {}
+    context = SimpleNamespace(log=SimpleNamespace(warning=lambda _message: None),
+                              add_output_metadata=lambda values: output.update(values))
+    result = sow_tasks.op.compute_fn.decorated_fn(
+        context, run, [SowDocumentRef(sow_id, project, "FALL", year, row["file_name"],
+            row["content_type"], row["sha256"], row["uploaded_by"], row["uploaded_at"])],
+        BrokenFilePortal(), FakeBreakdownResource(), PostgresResource(database_url=url))
+    assert result["reused_stale"] == (1 if prompt_version != "sow-breakdown-v4" else 0)
+    assert output["reused_stale_breakdowns"].value == result["reused_stale"]
+    with psycopg.connect(url) as connection:
+        selected = _selected_tasks(connection, run)
+    assert [(task["task_key"], str(task["breakdown_id"])) for task in selected] == [("OLD-1", str(breakdown_id))]
+
+
+def test_unreadable_current_sow_without_completed_breakdown_is_a_failure():
+    from pipeline.resources import PeoplePortalError
+
+    url = os.environ["HORIZON_TEST_DATABASE_URL"]
+    year = 2034  # its own season: sow_tasks counts every current SOW of a season
+    project = f"t53-no-stale-{uuid4()}"
+    _seed_project(url, project, "No Cached Breakdown", year)
+    content = _pdf("Synthetic SOW with no saved breakdown.")
+    sow_id = f"sow-no-stale-{uuid4()}"
+    row = _metadata(sow_id, project, year, content)
+    with psycopg.connect(url) as connection:
+        connection.execute("""INSERT INTO horizon_projects.sow_documents
+            (sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,uploaded_by_pk,
+             uploaded_at,retrieved_at,is_current,last_seen_fetch_run_id)
+            VALUES (%s,%s,'FALL',%s,%s,%s,%s,%s,%s,now(),TRUE,'no-stale-fixture')""",
+            (sow_id, project, year, row["file_name"], row["content_type"], row["sha256"],
+             row["uploaded_by"], row["uploaded_at"]))
+
+    class BrokenFilePortal:
+        def get_sows(self, *_args):
+            return [row]
+
+        def download_sow(self, *_args):
+            raise PeoplePortalError("fixture file unreadable")
+
+    run = ProjectRun(f"project-run-{uuid4()}", "FALL", year,
+                     datetime(year, 11, 14, tzinfo=timezone.utc), {}, "running")
+    context = SimpleNamespace(log=SimpleNamespace(warning=lambda _message: None), add_output_metadata=lambda _values: None)
+    result = sow_tasks.op.compute_fn.decorated_fn(
+        context, run, [SowDocumentRef(sow_id, project, "FALL", year, row["file_name"],
+            row["content_type"], row["sha256"], row["uploaded_by"], row["uploaded_at"])],
+        BrokenFilePortal(), FakeBreakdownResource(), PostgresResource(database_url=url))
+    assert result["failed_projects"] == 1
+    assert result["reused_stale"] == 0
 
 
 @pytest.mark.parametrize("older_empty", [False, True])
