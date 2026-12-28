@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly entry point (systemd timer): calendar gate, then pool, then signals.
-# Mirrors .github/workflows/pipeline.yml. Usage: run-pipeline.sh [--manual]
+# See docs/scheduled-pipeline.md. Usage: run-pipeline.sh [--manual]
 set -euo pipefail
 cd "$(dirname "$0")"
 compose() { docker compose --profile jobs "$@"; }
@@ -17,4 +17,10 @@ status=$?
 set -e
 if [ "$status" -eq 78 ]; then echo "Pool skipped (nothing new)."; exit 0; fi
 [ "$status" -eq 0 ] || exit "$status"
-compose run --rm -e HORIZON_PIPELINE_STAGE=signals pipeline pipeline.automation --signals
+# Signals refuses to start if it can see any source setting, and pipeline.env holds them all.
+compose run --rm -e HORIZON_PIPELINE_STAGE=signals \
+  -e HORIZON_AUTHENTIK_URL= -e HORIZON_AUTHENTIK_API_TOKEN= \
+  -e HORIZON_GITEA_URL= -e HORIZON_GITEA_API_TOKEN= \
+  -e HORIZON_PEOPLEPORTAL_BASE_URL= -e HORIZON_PEOPLEPORTAL_SERVICE_TOKEN= \
+  -e HORIZON_SOW_DOWNLOAD_HOSTS= \
+  pipeline pipeline.automation --signals

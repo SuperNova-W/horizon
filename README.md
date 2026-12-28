@@ -46,7 +46,7 @@ DAGSTER_HOME=$PWD/.dagster .venv/bin/dagster dev -m pipeline.definitions   # pip
 (cd webui && npm run dev)
 ```
 
-For the four-day GitHub Actions pipeline schedule, see [the setup guide](docs/github-actions.md).
+The pipeline runs on the homelab every four days; see [the schedule and settings](docs/scheduled-pipeline.md).
 
 ## Test
 
