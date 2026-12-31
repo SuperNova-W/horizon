@@ -76,12 +76,14 @@ def tool_spec() -> dict[str, Any]:
 
 
 def validate_tool_output(raw: Any, *, allowed_task_keys: set[str],
-                         allowed_pr_refs: set[tuple[str, str, int]]) -> list[dict[str, Any]]:
+                         allowed_pr_refs: set[tuple[str, str, int]],
+                         drop_overlong: bool = False) -> list[dict[str, Any]]:
     """Validate the complete result, dropping unknown references and uncited findings.
 
     A malformed schema, over-cap result, or overlong summary rejects the entire
     result. Valid citations are kept in input order and exact duplicate refs
-    collapse to one. Public mapping is performed later from these private refs.
+    collapse to one. ``drop_overlong`` (the last attempt) leaves out an overlong finding instead, so
+    one wordy summary cannot fail a whole pipeline run. Public mapping is performed later from these private refs.
     """
     try:
         result = FindingOutput.model_validate(raw)
@@ -92,6 +94,8 @@ def validate_tool_output(raw: Any, *, allowed_task_keys: set[str],
     validated: list[dict[str, Any]] = []
     for proposal in result.findings:
         summary = proposal.summary.strip()
+        if drop_overlong and len(summary.split()) > MAX_SUMMARY_WORDS:
+            continue
         if not summary or len(summary.split()) > MAX_SUMMARY_WORDS:
             raise ValueError("Claude returned a finding summary outside the 50-word limit")
         # Pydantic validates the enum, but explicit checks keep this function's

@@ -1,10 +1,17 @@
 # Project health rubric
 
 **Status:** approved 2026-11-14; `project-health-v2` approved 2026-12-03; `project-health-v3`
-proposed 2026-12-23
+proposed 2026-12-23; `project-health-v4` proposed 2026-12-31
 
-**Version:** `project-health-v3` (current). `project-health-v1` and `project-health-v2` stay as
-published for their runs.
+**Version:** `project-health-v4` (current). Earlier versions stay as published for their runs.
+
+## Changes in project-health-v4 (2026-12-31)
+
+**Evidence gap past due** counts only tasks whose date the SOW states (`due_date_source` other than
+`none`), as a share of the due tasks with a stated date. When no due task has one, the measure is
+skipped with `no_stated_deadlines`. Every fall 2026 date is Horizon's recommended pace, so v3 scored
+a finished project as if it had missed deadlines nobody set, and counted each unproven task twice.
+Unproven tasks still lower **supported share**. Weights and bands are unchanged.
 
 ## Changes in project-health-v3 (2026-12-23)
 

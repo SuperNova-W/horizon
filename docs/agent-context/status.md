@@ -2,6 +2,17 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## SOW completion follows proof — 2026-12-31
+
+Finished projects read as "in trouble". The raw Gemini answers showed why: links changed from run to run on the same work, one project lost all 33 links to a garbled repository name, dates Horizon suggested were treated as deadlines, and winter break counted as inactivity.
+
+- **Matching prompts** `sow-match-v3` and `sow-commit-match-v2`: judge the outcome, not the wording; every link must rest on the evidence.
+- **Project notes** (`pipeline/projects/prompts/projects/<season>-<year>/<project>.md`): vocabulary, how work landed, and what is kept outside the repository. They must not contain PR numbers or verdicts. A first draft did, and the model credited another project's PR #39 with this project's work; a test now blocks that. Editing a note re-judges only its project.
+- **Proof check** (`pipeline/projects/proof.py`, `prompts/sow_proof_v1.md`): a second call asks, five tasks at a time, what proves each task. Code checks that every quote is really in the evidence. Only a proven link stays `high`, which is what makes a task done. This stopped bug fixes from counting as user testing.
+- **Signals:** risk rules `risk-v2` (no critical overdue flag from suggested dates, no inactivity flag during breaks), findings `sow-findings-v3` (missing evidence is something to confirm), rubric `project-health-v4` (only SOW-stated dates can be past-due gaps).
+- **Limits.** Work that leaves no trace in a repository (user testing, demos, papers) stays "not found" until a person confirms it. Two fresh judgments of the same work can still differ by one or two tasks; stored judgments do not change between runs.
+- **Quota.** A first run after a prompt change makes roughly 40 to 60 Gemini calls. The free tier allows 500 a day for `gemini-3.5-flash-lite`.
+
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 
 - Yash decided that LLM signals and snapshots are generated only on the homelab. `.github/workflows/pipeline.yml` and `ci.yml` were deleted, so pull requests no longer run tests automatically. Run the commands in the README's Test section before merging.

@@ -185,4 +185,10 @@ def test_prompt_names_tasks_by_title_and_keeps_keys_in_citations():
     assert "Name tasks by their title in every summary" in prompt
     assert "Never write a task key" in prompt
     assert "Task keys belong only in the task_keys citation field" in prompt
-    assert "at most 50 words" in prompt and "no more than five findings" in prompt  # v1 rules kept
+    assert "at most 35 words" in prompt and "no more than five findings" in prompt  # v1 rules kept
+
+
+def test_the_last_attempt_drops_an_overlong_finding_instead_of_failing_the_run():
+    raw = {"findings": [_finding(summary=" ".join(["word"] * (MAX_SUMMARY_WORDS + 1))), _finding(summary="Short.")]}
+    refs = dict(allowed_task_keys={k for f in raw["findings"] for k in f["task_keys"]}, allowed_pr_refs=set())
+    assert [f["summary"] for f in validate_tool_output(raw, **refs, drop_overlong=True)] == ["Short."]

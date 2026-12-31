@@ -55,7 +55,7 @@ type Format = 'share' | 'hours' | 'days' | 'count' | 'ratio'
 const MEASURES: Record<string, { label: string; format: Format; unit?: string }> = {
   supported_share: { label: 'Tasks with supporting evidence', format: 'share' },
   // The pipeline stores this as a share of due tasks (gaps / due), not a count.
-  evidence_gap_past_due: { label: 'Due tasks past date without evidence', format: 'share' },
+  evidence_gap_past_due: { label: 'Tasks past a stated deadline without evidence', format: 'share' },
   median_open_pr_age_days: { label: 'Median open PR age', format: 'days' },
   median_time_to_first_review_hours: {
     label: 'Time to first review (last 4 weeks)',
@@ -89,6 +89,7 @@ function humanize(key: string) {
 }
 
 const REASONS: Record<string, string> = {
+  no_stated_deadlines: 'The SOW states no deadlines',
   outside_teaching_weeks: 'Not scored outside teaching weeks',
   too_few_open_prs: 'Too few open PRs to judge',
   too_few_reviews: 'Too few reviews to judge',

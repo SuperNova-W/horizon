@@ -628,13 +628,14 @@ def _tool_call(breakdown_client: SowBreakdownClient, model: str, *,
             continue
         try:
             return validate_tool_output(raw, allowed_task_keys=task_keys,
-                                        allowed_pr_refs=allowed_pr_refs)
-        except ValueError:
+                                        allowed_pr_refs=allowed_pr_refs,
+                                        drop_overlong=attempt + 1 == MAX_PROVIDER_ATTEMPTS)
+        except ValueError as exc:
             if attempt + 1 == MAX_PROVIDER_ATTEMPTS:
                 break
             time.sleep(min(RETRY_BACKOFF_SECONDS * (2 ** attempt), MAX_RETRY_BACKOFF_SECONDS))
             messages = [*messages, {"role": "assistant", "content":
-                "The prior tool result was invalid. Retry once and correct its schema, references, caps, and citations."}]
+                f"The prior tool result was invalid: {exc}. Retry once and correct its schema, references, caps, and citations."}]
     _fail("T5.9 model returned invalid findings twice; no completion manifest was written.")
 
 

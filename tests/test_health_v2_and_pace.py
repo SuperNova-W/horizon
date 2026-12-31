@@ -64,7 +64,7 @@ def test_projects_without_repositories_say_so():
     delivery = {"key": "delivery", "weight": 30, "score": 100, "missingReason": None, "measures": []}
     risk = compute_risk(delta=0, current_finding_rows_exist=True, previous_published_count_exists=True)
     combined = combine_dimensions([delivery, flow, quality, ownership, risk])
-    assert combined["rubricVersion"] == RUBRIC_VERSION == "project-health-v3"
+    assert combined["rubricVersion"] == RUBRIC_VERSION == "project-health-v4"
     assert combined["status"] == "insufficient_data" and combined["coverage"] == 0.45  # the API shows "No code yet"
 
 

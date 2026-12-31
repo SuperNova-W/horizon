@@ -45,12 +45,25 @@ class _Portal:
         return self.content
 
 
+def _agree(kwargs, high):
+    """A proof answer that agrees with the matching stub: ``high`` is its confident (task key, PR number) pairs."""
+    payload = json.loads(kwargs["messages"][0]["content"])
+    def verdict(task):
+        proofs = [{"item": e["item"], "quote": e["title"], "reason": f"PR {e['number']} implements {task['task_key']}."}
+                  for e in payload["evidence"] if (task["task_key"], e.get("number")) in high]
+        return {"task_key": task["task_key"], "verdict": "proven" if proofs else "partly", "proofs": proofs}
+    return SimpleNamespace(content=[SimpleNamespace(type="tool_use", name="sow_proof",
+        input={"verdicts": [verdict(t) for t in payload["tasks"]]})])
+
+
 class _Messages:
     def __init__(self, number, repo, confidence="high"):
         self.number, self.repo, self.calls, self.confidence = number, repo, [], confidence
     def create(self, **kwargs):
-        self.calls.append(kwargs)
         name = kwargs["tools"][0]["name"]
+        if name == "sow_proof":
+            return _agree(kwargs, {("API-1", self.number)} if self.confidence == "high" else set())
+        self.calls.append(kwargs)
         if name == "sow_breakdown":
             citation="Section API: deliver dashboard @alex."
             assignment={"user_pk":None,"username":"alex","source_text":citation,"source_ref":"Section API"}
@@ -373,6 +386,8 @@ class _LinkMessages(_Messages):
         self.links = links
 
     def create(self, **kwargs):
+        if kwargs["tools"][0]["name"] == "sow_proof":
+            return _agree(kwargs, {(key, n) for n, (key, confidence) in self.links.items() if confidence == "high"})
         if kwargs["tools"][0]["name"] != "sow_match":
             return super().create(**kwargs)
         self.calls.append(kwargs)
@@ -453,7 +468,7 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
     event = next(e for e in second.get_asset_materialization_events()
                  if e.asset_key.to_user_string() == "horizon_projects/sow_task_matches")
     metadata = event.event_specific_data.materialization.metadata
-    assert metadata["model_calls"].value == 1 and metadata["judged_prs"].value == 3
+    assert metadata["model_calls"].value == 2 and metadata["judged_prs"].value == 3  # matching, then proof
     assert metadata["judged_pairs"].value == 6 and metadata["cached_pairs"].value == 302 - 2
     with psycopg.connect(url) as conn:
         answered = conn.execute("""SELECT judged_run_id,answered_model,requested_model,count(*)

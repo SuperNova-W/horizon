@@ -30,8 +30,9 @@ is worth a lead's time.
 
 Each finding needs at least one supplied task key or exact full pull request reference. A
 task-only or PR-only citation is allowed. Do not guess or invent a reference. Use one of the
-declared finding types and severities. Keep each summary cautious and at most 50 words. Return no
-more than five findings.
+declared finding types and severities. Keep each summary cautious and at most 35 words; one over 50
+is rejected. When a finding covers more than two tasks, name at most two titles and give the count of
+the rest, such as "and 3 more"; cite every task in task_keys. Return no more than five findings.
 
 Do not assign numeric scores, change task status, or ask for or return member names, emails,
 contact details, respondent attribution, issue creation, or external actions.
