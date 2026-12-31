@@ -158,3 +158,29 @@ def test_directory_email_still_wins_over_pr_evidence():
     roster, commit = _pr_evidence_case()
     [row] = resolve_git_identities([], roster, [commit(1, "a", "bo@umd.test", "ana")])
     assert (row.authentik_user_pk, row.source_name) == ("pk-bo", "peopleportal_authentik_onboarded_users")
+
+
+def _named_roster():
+    at = datetime(2026, 12, 31, tzinfo=timezone.utc)
+    people = [("pk-alex", "achen1", "Alex Chen"), ("pk-rana", "rmeh", "Rana Mehta"), ("pk-jose", "jg", "José García-Lin"),
+              ("pk-sam-a", "sl1", "Sam Leeson"), ("pk-sam-b", "sl2", "Sam Leeson"), ("pk-li", "li", "Bo Li")]
+    return at, AuthentikRoster([AuthentikUser(pk, login, f"{login}@umd.test", name, True, at) for pk, login, name in people], at)
+
+
+def test_a_full_name_only_one_member_has_resolves_a_personal_email():
+    at, roster = _named_roster()
+    def pk(name, email, login=None, links=None):
+        [row] = resolve_git_identities([], roster, [PullRequestCommit("org", "repo", 1, "a" * 40, name, email, at,
+                                                                      "work", pull_request_author_login=login)], links=links)
+        return row.authentik_user_pk, row.source_name
+    assert pk("AlexChen", "x@gmail.test") == ("pk-alex", "roster_full_name")
+    assert pk("Jose Garcia Lin", "laptop.local") == ("pk-jose", "roster_full_name")
+    assert pk("rana", "rana.mehta@gmail.test") == ("pk-rana", "roster_full_name")
+    # Shared, short, partial and unknown names are never guessed.
+    for name in ("Sam Leeson", "Bo Li", "Alex", "Alex Chenn", "Moonlark"):
+        assert pk(name, "x@gmail.test")[0] is None, name
+    # Somebody's commit inside a teammate's PR belongs to its author, not to the PR author.
+    assert pk("Alex Chen", "x@gmail.test", login="rmeh") == ("pk-alex", "roster_full_name")
+    # A confirmed link wins; one to somebody who is not on the roster is ignored.
+    assert pk("Moonlark", "M@gmail.test", links={"m@gmail.test": "pk-li"}) == ("pk-li", "confirmed_link")
+    assert pk("Moonlark", "m@gmail.test", links={"m@gmail.test": "pk-gone"})[0] is None

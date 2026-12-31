@@ -587,6 +587,11 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.repository_documents (
     content TEXT NOT NULL, run_id TEXT NOT NULL, retrieved_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (organization, repository, path)
 );
+-- Commit emails a person linked to a member (scripts/identities.py). Private: holds personal addresses.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.git_identity_links (
+    author_email TEXT PRIMARY KEY CHECK (author_email = lower(author_email) AND author_email <> ''),
+    authentik_user_pk TEXT NOT NULL, set_by TEXT NOT NULL, set_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS horizon_gt_features.git_commit_coauthors (
     organization TEXT NOT NULL, repository TEXT NOT NULL, commit_sha TEXT NOT NULL,
     coauthor_name TEXT NOT NULL, coauthor_email TEXT NOT NULL, authentik_user_pk TEXT,

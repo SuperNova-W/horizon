@@ -285,6 +285,7 @@ def test_shortlist_filters_only_published_ranked_rows_and_preserves_rank(api):
         "rankedInGroup",
         "tenureSemesters",
         "bucketScores",
+        "statusReason",
     }
     assert all(row["status"] == "ranked" for row in base.json()["data"])
 

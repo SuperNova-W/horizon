@@ -13,6 +13,7 @@ from .capture import BlameCapture
 from ..identity import IdentityCluster, resolve_git_identities
 from ..metadata import table_schema_from
 from ..resources import AuthentikRoster, PullRequestCommit
+from ..storage import PostgresResource
 
 
 IDENTITY_CLUSTER_SCHEMA = table_schema_from(
@@ -20,7 +21,7 @@ IDENTITY_CLUSTER_SCHEMA = table_schema_from(
     {
         "author_name": ("string", "Raw Git author name, retained for traceability."),
         "author_email": ("string", "Raw Git author email, matched exactly to the roster."),
-        "authentik_user_pk": ("string?", "Canonical Authentik user PK; null unless the exact email matched once."),
+        "authentik_user_pk": ("string?", "Canonical Authentik user PK; null unless exactly one member matched."),
         "match_method": ("string", "directory_email, ambiguous_email, or unmatched."),
         "candidate_count": ("int", "Number of exact-email roster matches."),
         "evidence_sources": (
@@ -42,15 +43,16 @@ IDENTITY_CLUSTER_SCHEMA = table_schema_from(
     description=(
         "Maps each distinct raw Git author identity to an Authentik user PK when the "
         "Git author email exactly matches one People Portal-managed Authentik email, "
-        "or, for an email matching none, when all its PR commits belong to PRs opened "
-        "by one rostered member (source_name pr_author_evidence). Ambiguous and "
+        "or, for an email matching none, when the author's full name is exactly one member's "
+        "(roster_full_name) or all its PR commits belong to PRs opened by one rostered member "
+        "(pr_author_evidence). A link confirmed by a person wins. Ambiguous and "
         "missing matches remain visible and null."
     ),
     metadata={
         "dagster/column_schema": IDENTITY_CLUSTER_SCHEMA,
         "grain": "one row per run and distinct Git author name/email pair",
         "source": "blame_records + gitea_pull_request_commits + authentik_users",
-        "automatic_match": "exact email, exactly one roster user; else one rostered PR author",
+        "automatic_match": "confirmed link; exact email; exact full name; one rostered PR author",
     },
 )
 def identity_clusters(
@@ -59,6 +61,7 @@ def identity_clusters(
     authentik_users: AuthentikRoster,
     gitea_pull_request_commits: list[PullRequestCommit],
     blame_capture: BlameCapture,
+    postgres: PostgresResource,
 ) -> list[IdentityCluster]:
     context.add_output_metadata({"dagster_run_id": context.run.run_id})
     commit_history = parse_commit_log(blame_capture.commit_log_path.read_text(encoding="utf-8"))
@@ -67,6 +70,7 @@ def identity_clusters(
         authentik_users,
         gitea_pull_request_commits,
         commit_history,
+        postgres.read_identity_links(),
     )
 
     resolved = sum(row.authentik_user_pk is not None for row in rows)

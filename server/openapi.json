@@ -3548,6 +3548,17 @@
             },
             "type": "object",
             "title": "Bucketscores"
+          },
+          "statusReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statusreason"
           }
         },
         "additionalProperties": false,
