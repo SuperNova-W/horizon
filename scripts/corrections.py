@@ -12,6 +12,9 @@ Commands (projects are matched by name, Gitea org or key; tasks by key or full t
              Add --outside when the work happened but the repository cannot show it (a demo, a paper, user
              testing). The task is then done, but the answer is not an example and not scored: Horizon was
              right that there was no evidence.
+    finish   the whole project was delivered:  finish "Agroecology Lab" --by yash --reason "..."
+             Marks every task Horizon could not confirm as done outside the repository (see --outside).
+             Tasks a person already answered keep their answer.
     score    compare Horizon's own answers with the ones people gave
     rejudge  forget the stored judgments of a project's unconfirmed tasks, so the next signals run asks
              again with today's documents and examples
@@ -72,6 +75,14 @@ def record(connection, project: str, task_key: str, completion: str, reason: str
     return f'{found[0]["project"]}: {found[0]["title"]}: {found[0]["horizon"]} -> {completion}'
 
 
+def finish(connection, project: str, reason: str, by: str) -> list[str]:
+    rows = tasks(connection, project)
+    if len({r["project_pk"] for r in rows}) != 1:
+        raise ValueError(f"No single project {project!r} in the latest published run; see `list`.")
+    return [record(connection, project, r["task_key"], "done", reason, by, outside=True)
+            for r in rows if r["horizon"] != "done" and not r["person"]]
+
+
 def score(rows: list[dict]) -> list[str]:
     """Agreement per project. Credit for unfinished work is worse than asking about finished work."""
     lines, answered = [], [r for r in rows if r["person"] and r.get("example", True)]
@@ -112,6 +123,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("list").add_argument("project", nargs="?")
     commands.add_parser("score").add_argument("project", nargs="?")
     commands.add_parser("rejudge").add_argument("project")
+    finisher = commands.add_parser("finish")
+    finisher.add_argument("project")
+    finisher.add_argument("--reason", required=True)
+    finisher.add_argument("--by", required=True, help="who decided")
     setter = commands.add_parser("set")
     setter.add_argument("project")
     setter.add_argument("task")
@@ -130,6 +145,14 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 print(record(connection, options.project, options.task, options.completion, options.reason, options.by,
                              options.outside))
+            except ValueError as error:
+                print(error, file=sys.stderr)
+                return 1
+            return 0
+        if options.command == "finish":
+            try:
+                print("\n".join(finish(connection, options.project, options.reason, options.by))
+                      or "Every task was already confirmed.")
             except ValueError as error:
                 print(error, file=sys.stderr)
                 return 1

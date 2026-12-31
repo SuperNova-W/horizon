@@ -1,6 +1,7 @@
 """Project notes, unreadable repository names, weak commits, and alerts on suggested dates."""
 import re
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from pipeline.projects import assets, commit_evidence, project_prompts
 from pipeline.projects.risk import calculate_flags, overdue_flag
@@ -80,13 +81,28 @@ def test_no_recent_merges_is_silent_in_a_quiet_period():
     assert calculate_flags(**base, quiet_period=True) == []
 
 
-def test_findings_are_told_which_dates_are_deadlines_and_that_classes_ended():
+def test_nothing_is_flagged_or_suggested_once_the_semester_is_over():
+    from pipeline.academic_calendar import semester
+    from pipeline.projects.sow_findings_asset import _tool_call
+    fall = semester("FALL", 2026)
+    assert not fall.is_over(date(2026, 12, 11)) and fall.is_over(date(2026, 12, 12))
+    base = dict(as_of=datetime(2026, 12, 30, 17, tzinfo=timezone.utc), window_start=date(2026, 9, 8), has_sow=False,
+                due_count=14, overdue_count=9, merged_at=[], last_two_complete_review_medians=[90, 90],
+                bus_factor_50=1, team_size_engineering=5, unresolved_identity_share=0.9)
+    assert len(calculate_flags(**base)) == 6  # every rule
+    assert calculate_flags(**base, semester_over=True) == []
+    run = SimpleNamespace(season_type="FALL", season_year=2026, as_of=base["as_of"])
+    # No client: the model is not asked at all.
+    assert _tool_call(None, "m", expected=run, tasks=[], risks=[], prs=[], allowed_pr_refs=set()) == []
+
+
+def test_findings_are_told_which_dates_are_deadlines():
     import json
     task = {"task_key": "T1", "title": "A", "acceptance_criteria": "B", "due_date": date(2026, 12, 4),
             "completion": "not_done", "evidence_state": "none"}
     system, messages = build_messages(as_of="2026-12-30T00:00:00Z", risk_flags=[], unmatched_merged_prs=[],
         tasks=[{**task, "due_date_source": "none"}, {**task, "due_date_source": "stated"}],
-        classes_ended=True, project_note="Project notes: X.")
+        project_note="Project notes: X.")
     payload = json.loads(messages[0]["content"])
     assert [t["date_kind"] for t in payload["tasks"]] == ["suggested", "deadline"]
-    assert payload["classes_ended"] is True and system.rstrip().endswith("Project notes: X.")
+    assert system.rstrip().endswith("Project notes: X.")

@@ -196,7 +196,9 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
             (list(project_pks),)).fetchall()) if project_pks else {}
         stated_dates={str(r[0]) for r in connection.execute("""SELECT task_id FROM horizon_projects.sow_tasks
             WHERE task_id=ANY(%s) AND due_date_source<>'none'""",([t["task_id"] for t in tasks],)).fetchall()} if tasks else set()
-        quiet_period=quiet_period_reason(academic_semester(project_run.season_type,project_run.season_year),
+        term=academic_semester(project_run.season_type,project_run.season_year)
+        semester_over=term is not None and term.is_over(today)
+        quiet_period=quiet_period_reason(term,
             today-timedelta(days=RISK_RULES["no_recent_merges_days"]-1),today) is not None
         for pk,start,end in projects:
             task_rows=tasks_by_project[pk]
@@ -223,7 +225,7 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
                 overdue_count=overdue_count,merged_at=merged_values,last_two_complete_review_medians=last_two,
                 bus_factor_50=bus,team_size_engineering=int(roster.get(pk,0)),
                 unresolved_identity_share=identity,deadline_overdue_count=deadline_overdue_count,
-                quiet_period=quiet_period)
+                quiet_period=quiet_period,semester_over=semester_over)
             for flag in flags:
                 rows_out.append({"project_pk":pk,**flag})
         analysis_input={"run_id":project_run.run_id,"season_type":project_run.season_type,

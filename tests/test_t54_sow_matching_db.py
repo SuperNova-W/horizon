@@ -507,6 +507,11 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
             assert not [entry for entry in load_lessons(conn, later) if entry["title"] == "Write dashboard guide"
                         and ("PDF" in entry["reason"] or "person only" in entry["reason"])]
             assert "Nobody" in corrections.score(corrections.tasks(conn, org))[0]
+        with conn.transaction(force_rollback=True):  # one answer closes a delivered project, keeping earlier answers
+            conn.execute("DELETE FROM horizon_projects.sow_task_overrides WHERE reason LIKE '%as a PDF%'")
+            assert len(corrections.finish(conn, org, "Delivered and accepted by the sponsor.", "yash")) == 1
+            assert {r["task_key"]: r["person"] for r in corrections.tasks(conn, org)} == {"API-1": None, "DOC-2": "done"}
+            assert corrections.finish(conn, org, "Delivered and accepted by the sponsor.", "yash") == []
         assert corrections.rejudge(conn, org) > 0
         left = conn.execute("""SELECT count(*) FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s AND matched""",
                             (f"{org}/{repo}#%",)).fetchone()[0]

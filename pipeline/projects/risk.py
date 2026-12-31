@@ -64,7 +64,10 @@ def calculate_flags(*, as_of: datetime, window_start: date, has_sow: bool | None
                     last_two_complete_review_medians: list[float | None] | None,
                     bus_factor_50: float | None, team_size_engineering: int,
                     unresolved_identity_share: float | None,
-                    deadline_overdue_count: int | None = None, quiet_period: bool = False) -> list[dict]:
+                    deadline_overdue_count: int | None = None, quiet_period: bool = False,
+                    semester_over: bool = False) -> list[dict]:
+    if semester_over:
+        return []  # a flag asks somebody to act, and the project has ended
     today = local_today(as_of)
     flags = []
     overdue = overdue_flag(due_count=due_count, overdue_count=overdue_count,

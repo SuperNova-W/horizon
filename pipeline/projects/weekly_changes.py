@@ -23,7 +23,7 @@ STATUS_LABEL = {"on_track": "On track", "at_risk": "At risk", "off_track": "Off 
 STATUS_RANK = {"off_track": 0, "at_risk": 1, "on_track": 2}
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 RISK_LABEL = {
-    "overdue_tasks": "overdue SOW tasks",
+    "overdue_tasks": "SOW tasks to confirm",
     "no_sow": "no statement of work uploaded",
     "no_recent_merges": "no recent merged PRs",
     "review_bottleneck": "slow first reviews",
@@ -218,8 +218,8 @@ def _task_changes(previous: tuple[TaskState, ...], current: tuple[TaskState, ...
                       else "No SOW tasks were finished.")),
         _row("tasks_newly_overdue", "delivery", "worsened" if overdue else "neutral", week, current=len(overdue),
              notable=bool(overdue), evidence=ids(overdue),
-             message=(f"{_plural(len(overdue), 'SOW task')} became overdue: {_titles(overdue)}." if overdue
-                      else "No SOW tasks became overdue.")),
+             message=(f"No finished work found by the planned date for {_plural(len(overdue), 'SOW task')}: "
+                      f"{_titles(overdue)}." if overdue else "No SOW tasks passed their planned date unconfirmed.")),
         _row("tasks_reopened", "delivery", "worsened" if reopened else "neutral", week, current=len(reopened),
              notable=bool(reopened), evidence=ids(reopened),
              message=(f"{_plural(len(reopened), 'SOW task')} no longer counted as done: {_titles(reopened)}."

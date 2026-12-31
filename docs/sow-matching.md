@@ -31,12 +31,14 @@ fix() { docker compose --profile jobs run --rm pipeline scripts.corrections "$@"
 fix list                                  # tasks Horizon could not confirm
 fix set "Agroecology Lab" task-10 not_done --by yash --reason "Automated tests are not user testing."
 fix set "Booz Allen Hamilton" task-4 done --outside --by yash --reason "The paper was sent as a PDF."
+fix finish "Agroecology Lab" --by yash --reason "Delivered and accepted by the sponsor."
 fix score                                 # how often Horizon agreed with people
 fix rejudge "MITRE"                       # ask again about unconfirmed tasks with today's examples
 ```
 
 - The reason is shown to the model for similar tasks, so say what counts as proof for that kind of task.
 - Use `--outside` when the repository cannot show the work. The task is done, but it is not an example.
+- `finish` closes a delivered project in one step: every unconfirmed task becomes done, as with `--outside`.
 - Answer tasks Horizon got right as well. Otherwise the score only shows mistakes.
 - After any prompt or model change, compare `score` before and after.
 

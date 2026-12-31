@@ -602,9 +602,10 @@ def _tool_call(breakdown_client: SowBreakdownClient, model: str, *,
                prs: list[dict[str, Any]], allowed_pr_refs: set[tuple[str, str, int]],
                project_note: str = "") -> list[dict[str, Any]]:
     term = academic_semester(expected.season_type, expected.season_year)
+    if term is not None and term.is_over(local_today(expected.as_of)):
+        return []  # suggestions are for a project that is still running
     system, messages = build_messages(as_of=expected.as_of.isoformat(),
-        tasks=tasks, risk_flags=risks, unmatched_merged_prs=prs, project_note=project_note,
-        classes_ended=term is not None and local_today(expected.as_of) > term.last_day)
+        tasks=tasks, risk_flags=risks, unmatched_merged_prs=prs, project_note=project_note)
     task_keys = {task["task_key"] for task in tasks}
     client = breakdown_client.client()
     for attempt in range(MAX_PROVIDER_ATTEMPTS):

@@ -13,9 +13,7 @@ the work was not done, missed or incomplete.
 
 What the dates mean. `date_kind` is "deadline" when the Statement of Work gives the date, and
 "suggested" when it is only a recommended pace. Never call a suggested date a due date or
-deadline, and never call work overdue because one passed. `classes_ended` is true when the
-semester's classes are over. Then the project is finished or handed over, so do not comment on
-pace, recent activity or upcoming milestones; only name what is worth confirming before closing it.
+deadline, and never call work overdue because one passed.
 
 Severity:
 - critical: a stated deadline has passed for a central deliverable, and the supplied evidence

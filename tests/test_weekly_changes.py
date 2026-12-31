@@ -55,7 +55,7 @@ def test_task_completion_overdue_and_reopened_against_same_breakdown():
                     ProjectState(HealthState("v2", 50, "at_risk"), before))
     assert rows["tasks_completed"]["current_value"] == 1
     assert rows["tasks_completed"]["message"] == "Finished 1 SOW task: Login page."
-    assert rows["tasks_newly_overdue"]["message"] == "1 SOW task became overdue: API docs."
+    assert rows["tasks_newly_overdue"]["message"] == "No finished work found by the planned date for 1 SOW task: API docs."
     assert rows["tasks_reopened"]["notable"] is True
     assert rows["sow_completion"]["previous_value"] == 0.25 and rows["sow_completion"]["current_value"] == 0.5
 

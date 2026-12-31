@@ -125,7 +125,7 @@ def validate_tool_output(raw: Any, *, allowed_task_keys: set[str],
 
 def build_messages(*, as_of: str, tasks: list[dict[str, Any]],
                    risk_flags: list[dict[str, Any]], unmatched_merged_prs: list[dict[str, Any]],
-                   classes_ended: bool = False, project_note: str = "") -> tuple[str, list[dict[str, str]]]:
+                   project_note: str = "") -> tuple[str, list[dict[str, str]]]:
     import json
 
     task_input = [{
@@ -143,7 +143,7 @@ def build_messages(*, as_of: str, tasks: list[dict[str, Any]],
     pr_input = [{"organization": pr["organization"], "repository": pr["repository"],
                  "number": pr["number"], "title": pr["title"], "merged_at": pr["merged_at"].isoformat()}
                 for pr in unmatched_merged_prs]
-    payload = {"as_of": as_of, "classes_ended": classes_ended, "tasks": task_input,
+    payload = {"as_of": as_of, "tasks": task_input,
                "risk_flags": risk_input, "unmatched_merged_pull_requests": pr_input}
     return with_project_prompt(PROMPT_PATH.read_text(), project_note), [{"role": "user", "content": json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)}]

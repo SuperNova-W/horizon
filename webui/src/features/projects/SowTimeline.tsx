@@ -12,7 +12,7 @@ const status = {
   done: { label: 'Done', icon: Check },
   in_progress: { label: 'In progress', icon: Circle },
   not_started: { label: 'Not started', icon: Circle },
-  overdue: { label: 'Overdue', icon: CircleAlert },
+  overdue: { label: 'Unconfirmed', icon: CircleAlert },
 }
 
 const completionLabel = (value: SowTask['completion']) =>
@@ -238,8 +238,8 @@ export function SowTimeline({
         max={1}
       />
       <p>
-        {percent.format(progress.percentComplete)} complete · {progress.done} / {progress.total}{' '}
-        done · {progress.overdue} overdue
+        {percent.format(progress.percentComplete)} confirmed · {progress.done} / {progress.total}{' '}
+        done · {progress.overdue} unconfirmed
       </p>
       {tasks.length === 0 ? (
         <EmptyState title="No SOW tasks" description="This published SOW has no timeline tasks." />
