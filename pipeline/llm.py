@@ -28,6 +28,10 @@ DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash"
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta"
 MAX_RATE_LIMIT_WAIT = 65.0  # seconds; a longer requested wait moves on to the next model
 THINKING_LEVELS = ("low", "medium", "high")
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-2"
+EMBEDDING_DIMENSIONS = 768
+MAX_EMBED_BATCH = 100          # Gemini's cap per request, and the free tier's cap per minute
+MAX_EMBED_BATCH_CHARS = 60_000  # keeps a batch inside the free tier's tokens per minute
 MODEL_COOLDOWN_SECONDS = 300.0  # skip a model that just failed every attempt, so later calls go
                                 # straight to the fallback instead of re-waiting out its backoff
 _COOLDOWN_UNTIL: dict[str, float] = {}  # model -> time.monotonic() deadline, shared by all clients
@@ -413,6 +417,52 @@ class GeminiClient:
         if response.status_code != 200:
             raise _status_error(response.status_code, payload, model)
         return gemini_message(payload or {}, model)
+
+    def _embed_batch(self, model: str, texts: Sequence[str]) -> list[list[float]]:
+        import httpx
+
+        body = {"requests": [{"model": f"models/{model}", "content": {"parts": [{"text": text}]},
+                              "outputDimensionality": EMBEDDING_DIMENSIONS} for text in texts]}
+        try:
+            response = self._http.post(f"/models/{model}:batchEmbedContents", json=body)
+            payload = response.json()
+        except httpx.HTTPError as error:
+            raise APIConnectionError(f"Gemini {model} could not be reached: {type(error).__name__}",
+                                     model=model) from error
+        except ValueError:
+            payload = None
+        if response.status_code != 200:
+            raise _status_error(response.status_code, payload, model)
+        vectors = [item.get("values") for item in (payload or {}).get("embeddings") or []]
+        if len(vectors) != len(texts) or not all(vectors):
+            raise APIStatusError(f"Gemini {model} returned {len(vectors)} embeddings for {len(texts)} texts.",
+                                 status_code=200, model=model)
+        return vectors
+
+    def embed(self, model: str, texts: Sequence[str], *,
+              on_batch: Callable[[Sequence[int], list[list[float]]], None]) -> None:
+        """Embed ``texts`` in batches; ``on_batch(indexes, vectors)`` runs after each, so finished
+        batches are kept when a later one fails. A per-minute limit is waited out."""
+
+        batches: list[list[int]] = []
+        size = 0
+        for index, text in enumerate(texts):
+            if not batches or len(batches[-1]) >= MAX_EMBED_BATCH or size + len(text) > MAX_EMBED_BATCH_CHARS:
+                batches.append([])
+                size = 0
+            batches[-1].append(index)
+            size += len(text)
+        for batch in batches:
+            for attempt in range(self._attempts):
+                try:
+                    vectors = self._embed_batch(model, [texts[index] for index in batch])
+                    break
+                except (OverloadedError, APIConnectionError, RateLimitError) as error:
+                    wait = error.retry_after if error.retry_after is not None else _backoff(attempt)
+                    if attempt + 1 == self._attempts or error.daily_quota or wait > MAX_RATE_LIMIT_WAIT:
+                        raise
+                    self._sleep(wait + random.random())
+            on_batch(batch, vectors)
 
     def generate(self, model: str, body: Mapping[str, Any]) -> Message:
         models = tuple(dict.fromkeys((model, *self._fallbacks)))

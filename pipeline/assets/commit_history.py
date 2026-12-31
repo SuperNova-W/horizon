@@ -73,7 +73,8 @@ def git_commit_history(context: AssetExecutionContext, blame_capture: BlameCaptu
        metadata={"schema":"horizon_gt_features", "spec":"T2.6", "grain":"latest state per organization, repository, commit", "run_column":"last_seen_run_id", "null_semantics":"unresolved authors and co-authors retain NULL Authentik PKs"})
 def persist_git_commit_history(context: AssetExecutionContext, feature_store_schema: str,
         pipeline_run_started: str, gitea_repository: Repository,
-        git_commit_history: list[ResolvedCommit], postgres: PostgresResource) -> dict[str, int]:
+        git_commit_history: list[ResolvedCommit], blame_capture: BlameCapture,
+        postgres: PostgresResource) -> dict[str, int]:
     context.add_output_metadata({"dagster_run_id": context.run.run_id})
     if feature_store_schema != "horizon_gt_features":
         raise ValueError("feature store schema must be applied before commit history persistence")
@@ -81,6 +82,8 @@ def persist_git_commit_history(context: AssetExecutionContext, feature_store_sch
         raise ValueError("history run ID does not match Dagster run")
     expected = postgres.write_git_commit_history(pipeline_run_started, gitea_repository.org,
                                                    gitea_repository.name, git_commit_history)
+    postgres.write_repository_documents(pipeline_run_started, gitea_repository.org, gitea_repository.name,
+                                        blame_capture.documents)
     with postgres.connect() as connection:
         commit_rows = connection.execute("SELECT count(*) FROM horizon_gt_features.git_commits WHERE last_seen_run_id=%s", (pipeline_run_started,)).fetchone()[0]
         coauthor_rows = connection.execute("""SELECT count(*) FROM horizon_gt_features.git_commit_coauthors c
@@ -96,6 +99,7 @@ def persist_git_commit_history(context: AssetExecutionContext, feature_store_sch
     context.add_output_metadata({"run_id": MetadataValue.text(pipeline_run_started),
         "persisted_rows": MetadataValue.int(expected["git_commits"]),
         "git_commits": MetadataValue.int(expected["git_commits"]),
+        "documents": MetadataValue.int(len(blame_capture.documents)),
         "git_commit_coauthors": MetadataValue.int(expected["git_commit_coauthors"]),
         "unresolved_authors": MetadataValue.int(unresolved_authors),
         "unresolved_coauthors": MetadataValue.int(unresolved_coauthors),

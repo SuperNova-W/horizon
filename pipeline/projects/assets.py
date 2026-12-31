@@ -33,7 +33,7 @@ from .sow_matching import (PROMPT_VERSION as MATCH_PROMPT_VERSION, batches as ma
                            derive_completion, judgment_keys, links_from_judgments, pair_judgments,
                            unresolved_pr_numbers,
                            pr_evidence_key, task_model_input)
-from . import commit_evidence, proof
+from . import commit_evidence, proof, retrieval
 from .project_prompts import load_project_prompts, with_project_prompt
 
 
@@ -1088,8 +1088,31 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
         commit_items = {commit_evidence.evidence_key(c)[:2] for commits in commits_by_project.values() for c in commits}
         commit_cached_by_project = {pk: _load_judgments(connection, commit_versions[pk], commit_items)
                                     for pk in prs_by_project}
+        # Retrieved context is not part of the judgment key: a README edit or a new correction shapes the
+        # next judgments and leaves stored ones alone (``scripts/corrections.py rejudge`` asks again).
+        documents = {pk: retrieval.load_documents(connection, pk, project_run.as_of) for pk in prs_by_project}
+        lessons = retrieval.load_lessons(connection, project_run.as_of)
     warnings: list[str] = []
     client = breakdown_client.client()  # one client (one connection pool) for the whole asset
+    embedding_model = getattr(breakdown_client, "embedding_model", "")
+    context_notes: dict[str, str] = {}
+
+    def vectors_for(texts: list[str], stats: dict[str, Any], warnings_out: list[str], project_pk: str) -> dict[str, Any]:
+        vectors, warning = retrieval.embed(postgres.connect, client, embedding_model, texts)
+        stats["embedded_texts"] = stats.get("embedded_texts", 0) + len(vectors)
+        if warning:
+            warnings_out.append(f"{project_pk}: {warning}")
+        return vectors
+
+    def add_background(project_pk: str, project_tasks: list[dict[str, Any]], stats: dict[str, Any],
+                       warnings_out: list[str]) -> None:
+        """The project's note plus the most useful parts of its own documents, for this run's calls."""
+        chunks = documents.get(project_pk, [])
+        vectors = vectors_for([*chunks, *map(retrieval.query_text, project_tasks)], stats, warnings_out,
+                              project_pk) if chunks else {}
+        context_notes[project_pk] = "\n\n".join(filter(None, [
+            notes.get(project_pk, ""), retrieval.background(chunks, project_tasks, vectors)]))
+        stats["document_chunks"] = len(chunks)
     per_project: dict[str, dict[str, Any]] = {}
     new_by_project: dict[str, dict[tuple[str, str, str, str], dict[str, Any]]] = {}
     new_commits_by_project: dict[str, dict[tuple[str, str, str, str], dict[str, Any]]] = {}
@@ -1109,7 +1132,7 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
             batch_index, batch = pending.pop(0)
             stops: list[str] = []
             raw = commit_evidence.call(client, model, project_tasks, batch, stop_reasons=stops,
-                                       answered_models=stats["answered_by"], project_note=notes.get(project_pk, ""))
+                                       answered_models=stats["answered_by"], project_note=context_notes[project_pk])
             stats["calls"] += 1
             if raw is None and stops and stops[-1] == "max_tokens" and len(batch) > 1:
                 half = len(batch) // 2
@@ -1140,8 +1163,14 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
                                  if judgments.get(keys[str(t["task_id"])], {}).get("matched")] for t in project_tasks}
         expected = {t["task_key"] for t in project_tasks for _item, keys, judgments, _provable in entries
                     if judgments.get(keys[str(t["task_id"])], {}).get("confidence") == "high"}
-        verdicts, calls = proof.check(client, model, project_tasks, [entry[0] for entry in entries], leads=leads, expected=expected,
-                                      project_note=notes.get(project_pk, ""))
+        items = [entry[0] for entry in entries]
+        vectors = vectors_for([*(text for item in items for text in retrieval.evidence_pieces(item)),
+                               *map(retrieval.query_text, [*project_tasks, *lessons])], stats, warnings_out,
+                              project_pk) if entries else {}
+        verdicts, calls = proof.check(client, model, project_tasks, items, expected=expected,
+                                      retriever=retrieval.Retriever(items, leads, lessons, vectors),
+                                      project_note=context_notes[project_pk])
+        stats["lessons"] = len(retrieval.lessons_for(project_tasks, lessons, vectors)) if entries else 0
         stats["calls"] += calls
         stats["proof_calls"] = calls
         stats["proven_tasks"] = sum(v["verdict"] == "proven" for v in verdicts.values())
@@ -1175,12 +1204,17 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
                  "dropped_batches": 0, "answered_by": []}
         new: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         warnings_out = []
+        context_notes[project_pk] = notes.get(project_pk, "")
+        commit_keys = [key for c in commits_by_project.get(project_pk, [])
+                       for key in commit_evidence.judgment_keys(project_tasks, c).values()]
+        if to_judge or any(key not in commit_cached_by_project[project_pk] for key in commit_keys):
+            add_background(project_pk, project_tasks, stats, warnings_out)
         pending = [(index, batch) for index, batch in enumerate(match_batches(to_judge))] if to_judge else []
         while pending:
             batch_index, pr_batch = pending.pop(0)
             stops: list[str] = []
             raw = _matching_call(client, model, project_tasks, pr_batch, stop_reasons=stops,
-                                 answered_models=stats["answered_by"], project_note=notes.get(project_pk, ""))
+                                 answered_models=stats["answered_by"], project_note=context_notes[project_pk])
             stats["calls"] += 1
             if raw is None and stops and stops[-1] == "max_tokens" and len(pr_batch) > 1:
                 # The answer did not fit: judge each half separately instead of losing the batch.

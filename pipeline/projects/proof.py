@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..llm import output_budget, thinking
 from .project_prompts import with_project_prompt
+from .retrieval import Retriever
 from .sow_matching import task_model_input
 
 PROMPT_FILE = Path(__file__).parent / "prompts" / "sow_proof_v1.md"
@@ -78,7 +79,7 @@ def commit_item(commit: dict[str, Any]) -> dict[str, Any]:
 
 
 def check(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[str, Any]],
-          *, leads: dict[str, list[int]] | None = None, expected: set[str] = frozenset(),
+          *, retriever: Retriever | None = None, expected: set[str] = frozenset(),
           project_note: str = "") -> tuple[dict[str, dict[str, Any]], int]:
     """``_ask`` for every task, then once more for tasks the two readings disagree on.
 
@@ -86,11 +87,11 @@ def check(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict
     "none" for a whole group it skimmed, so an unproven expected task gets one second look and
     keeps the better answer. Its quotes are checked the same way.
     """
-    result, calls = _ask(client, model, tasks, items, leads=leads, project_note=project_note)
+    result, calls = _ask(client, model, tasks, items, retriever=retriever, project_note=project_note)
     doubted = [t for t in tasks if t["task_key"] in expected
                and result.get(t["task_key"], {}).get("verdict") in ("partly", "none")]
     if doubted:
-        again, extra = _ask(client, model, doubted, items, leads=leads, project_note=project_note)
+        again, extra = _ask(client, model, doubted, items, retriever=retriever, project_note=project_note)
         calls += extra
         rank = {"none": 0, "partly": 1, "proven": 2}
         for key, verdict in again.items():
@@ -114,10 +115,11 @@ def quoted(quote: str, item: dict[str, Any]) -> bool:
 
 
 def _ask(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[str, Any]],
-          *, leads: dict[str, list[int]] | None = None, project_note: str = "") -> tuple[dict[str, dict[str, Any]], int]:
+         *, retriever: Retriever | None = None, project_note: str = "") -> tuple[dict[str, dict[str, Any]], int]:
     """``{task_key: {"verdict", "proofs": {item index: reason}}}`` and the number of calls made.
 
-    ``leads`` are the item indexes the matching call linked to each task.
+    ``retriever`` picks the evidence, the leads and the past corrections each group sees; without
+    one, a group sees every item.
     A task missing from the result got no usable answer: its pairs must not be cached.
     """
     evidence = [{"item": f"E{index}", **item} for index, item in enumerate(items, 1)]
@@ -127,14 +129,18 @@ def _ask(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[
     calls = 0
     while pending:
         group = pending.pop(0)
+        shown = retriever.evidence(group) if retriever else range(len(items))
+        payload = {"tasks": [{**{k: v for k, v in task_model_input(t).items() if k != "due_date"},
+                              "leads": [f"E{index + 1}" for index in (retriever.leads(t) if retriever else [])]}
+                             for t in group],
+                   "evidence": [evidence[index] for index in shown]}
+        if examples := retriever.lessons(group) if retriever else []:
+            payload["reviewed_examples"] = examples
         response = client.messages.create(
             model=model, max_tokens=output_budget(client, MAX_TOKENS), tools=[TOOL],
             system=with_project_prompt(PROMPT_FILE.read_text(), project_note),
             tool_choice={"type": "tool", "name": TOOL["name"]},
-            messages=[{"role": "user", "content": json.dumps(
-                {"tasks": [{**{k: v for k, v in task_model_input(t).items() if k != "due_date"},
-                            "leads": [f"E{index + 1}" for index in (leads or {}).get(t["task_key"], [])]} for t in group],
-                 "evidence": evidence})}],
+            messages=[{"role": "user", "content": json.dumps(payload)}],
             **thinking(client, "high"))
         calls += 1
         raw = None if str(getattr(response, "stop_reason", "") or "") == "max_tokens" else next(

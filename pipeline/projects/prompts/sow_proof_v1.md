@@ -19,4 +19,6 @@ Verdicts:
 
 Each proof needs a quote copied word for word from that item's title, description, commit message or subject, long enough to show what was built or done. Do not reword it, join separate passages or shorten it with dots. The quote shows the work; it does not have to mention the task, the stage or the plan. Then give one short sentence naming what was built. Never write that something was done "based on feedback" or "for testing" unless the item says so.
 
-Project notes at the end, if any, explain vocabulary. They are not evidence. If the evidence is about a different product from the one the tasks describe, every verdict is none.
+Reviewed examples, when present, are similar tasks from other work that a person corrected, with the right answer and why. Learn from them what counts for that kind of task. They describe other tasks, so they are never evidence for this one, and an answer is never copied from them: the evidence here still decides.
+
+Project notes and background documents at the end, if any, explain vocabulary. They are not evidence. If the evidence is about a different product from the one the tasks describe, every verdict is none.

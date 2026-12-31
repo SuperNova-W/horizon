@@ -10,6 +10,7 @@ the one thing that cannot be recovered later is a field that was never written
 down. Parsing is PR 3's job, and it is pure.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,6 +40,11 @@ _BINARY_SNIFF_BYTES = 8000
 # everything fails should be read off the count, not off a 10,000-line list.
 _MAX_REPORTED_FAILURES = 20
 
+_DOCUMENT_SUFFIXES = (".md", ".mdx", ".rst")
+_DOCUMENT_SKIP = re.compile(r"(^|/)(node_modules|vendor|third_party|\.[^/]+)/|(^|/)(license|changelog|code_of_conduct)\b")
+_MAX_DOCUMENTS = 40
+_MAX_DOCUMENT_BYTES = 40_000
+
 
 @dataclass(frozen=True)
 class BlameCapture:
@@ -66,6 +72,7 @@ class BlameCapture:
     bytes_written: int
     captured_paths: tuple[str, ...] = field(default_factory=tuple)
     failed_paths: tuple[str, ...] = field(default_factory=tuple)
+    documents: tuple[tuple[str, str], ...] = field(default_factory=tuple, repr=False)
 
     @property
     def slug(self) -> str:
@@ -91,6 +98,7 @@ CAPTURE_SCHEMA = table_schema_from(
         "bytes_written": ("int", "Size of the capture file."),
         "captured_paths": ("list[string]", "Exact file set represented in the raw capture."),
         "failed_paths": ("list[string]", "First few files that failed, for diagnosis."),
+        "documents": ("json", "README and prose documents kept as background for SOW matching."),
     },
 )
 
@@ -144,6 +152,7 @@ def blame_capture(
         source_commit_sha = workspace.head_commit_sha(clone)
         raw_log = workspace.commit_log(clone)
         log_destination.write_text(raw_log, encoding="utf-8")
+        documents = read_documents(clone, paths)
         context.log.info("%s: %d tracked files", gitea_repository.slug, tracked)
 
         with destination.open("w", encoding="utf-8") as handle:
@@ -201,6 +210,7 @@ def blame_capture(
         files_failed=len(failed),
         bytes_written=destination.stat().st_size,
         captured_paths=tuple(captured_paths),
+        documents=documents,
         failed_paths=tuple(failed[:_MAX_REPORTED_FAILURES]),
     )
 
@@ -230,6 +240,28 @@ def blame_capture(
         }
     )
     return capture
+
+
+def read_documents(clone: Path, paths: list[str]) -> tuple[tuple[str, str], ...]:
+    """The README and prose documents a team keeps in its repository, nearest the root first.
+
+    They are background for SOW matching (``projects/retrieval.py``), so an unreadable one is skipped.
+    """
+
+    wanted = [p for p in paths if Path(p).suffix.lower() in _DOCUMENT_SUFFIXES
+              and not _DOCUMENT_SKIP.search(p.lower())]
+    result = []
+    for path in sorted(wanted, key=lambda p: (p.count("/"), p.lower()))[:_MAX_DOCUMENTS]:
+        target = clone / path
+        if target.is_symlink():  # it could point outside the clone
+            continue
+        try:
+            text = target.read_bytes()[:_MAX_DOCUMENT_BYTES].decode("utf-8", "ignore").replace("\0", "").strip()
+        except OSError:
+            continue
+        if text:
+            result.append((path, text))
+    return tuple(result)
 
 
 def _is_binary(path: Path) -> bool:

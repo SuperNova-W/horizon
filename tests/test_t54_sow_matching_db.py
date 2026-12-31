@@ -18,6 +18,7 @@ from pipeline.assets.persistence import feature_store_schema
 from pipeline.database_target_guard import validate_local_test_database
 from pipeline.projects.assets import (ProjectRun, _selected_tasks, project_run, sow_documents, sow_tasks,
                                       sow_task_matches, sow_task_status)
+from pipeline.projects.retrieval import load_lessons
 from pipeline.projects.sow_breakdown import PROMPT_VERSION
 from pipeline.storage import PostgresResource
 
@@ -480,3 +481,28 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
     # Inputs unchanged since the second run: no call, identical links.
     third, shown, third_rows, status = weekly(as_of + timedelta(days=2, hours=1))
     assert shown == [] and third_rows == second_rows and status == {"API-1": "done", "DOC-2": "done"}
+
+    # A person's answer: listed by project, taught to later runs, and scored against Horizon's own answer.
+    from scripts import corrections
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE horizon_projects.project_runs SET status='published' WHERE run_id=%s", (first.run_id,))
+        conn.execute("DELETE FROM horizon_projects.project_runs WHERE run_id<>%s AND status='published' AND as_of>%s",
+                     (first.run_id, as_of))
+        answers = {r["task_key"]: r["horizon"] for r in corrections.tasks(conn, org)}
+        # #84 merged after the first run, so its own answer for that run stays "partial".
+        assert answers == {"API-1": "done", "DOC-2": "partial"}
+        with pytest.raises(ValueError, match="No single task"):
+            corrections.record(conn, org, "NOPE", "done", "a reason with words", "yash")
+        with pytest.raises(ValueError, match="reason"):
+            corrections.record(conn, org, "DOC-2", "done", "yes", "yash")
+        assert corrections.record(conn, org, "doc-2", "done", "The guide was handed over as a PDF.", "yash").endswith("partial -> done")
+        now = conn.execute("SELECT now()").fetchone()[0]
+        assert [entry["reason"] for entry in load_lessons(conn, now) if entry["title"] == "Write dashboard guide"
+                and "PDF" in entry["reason"]] == ["The guide was handed over as a PDF."]
+        assert not [entry for entry in load_lessons(conn, as_of) if "PDF" in entry["reason"]]  # not known back then
+        assert corrections.score(corrections.tasks(conn, org))[-1] == "All projects: 0 of 1 right (0%)"
+        assert corrections.rejudge(conn, org) > 0
+        left = conn.execute("""SELECT count(*) FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s AND matched""",
+                            (f"{org}/{repo}#%",)).fetchone()[0]
+        assert left == 2  # both API-1 judgments (before and after #83 changed) are kept
+        conn.rollback()
