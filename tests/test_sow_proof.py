@@ -64,6 +64,17 @@ def test_a_pull_request_closed_without_merging_is_never_offered_as_proof(monkeyp
     assert [(link[3], link[4]) for link in links(result)] == [(1, "medium"), (2, "high")]
 
 
+def test_a_merged_helper_does_not_finish_work_that_is_still_open(monkeypatch):
+    # Amazon Leo, 2026-12-31: an open "WIP" slider was cited beside a merged data backfill.
+    def answer(payload):
+        ids = {e["title"]: e["item"] for e in payload["evidence"]}
+        return _answer("proven", (ids["Timeline slider"], "Timeline slider"), (ids["History backfill"], "History backfill"))(payload)
+    prs = [pr("a", 1, title="History backfill"), pr("a", 2, title="Timeline slider", merged=False)]
+    (result, _), _ = _run(monkeypatch, Client(proof=answer), prs=prs)
+    assert [(link[3], link[4]) for link in links(result)] == [(1, "medium"), (2, "high")]
+    assert result["completion_proposals"][0]["completion"] == "partial"
+
+
 def test_a_disagreement_gets_one_second_look():
     answers = iter(["none", "partly"])
     client = Client(proof=lambda payload: _answer(next(answers))(payload))

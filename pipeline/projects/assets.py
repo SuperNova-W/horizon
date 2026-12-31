@@ -1161,8 +1161,7 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
         entries = [entry for entry in entries if any(key in entry[2] for key in entry[1].values())]
         leads = {t["task_key"]: [index for index, (_item, keys, judgments, _provable) in enumerate(entries)
                                  if judgments.get(keys[str(t["task_id"])], {}).get("matched")] for t in project_tasks}
-        expected = {t["task_key"] for t in project_tasks for _item, keys, judgments, _provable in entries
-                    if judgments.get(keys[str(t["task_id"])], {}).get("confidence") == "high"}
+        expected = {task_key for task_key, found in leads.items() if found}
         items = [entry[0] for entry in entries]
         vectors = vectors_for([*(text for item in items for text in retrieval.evidence_pieces(item)),
                                *map(retrieval.query_text, [*project_tasks, *lessons])], stats, warnings_out,

@@ -469,7 +469,7 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
     event = next(e for e in second.get_asset_materialization_events()
                  if e.asset_key.to_user_string() == "horizon_projects/sow_task_matches")
     metadata = event.event_specific_data.materialization.metadata
-    assert metadata["model_calls"].value == 2 and metadata["judged_prs"].value == 3  # matching, then proof
+    assert metadata["model_calls"].value == 3 and metadata["judged_prs"].value == 3  # matching, proof, second look
     assert metadata["judged_pairs"].value == 6 and metadata["cached_pairs"].value == 302 - 2
     with psycopg.connect(url) as conn:
         answered = conn.execute("""SELECT judged_run_id,answered_model,requested_model,count(*)

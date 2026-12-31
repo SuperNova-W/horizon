@@ -13,7 +13,7 @@ When a task combines several of these, judge the part its title leads with, exce
 How to look. Each task lists leads: items that a quick first reading linked to it. Leads may be wrong or missing, so check them and then look through the rest of the evidence, including every commit message inside the large pull requests. Before deciding, fill in closest_work: name the item that comes nearest to the outcome and what it built or did, or write "nothing" when no item comes near. Then give the verdict that follows from closest_work.
 
 Verdicts:
-- proven: at least one item delivers the main outcome or a central working part of it. List up to three of the strongest items as proofs. When several are equally strong, prefer commits and merged pull requests.
+- proven: at least one item delivers the main outcome or a central working part of it. List up to three items as proofs, strongest first. Each must deliver the outcome by itself: work that only supplies data or groundwork for it is not a proof. When several are equally strong, prefer commits and merged pull requests.
 - partly: some item clearly advances the task, but its main outcome is still missing. List no proofs.
 - none: no item shows it, or items are merely about the same area. List no proofs.
 

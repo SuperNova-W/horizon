@@ -83,7 +83,7 @@ def check(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict
           project_note: str = "") -> tuple[dict[str, dict[str, Any]], int]:
     """``_ask`` for every task, then once more for tasks the two readings disagree on.
 
-    ``expected`` are the tasks the matching call was confident about. The model sometimes answers
+    ``expected`` are the tasks the matching call linked to anything. The model sometimes answers
     "none" for a whole group it skimmed, so an unproven expected task gets one second look and
     keeps the better answer. Its quotes are checked the same way.
     """
@@ -156,6 +156,10 @@ def _ask(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[
                 continue
             proofs = {by_id[p.item.strip()]: p.reason.strip()[:1000] for p in verdict.proofs
                       if p.item.strip() in by_id and quoted(p.quote, items[by_id[p.item.strip()]])}
+            strongest = next(iter(proofs), None)
+            if strongest is not None and items[strongest].get("merged") is False:
+                # The deciding work is still open. A merged helper cited beside it must not make the task done.
+                proofs = {strongest: proofs[strongest]}
             # "Proven" without one genuine quote is only a claim.
             settled = "partly" if verdict.verdict == "proven" and not proofs else verdict.verdict
             result[verdict.task_key] = {"verdict": settled, "proofs": proofs if settled == "proven" else {}}

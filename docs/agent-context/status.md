@@ -13,6 +13,14 @@ Finished projects read as "in trouble". The raw Gemini answers showed why: links
 - **Limits.** Work that leaves no trace in a repository (user testing, demos, papers) stays "not found" until a person confirms it. Two fresh judgments of the same work can still differ by one or two tasks; stored judgments do not change between runs.
 - **Quota.** A first run after a prompt change makes about 5 to 8 matching and proof calls per project with a statement of work, on top of the usual findings and ranking calls. The free tier allows 500 a day for `gemini-3.5-flash-lite`.
 
+## Matching retrieves evidence and learns from corrections — 2026-12-31
+
+- **Retrieval** (`pipeline/projects/retrieval.py`): the proof check now gets, for each task, the evidence, repository documents and past corrections that fit it best. Ranking combines keywords with Gemini embeddings. Vectors are plain arrays in Postgres, so no extension is needed. If embeddings fail, the run continues with keywords only. Retrieval suggests; it never hides something the first pass linked.
+- **Corrections** (`scripts/corrections.py`): a recorded answer overrides that task's status and becomes an example for similar tasks, in any project. Use `--outside` when the work left no trace in the repository, so it does not teach the model to credit missing evidence. See [`docs/sow-matching.md`](../sow-matching.md).
+- **Schema, additive:** `horizon_gt_features.repository_documents`, `horizon_projects.text_embeddings` and `sow_task_overrides.is_example`. Run `init-db.sh` when deploying. Documents are collected in the pool stage.
+- **Proof rules added:** when the strongest proof is still open, a merged helper beside it cannot make the task done. Any task the first pass linked gets a second look if it was not proven.
+- **What was measured.** 60 tasks, compared with one reading of the repositories that no project lead has checked: 52 agreed without retrieval or notes, 53 with retrieval, 58 with retrieval and the project notes. Evidence from the wrong project was never credited.
+
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 
 - Yash decided that LLM signals and snapshots are generated only on the homelab. `.github/workflows/pipeline.yml` and `ci.yml` were deleted, so pull requests no longer run tests automatically. Run the commands in the README's Test section before merging.
