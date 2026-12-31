@@ -9,6 +9,9 @@ Commands (projects are matched by name, Gitea org or key; tasks by key, e.g. tas
     list     tasks of the latest published run that Horizon could not confirm and nobody has answered
     set      record the right answer:  set "Agroecology Lab" task-10 done --by yash --reason "..."
              Agreeing with Horizon is useful too: it adds to the score.
+             Add --outside when the work happened but the repository cannot show it (a demo, a paper, user
+             testing). The task is then done, but the answer is not an example and not scored: Horizon was
+             right that there was no evidence.
     score    compare Horizon's own answers with the ones people gave
     rejudge  forget the stored judgments of a project's unconfirmed tasks, so the next signals run asks
              again with today's documents and examples
@@ -35,41 +38,42 @@ links AS (
       ON (p.organization,p.repository,p.number)=(m.organization,m.repository,m.pr_number)
   UNION ALL
   SELECT m.task_id,m.confidence,TRUE,FALSE FROM horizon_projects.sow_task_commit_matches m JOIN run USING (run_id)),
-answers AS (SELECT DISTINCT ON (task_id) task_id,completion,reason FROM horizon_projects.sow_task_overrides
+answers AS (SELECT DISTINCT ON (task_id) task_id,completion,is_example FROM horizon_projects.sow_task_overrides
              WHERE completion IS NOT NULL ORDER BY task_id,set_at DESC,override_id DESC)
 SELECT p.friendly_name,p.gitea_org,t.project_pk,t.task_key,t.title,t.task_id,
        CASE WHEN bool_or(l.confidence='high' AND l.landed) THEN 'done'
             WHEN bool_or(l.landed OR l.open) THEN 'partial' ELSE 'not_done' END,
-       a.completion
+       a.completion,a.is_example
   FROM run JOIN horizon_projects.sow_task_status s USING (run_id)
   JOIN horizon_projects.sow_tasks t ON t.task_id=s.task_id
   JOIN horizon_gt_features.projects p ON p.project_pk=t.project_pk
   LEFT JOIN links l ON l.task_id=t.task_id LEFT JOIN answers a ON a.task_id=t.task_id
- GROUP BY 1,2,3,4,5,6,a.completion,t.sort_order ORDER BY p.friendly_name,t.sort_order"""
+ GROUP BY 1,2,3,4,5,6,a.completion,a.is_example,t.sort_order ORDER BY p.friendly_name,t.sort_order"""
 
 
 def tasks(connection, project: str | None = None) -> list[dict]:
-    keys = ("project", "org", "project_pk", "task_key", "title", "task_id", "horizon", "person")
+    keys = ("project", "org", "project_pk", "task_key", "title", "task_id", "horizon", "person", "example")
     rows = [dict(zip(keys, row)) for row in connection.execute(_TASKS).fetchall()]
     wanted = (project or "").casefold()
     return [r for r in rows if not wanted or wanted in ((r["project"] or "").casefold(), (r["org"] or "").casefold(),
                                                         r["project_pk"].casefold())]
 
 
-def record(connection, project: str, task_key: str, completion: str, reason: str, by: str) -> str:
+def record(connection, project: str, task_key: str, completion: str, reason: str, by: str,
+           outside: bool = False) -> str:
     found = [r for r in tasks(connection, project) if r["task_key"].casefold() == task_key.casefold()]
     if len(found) != 1:
         raise ValueError(f"No single task {task_key!r} in {project!r} in the latest published run; see `list`.")
     if len(reason.split()) < 4:
         raise ValueError("Give a reason of at least a few words: it teaches later judgments.")
-    connection.execute("""INSERT INTO horizon_projects.sow_task_overrides (task_id,completion,reason,set_by_pk)
-        VALUES (%s,%s,%s,%s)""", (found[0]["task_id"], completion, reason.strip(), by))
+    connection.execute("""INSERT INTO horizon_projects.sow_task_overrides (task_id,completion,reason,set_by_pk,is_example,set_at)
+        VALUES (%s,%s,%s,%s,%s,clock_timestamp())""", (found[0]["task_id"], completion, reason.strip(), by, not outside))
     return f'{found[0]["project"]}: {found[0]["title"]}: {found[0]["horizon"]} -> {completion}'
 
 
 def score(rows: list[dict]) -> list[str]:
     """Agreement per project. Credit for unfinished work is worse than asking about finished work."""
-    lines, answered = [], [r for r in rows if r["person"]]
+    lines, answered = [], [r for r in rows if r["person"] and r.get("example", True)]
     for project in dict.fromkeys(r["project"] for r in answered):
         mine = [r for r in answered if r["project"] == project]
         right = sum(r["horizon"] == r["person"] for r in mine)
@@ -113,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     setter.add_argument("completion", choices=ANSWERS)
     setter.add_argument("--reason", required=True)
     setter.add_argument("--by", required=True, help="who decided")
+    setter.add_argument("--outside", action="store_true", help="done outside the repository: not an example, not scored")
     options = parser.parse_args(argv)
     database_url = (get_pipeline_settings().database_url or "").strip()
     if not database_url:
@@ -122,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Database: {connection.info.dbname} on {connection.info.host}", file=sys.stderr)
         if options.command == "set":
             try:
-                print(record(connection, options.project, options.task, options.completion, options.reason, options.by))
+                print(record(connection, options.project, options.task, options.completion, options.reason, options.by,
+                             options.outside))
             except ValueError as error:
                 print(error, file=sys.stderr)
                 return 1

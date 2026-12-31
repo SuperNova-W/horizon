@@ -496,11 +496,17 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
         with pytest.raises(ValueError, match="reason"):
             corrections.record(conn, org, "DOC-2", "done", "yes", "yash")
         assert corrections.record(conn, org, "doc-2", "done", "The guide was handed over as a PDF.", "yash").endswith("partial -> done")
-        now = conn.execute("SELECT now()").fetchone()[0]
+        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
         assert [entry["reason"] for entry in load_lessons(conn, now) if entry["title"] == "Write dashboard guide"
                 and "PDF" in entry["reason"]] == ["The guide was handed over as a PDF."]
         assert not [entry for entry in load_lessons(conn, as_of) if "PDF" in entry["reason"]]  # not known back then
         assert corrections.score(corrections.tasks(conn, org))[-1] == "All projects: 0 of 1 right (0%)"
+        with conn.transaction(force_rollback=True):
+            corrections.record(conn, org, "DOC-2", "done", "The guide was presented in person only.", "yash", outside=True)
+            later = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+            assert not [entry for entry in load_lessons(conn, later) if entry["title"] == "Write dashboard guide"
+                        and ("PDF" in entry["reason"] or "person only" in entry["reason"])]
+            assert "Nobody" in corrections.score(corrections.tasks(conn, org))[0]
         assert corrections.rejudge(conn, org) > 0
         left = conn.execute("""SELECT count(*) FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s AND matched""",
                             (f"{org}/{repo}#%",)).fetchone()[0]

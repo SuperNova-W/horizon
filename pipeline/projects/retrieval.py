@@ -22,8 +22,9 @@ CHUNK_CHARS = 1200
 EVIDENCE_PER_TASK = 20
 SUGGESTED_PER_TASK = 5
 MAX_BACKGROUND_CHUNKS = 5
+MAX_DOCUMENT_CHUNKS = 60  # per project, nearest the repository root first: the free tier has a daily limit
 LESSONS_PER_TASK = 2
-MIN_LESSON_SIMILARITY = 0.80  # below this a corrected task is not the same kind of task
+MIN_LESSON_SIMILARITY = 0.75  # 33 of 3010 fall 2026 cross-project pairs, all the same kind of task
 MIN_LESSON_OVERLAP = 0.34     # the keyword-only equivalent: shared words of the shorter title
 RRF_K = 60
 _WORD = re.compile(r"[A-Za-z][a-z]+|[A-Z]+(?![a-z])|\d+")
@@ -205,14 +206,16 @@ def lessons_for(tasks: Sequence[dict[str, Any]], lessons: Sequence[dict[str, Any
 
 
 def load_lessons(connection: Any, as_of: Any) -> list[dict[str, Any]]:
-    """The newest answer a person gave for each task, from every project and semester, by ``as_of``."""
+    """The newest answer a person gave for each task, from every project and semester, by ``as_of``.
+    Answers about work outside the repository are left out: they teach nothing about evidence."""
     rows = connection.execute(
-        """SELECT DISTINCT ON (o.task_id) o.task_id,t.title,t.description,t.acceptance_criteria,o.completion,o.reason
+        """SELECT DISTINCT ON (o.task_id) o.task_id,t.title,t.description,t.acceptance_criteria,o.completion,o.reason,
+                  o.is_example
              FROM horizon_projects.sow_task_overrides o JOIN horizon_projects.sow_tasks t USING (task_id)
             WHERE o.set_at<=%s AND o.completion IS NOT NULL
             ORDER BY o.task_id,o.set_at DESC,o.override_id DESC""", (as_of,)).fetchall()
     return [{"task_id": str(r[0]), "title": r[1], "description": r[2], "acceptance_criteria": r[3],
-             "completion": r[4], "reason": r[5][:500]} for r in rows]
+             "completion": r[4], "reason": r[5][:500]} for r in rows if r[6]]
 
 
 def load_documents(connection: Any, project_pk: str, as_of: Any) -> list[str]:
@@ -222,7 +225,8 @@ def load_documents(connection: Any, project_pk: str, as_of: Any) -> list[str]:
              JOIN horizon_gt_features.project_repositories r USING (organization,repository)
             WHERE r.project_pk=%s AND d.retrieved_at<=%s ORDER BY d.organization,d.repository,d.path""",
         (project_pk, as_of)).fetchall()
-    return [chunk for path, content in rows for chunk in document_chunks(path, content)]
+    rows.sort(key=lambda row: (row[0].count("/"), "readme" not in row[0].lower(), row[0].lower()))
+    return [chunk for path, content in rows for chunk in document_chunks(path, content)][:MAX_DOCUMENT_CHUNKS]
 
 
 def embed(connect: Callable[[], Any], client: Any, model: str, texts: Iterable[str]) -> tuple[dict[str, list[float]], str]:

@@ -1139,6 +1139,9 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_overrides (
     set_by_pk TEXT NOT NULL,
     set_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- FALSE when the work happened outside the repository: the answer holds for its own task, but it is not
+-- shown to the model as an example, because it would teach crediting work without evidence.
+ALTER TABLE horizon_projects.sow_task_overrides ADD COLUMN IF NOT EXISTS is_example BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS sow_task_overrides_latest_idx
     ON horizon_projects.sow_task_overrides (task_id,set_at DESC,override_id DESC);
 
