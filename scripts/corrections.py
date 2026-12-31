@@ -4,7 +4,7 @@ An answer given here decides that task from the next signals run on. It is also 
 reviewed example whenever a similar task comes up, in any project or semester, so write a reason that
 explains what counts as proof for that kind of task.
 
-Commands (projects are matched by name, Gitea org or key; tasks by key, e.g. task-10):
+Commands (projects are matched by name, Gitea org or key; tasks by key or full title):
 
     list     tasks of the latest published run that Horizon could not confirm and nobody has answered
     set      record the right answer:  set "Agroecology Lab" task-10 done --by yash --reason "..."
@@ -61,7 +61,8 @@ def tasks(connection, project: str | None = None) -> list[dict]:
 
 def record(connection, project: str, task_key: str, completion: str, reason: str, by: str,
            outside: bool = False) -> str:
-    found = [r for r in tasks(connection, project) if r["task_key"].casefold() == task_key.casefold()]
+    wanted = task_key.strip().casefold()
+    found = [r for r in tasks(connection, project) if wanted in (r["task_key"].casefold(), r["title"].casefold())]
     if len(found) != 1:
         raise ValueError(f"No single task {task_key!r} in {project!r} in the latest published run; see `list`.")
     if len(reason.split()) < 4:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 from math import isfinite
-from typing import Any
+from typing import Any, Iterable
 
 RUBRIC_VERSION = "project-health-v4"
 # v1 (2026-11-14): Flow and Quality read the last complete week.
@@ -279,6 +279,12 @@ def compute_ownership(*, top_owner_share: float | None, former_member_line_share
         active = _measure("active_engineer_share", "higher", active_engineers / team_size_engineering, ACTIVE_ENGINEER_SHARE_BANDS)
     reason = missing_reason or ("no_complete_ownership_source" if not complete_source else ("no_project_members" if not has_members else None))
     return _dimension("ownership", [top, _measure("former_member_line_share", "lower", former_member_line_share, FORMER_MEMBER_SHARE_BANDS), active], reason)
+
+
+def risk_count(severities: Iterable[str]) -> int:
+    """v4: rule-based flags only. The model may word the same gaps as two findings or three, and counting
+    its findings moved a project from 82 to 71 on identical work (2026-12-31)."""
+    return sum(severity in {"warning", "critical"} for severity in severities)
 
 
 def compute_risk(*, delta: int | None, current_finding_rows_exist: bool,

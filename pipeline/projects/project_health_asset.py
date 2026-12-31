@@ -8,7 +8,7 @@ from ..storage import PostgresResource
 from .analysis_contracts import ProjectRiskSnapshot, SowFindingsSnapshot, canonical_json, canonical_sha256
 from .assets import ProjectRun, _selected_tasks
 from ..health_rubric import (RUBRIC_VERSION, RUBRIC_VERSIONS, TRAILING_WEEKS, combine_dimensions, compute_delivery,
-                            compute_flow, compute_ownership, compute_quality, compute_risk,
+                            compute_flow, compute_ownership, compute_quality, compute_risk, risk_count,
                             latest_complete_week_anchor, quiet_period_reason, teaching_days_between,
                             trailing_window_inputs, WEIGHTS)
 from ..academic_calendar import semester as academic_semester
@@ -183,13 +183,10 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             prev_count=None
             if baseline_doc is not None:
                 validated_prior=ProjectDetailDocument.model_validate(baseline_doc)
-                prev_count=sum(x.severity in {"warning","critical"} for x in validated_prior.risk_flags)+sum(
-                    x.type=="evidence_gap" and x.review_status=="open" for x in validated_prior.findings)
-            current_n=sum(row[0]==pk and row[2] in {"warning","critical"} for row in flags)+connection.execute("""SELECT count(*) FROM horizon_projects.sow_findings
-                WHERE run_id=%s AND project_pk=%s AND finding_type='evidence_gap' AND review_status='open'""",(project_run.run_id,pk)).fetchone()[0]
-            current_rows_exist=findings.project_counts.get(pk,0)>0
+                prev_count=risk_count(x.severity for x in validated_prior.risk_flags)
+            current_n=risk_count(row[2] for row in flags if row[0]==pk)
             risk_dim=compute_risk(delta=(current_n-prev_count if prev_count is not None else None),
-                current_finding_rows_exist=current_rows_exist,previous_published_count_exists=prev_count is not None,
+                current_finding_rows_exist=pk not in no_sow_projects,previous_published_count_exists=prev_count is not None,
                 current_finding_state=findings.project_states[pk])
             dimensions=[delivery,flow,quality,ownership,risk_dim]
             combined=combine_dimensions(dimensions)

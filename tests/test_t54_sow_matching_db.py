@@ -502,7 +502,7 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
         assert not [entry for entry in load_lessons(conn, as_of) if "PDF" in entry["reason"]]  # not known back then
         assert corrections.score(corrections.tasks(conn, org))[-1] == "All projects: 0 of 1 right (0%)"
         with conn.transaction(force_rollback=True):
-            corrections.record(conn, org, "DOC-2", "done", "The guide was presented in person only.", "yash", outside=True)
+            corrections.record(conn, org, "write dashboard guide", "done", "The guide was presented in person only.", "yash", outside=True)
             later = conn.execute("SELECT clock_timestamp()").fetchone()[0]
             assert not [entry for entry in load_lessons(conn, later) if entry["title"] == "Write dashboard guide"
                         and ("PDF" in entry["reason"] or "person only" in entry["reason"])]
