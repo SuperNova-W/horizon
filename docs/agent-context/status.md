@@ -11,7 +11,7 @@ Finished projects read as "in trouble". The raw Gemini answers showed why: links
 - **Proof check** (`pipeline/projects/proof.py`, `prompts/sow_proof_v1.md`): a second call asks, five tasks at a time, what proves each task. Code checks that every quote is really in the evidence. Only a proven link stays `high`, which is what makes a task done. This stopped bug fixes from counting as user testing.
 - **Signals:** risk rules `risk-v2` (no critical overdue flag from suggested dates, no inactivity flag during breaks), findings `sow-findings-v3` (missing evidence is something to confirm), rubric `project-health-v4` (only SOW-stated dates can be past-due gaps).
 - **Limits.** Work that leaves no trace in a repository (user testing, demos, papers) stays "not found" until a person confirms it. Two fresh judgments of the same work can still differ by one or two tasks; stored judgments do not change between runs.
-- **Quota.** A first run after a prompt change makes roughly 40 to 60 Gemini calls. The free tier allows 500 a day for `gemini-3.5-flash-lite`.
+- **Quota.** A first run after a prompt change makes about 5 to 8 matching and proof calls per project with a statement of work, on top of the usual findings and ranking calls. The free tier allows 500 a day for `gemini-3.5-flash-lite`.
 
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 
