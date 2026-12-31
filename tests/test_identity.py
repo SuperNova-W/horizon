@@ -176,8 +176,11 @@ def test_a_full_name_only_one_member_has_resolves_a_personal_email():
     assert pk("AlexChen", "x@gmail.test") == ("pk-alex", "roster_full_name")
     assert pk("Jose Garcia Lin", "laptop.local") == ("pk-jose", "roster_full_name")
     assert pk("rana", "rana.mehta@gmail.test") == ("pk-rana", "roster_full_name")
+    # A short name counts only when it is typed as a first and a last name.
+    assert pk("Bo Li", "x@gmail.test") == ("pk-li", "roster_full_name")
+    assert pk("x", "boli@gmail.test")[0] is None
     # Shared, short, partial and unknown names are never guessed.
-    for name in ("Sam Leeson", "Bo Li", "Alex", "Alex Chenn", "Moonlark"):
+    for name in ("Sam Leeson", "BoLi", "Alex", "Alex Chenn", "Moonlark"):
         assert pk(name, "x@gmail.test")[0] is None, name
     # Somebody's commit inside a teammate's PR belongs to its author, not to the PR author.
     assert pk("Alex Chen", "x@gmail.test", login="rmeh") == ("pk-alex", "roster_full_name")

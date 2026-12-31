@@ -39,7 +39,7 @@ PR_AUTHOR_EVIDENCE_SOURCE = "pr_author_evidence"
 ROSTER_NAME_SOURCE = "roster_full_name"
 # Rows a person confirmed with scripts/identities.py.
 CONFIRMED_LINK_SOURCE = "confirmed_link"
-MIN_NAME_CHARS = 8  # "alexchen"; shorter joined names are too easy to share
+MIN_NAME_CHARS = 8  # "alexchen"; a shorter name must be typed as separate words ("Bo Li"), not as a handle
 
 
 def _joined(text: str | None) -> str:
@@ -52,7 +52,7 @@ def full_name_index(roster: AuthentikRoster) -> dict[str, str]:
     owners: dict[str, set[str]] = {}
     for user in roster.users:
         key = _joined(user.name)
-        if len((user.name or "").split()) >= 2 and len(key) >= MIN_NAME_CHARS:
+        if len((user.name or "").split()) >= 2 and key:
             owners.setdefault(key, set()).add(user.authentik_user_pk)
     return {key: next(iter(pks)) for key, pks in owners.items() if len(pks) == 1}
 
@@ -63,7 +63,11 @@ def match_full_name(author_name: str, author_email: str, names: Mapping[str, str
     First names, initials and nicknames never match: those need a confirmed link.
     """
     mailbox = (author_email or "").split("@")[0].split("+")[-1]
-    return names.get(_joined(author_name)) or names.get(_joined(mailbox))
+    typed, handle = _joined(author_name), _joined(mailbox)
+    if len(typed) >= MIN_NAME_CHARS or len((author_name or "").split()) >= 2:
+        if typed in names:
+            return names[typed]
+    return names.get(handle) if len(handle) >= MIN_NAME_CHARS else None
 
 
 def pr_author_candidates(pull_request_commits: Sequence[PullRequestCommit],

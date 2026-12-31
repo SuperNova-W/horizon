@@ -23,6 +23,16 @@ Finished projects read as "in trouble". The raw Gemini answers showed why: links
 - **Risk trend is stable.** Part of `project-health-v4`: it counts only rule-based flags, not the findings the model wrote. The same work had scored 82 and then 71 because the model split its findings differently.
 - **What was measured.** 60 tasks, compared with one reading of the repositories that no project lead has checked: 52 agreed without retrieval or notes, 53 with retrieval, 58 with retrieval and the project notes. Evidence from the wrong project was never credited.
 
+## Commits are linked by full name; unranked members say why — 2026-12-31
+
+54 of 96 members had "insufficient data". 59% of commits (495 of 841) were linked to nobody, because people commit with personal emails, and two projects have no repository in Gitea.
+
+- **Linking** (`pipeline/identity.py`): commits are now also linked by a full name that exactly one member has, or by a link confirmed with `scripts/identities.py`. See [`docs/member-ranking.md`](../member-ranking.md).
+- **Reasons:** the rankings API returns `statusReason`, and the web app shows "No code repository" or "No linked commits".
+- **Side effect:** health scores can move, because ownership is now measured on commits that had no owner before. One project's largest owner went from 6% to 80% of the code.
+- **Dropped connections** (`pipeline/safe_http.py`): a connection Gitea drops mid-reply is now retried like a timeout. It used to end the whole pool run.
+- **Schema, additive:** `horizon_gt_features.git_identity_links`. Run `init-db.sh` when deploying.
+
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 
 - Yash decided that LLM signals and snapshots are generated only on the homelab. `.github/workflows/pipeline.yml` and `ci.yml` were deleted, so pull requests no longer run tests automatically. Run the commands in the README's Test section before merging.

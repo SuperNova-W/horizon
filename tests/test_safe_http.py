@@ -140,6 +140,21 @@ def test_timeout_and_connection_errors_are_retried():
     assert attempts == 3 and clock.waits == [2, 4]
 
 
+@pytest.mark.parametrize("error", [httpx.RemoteProtocolError("server disconnected"), httpx.ReadError("reset")])
+def test_a_connection_dropped_mid_reply_is_retried(error):
+    limiter, clock = _limiter()
+    replies = [error, _response()]
+
+    def send():
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    assert limiter.request(send).status_code == 200
+    assert clock.waits == [2]
+
+
 @pytest.mark.parametrize("retry_after,expected", [("7", 7.0)])
 def test_retry_after_seconds(retry_after, expected):
     limiter, clock = _limiter()

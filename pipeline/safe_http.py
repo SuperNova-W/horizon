@@ -105,7 +105,7 @@ class HostLimiter:
     def request(self, send: Callable[[], httpx.Response], label: str = "") -> httpx.Response:
         """Send one GET under the host policy.
 
-        Failures are timeouts, connection errors and 5xx: three failed attempts in a row
+        Failures are timeouts, refused or dropped connections and 5xx: three failed attempts in a row
         open the breaker, so a struggling server sees at most three tries. 429 is
         backpressure, not failure: honor Retry-After, double the interval, up to five
         attempts. Other 4xx mean the server is healthy and go straight to the caller.
@@ -125,7 +125,7 @@ class HostLimiter:
                 error: BaseException | None = None
                 try:
                     response = send()
-                except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
                     error = exc
                 latency = max(0.0, self.clock() - started)
                 stats.max_latency = max(stats.max_latency, latency)
