@@ -9,7 +9,7 @@ from .analysis_contracts import risk_rows_digest
 RISK_RULES = yaml.safe_load((Path(__file__).parent / "risk_rules.yaml").read_text())
 NEW_YORK = ZoneInfo(RISK_RULES["timezone"])
 RULES_VERSION = RISK_RULES["rules_version"]
-if RULES_VERSION != "risk-v1":
+if RULES_VERSION != "risk-v2":
     raise RuntimeError("unexpected T5.8 risk rules version")
 
 
@@ -35,7 +35,12 @@ def make_flag(key: str, severity: str, message: str, evidence: dict) -> dict:
     return {"flag_key": key, "severity": severity, "message": message, "evidence": evidence}
 
 
-def overdue_flag(*, due_count: int, overdue_count: int) -> dict | None:
+def overdue_flag(*, due_count: int, overdue_count: int, deadline_overdue_count: int | None = None) -> dict | None:
+    """``deadline_overdue_count`` is how many overdue tasks have a date the SOW itself gives.
+
+    Other dates are the breakdown's recommended pace. Passing one is worth a look, not an alarm, so
+    without a missed deadline the flag is at most a warning. ``None`` treats every date as a deadline.
+    """
     if min(due_count, overdue_count) < 0 or overdue_count > due_count:
         raise ValueError("overdue counts are inconsistent")
     overdue_rules=RISK_RULES["overdue"]
@@ -45,6 +50,10 @@ def overdue_flag(*, due_count: int, overdue_count: int) -> dict | None:
         severity = "warning"
     else:
         return None
+    if deadline_overdue_count == 0:
+        return make_flag("overdue_tasks", "warning" if severity == "critical" else "info",
+            f"Confirm {overdue_count} of {due_count} planned tasks because no finished work was found for them by their suggested dates.",
+            {"overdue_count": overdue_count, "due_count": due_count})
     return make_flag("overdue_tasks", severity,
         f"Review {overdue_count} overdue tasks among {due_count} tasks due before today.",
         {"overdue_count": overdue_count, "due_count": due_count})
@@ -54,17 +63,20 @@ def calculate_flags(*, as_of: datetime, window_start: date, has_sow: bool | None
                     due_count: int, overdue_count: int, merged_at: list[datetime] | None,
                     last_two_complete_review_medians: list[float | None] | None,
                     bus_factor_50: float | None, team_size_engineering: int,
-                    unresolved_identity_share: float | None) -> list[dict]:
+                    unresolved_identity_share: float | None,
+                    deadline_overdue_count: int | None = None, quiet_period: bool = False) -> list[dict]:
     today = local_today(as_of)
     flags = []
-    overdue = overdue_flag(due_count=due_count, overdue_count=overdue_count)
+    overdue = overdue_flag(due_count=due_count, overdue_count=overdue_count,
+                           deadline_overdue_count=deadline_overdue_count)
     if overdue:
         flags.append(overdue)
     if has_sow is False and today >= window_start + timedelta(days=RISK_RULES["no_sow_days"]):
         flags.append(make_flag("no_sow", "warning",
             f"Upload a statement of work for this project, which has been active for {max(0, (today-window_start).days)} days.",
             {"window_start": window_start.isoformat(), "days_since_window_start": (today-window_start).days}))
-    if merged_at is not None and today >= window_start + timedelta(days=RISK_RULES["no_recent_merges_days"]):
+    # Nobody is expected to merge during a break, finals, or after classes end.
+    if not quiet_period and merged_at is not None and today >= window_start + timedelta(days=RISK_RULES["no_recent_merges_days"]):
         lower = as_of - timedelta(days=RISK_RULES["no_recent_merges_days"])
         eligible = [t for t in merged_at if t.tzinfo and lower < t.astimezone(as_of.tzinfo) <= as_of]
         if not eligible:

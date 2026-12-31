@@ -25,7 +25,7 @@ def _only(task_key, number):
 def test_fully_cached_rerun_makes_no_call_and_returns_identical_links(world):
     postgres = Postgres()
     first, meta1 = run(Client(), postgres)
-    assert meta1["model_calls"] == 2 and meta1["cached_pairs"] == 0 and meta1["judged_pairs"] == 5
+    assert meta1["model_calls"] == 4 and meta1["cached_pairs"] == 0 and meta1["judged_pairs"] == 5
     assert len(postgres.judgments) == 5  # 2 tasks x 2 PRs in p1, 1 x 1 in p2, linked or not
     # A different, contradicting model must not be consulted at all.
     contrary = Client(rule=lambda t, p: None)
@@ -107,7 +107,7 @@ def test_open_pr_that_merges_turns_its_task_done_without_a_call(world):
 def test_prompt_version_bump_and_prompt_edit_rejudge_everything(world, monkeypatch, tmp_path):
     postgres = Postgres()
     run(Client(), postgres)
-    monkeypatch.setattr(assets, "MATCH_PROMPT_VERSION", "sow-match-v3")
+    monkeypatch.setattr(assets, "MATCH_PROMPT_VERSION", "sow-match-next")
     client = Client()
     _, meta = run(client, postgres)
     assert len(client.calls) == 2 and meta["cached_pairs"] == 0 and meta["judged_pairs"] == 5

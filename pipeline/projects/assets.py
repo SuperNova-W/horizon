@@ -19,7 +19,7 @@ from ..identity import resolve_gitea_login
 from ..monitoring import SOURCE_RETRY_POLICY
 from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient, SowSourceUnavailable
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
-from ..llm import is_unavailable, thinking
+from ..llm import is_unavailable, output_budget, thinking
 from ..storage import PostgresResource
 from ..academic_calendar import schedule_window, teaching_weeks
 from ..academic_calendar import semester as academic_semester
@@ -31,8 +31,10 @@ from .sow_breakdown import (
 from .sow_matching import (PROMPT_VERSION as MATCH_PROMPT_VERSION, batches as match_batches,
                            validate_batch_output, merge_matches, build_status, content_sha256,
                            derive_completion, judgment_keys, links_from_judgments, pair_judgments,
+                           unresolved_pr_numbers,
                            pr_evidence_key, task_model_input)
-from . import commit_evidence
+from . import commit_evidence, proof
+from .project_prompts import load_project_prompts, with_project_prompt
 
 
 class SowRunConfig(Config):
@@ -947,7 +949,7 @@ def _warn(context: Any, message: str) -> None:
         log.warning(message)
 
 
-MATCH_PROMPT_FILE = Path(__file__).parent / "prompts" / "sow_match_v2.md"
+MATCH_PROMPT_FILE = Path(__file__).parent / "prompts" / "sow_match_v3.md"
 MATCH_TOOL = {"name": "sow_match", "description": "Match supplied tasks and pull requests",
               "input_schema": {"type": "object", "additionalProperties": False,
                   "properties": {
@@ -963,28 +965,31 @@ MATCH_TOOL = {"name": "sow_match", "description": "Match supplied tasks and pull
 JUDGMENT_INSERT_CHUNK = 5000
 
 
-def _judgment_version() -> tuple[str, str]:
+def _judgment_version(project_note: str = "") -> tuple[str, str]:
     """(prompt_version, sha256 of the prompt text and tool schema) that a cached judgment answers.
 
     The model that answered is recorded on each row but is deliberately not part of the key:
-    Gemini often falls back to a lighter model, and that must not invalidate the cache.
+    Gemini often falls back to a lighter model, and that must not invalidate the cache. A project's
+    note is part of it, so editing one note re-judges that project only.
     """
-    return MATCH_PROMPT_VERSION, content_sha256({"prompt_version": MATCH_PROMPT_VERSION,
-                                                 "prompt": MATCH_PROMPT_FILE.read_text(), "tool": MATCH_TOOL})
+    return MATCH_PROMPT_VERSION, content_sha256({"prompt_version": MATCH_PROMPT_VERSION, "tool": MATCH_TOOL,
+        "prompt": with_project_prompt(MATCH_PROMPT_FILE.read_text(), project_note), **proof.contract()})
 
 
 def _matching_call(client: Any, model: str, tasks: list[dict[str, Any]], prs: list[dict[str, Any]],
-                   *, stop_reasons: list[str] | None = None, answered_models: list[str] | None = None) -> Any:
-    prompt = MATCH_PROMPT_FILE.read_text()
+                   *, stop_reasons: list[str] | None = None, answered_models: list[str] | None = None,
+                   project_note: str = "") -> Any:
+    prompt = with_project_prompt(MATCH_PROMPT_FILE.read_text(), project_note)
     task_input = [task_model_input(t) for t in tasks]
     pr_input = [{"organization": p["organization"], "repository": p["repository"], "number": p["number"],
                  "title": p["title"], "body": p["body"][:1500], "state": p["state"],
                  "merged_at": p["merged_at"].isoformat() if p["merged_at"] else None,
                  "commit_messages": [c["message"][:300] for c in p["commit_messages"]]} for p in prs]
-    response = client.messages.create(model=model, max_tokens=MATCH_MAX_TOKENS, system=prompt, tools=[MATCH_TOOL],
+    response = client.messages.create(model=model, max_tokens=output_budget(client, MATCH_MAX_TOKENS),
+        system=prompt, tools=[MATCH_TOOL],
         tool_choice={"type": "tool", "name": "sow_match"},
         messages=[{"role": "user", "content": json.dumps({"tasks": task_input, "pull_requests": pr_input})}],
-        **thinking(client, "low"))
+        **thinking(client, "high"))
     stop = str(getattr(response, "stop_reason", "") or "")
     if stop_reasons is not None:
         stop_reasons.append(stop)
@@ -1069,16 +1074,20 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
     if project_run.status != "running":
         raise Failure(description="SOW matching requires a running immutable project run.")
     model = breakdown_client.require_model()
-    version = _judgment_version()
+    base_version = _judgment_version()
     with postgres.connect() as connection:
         tasks = _selected_tasks(connection, project_run)
         prs_by_project = {pk: _candidate_prs(connection, project_run, pk) for pk in sorted({t["project_pk"] for t in tasks})}
         evidence = {pr_evidence_key(pr)[:2] for prs in prs_by_project.values() for pr in prs}
-        cached = _load_judgments(connection, version, evidence)
-        commit_version = commit_evidence.judgment_version()
+        notes = load_project_prompts(connection, project_run.season_type, project_run.season_year)
+        # The project's note is part of its judgment key, so each project reads and writes its own version.
+        versions = {pk: _judgment_version(notes.get(pk, "")) for pk in prs_by_project}
+        commit_versions = {pk: commit_evidence.judgment_version(notes.get(pk, "")) for pk in prs_by_project}
+        cached_by_project = {pk: _load_judgments(connection, versions[pk], evidence) for pk in prs_by_project}
         commits_by_project = {pk: _candidate_commits(connection, project_run, pk) for pk in prs_by_project}
         commit_items = {commit_evidence.evidence_key(c)[:2] for commits in commits_by_project.values() for c in commits}
-        commit_cached = _load_judgments(connection, commit_version, commit_items)
+        commit_cached_by_project = {pk: _load_judgments(connection, commit_versions[pk], commit_items)
+                                    for pk in prs_by_project}
     warnings: list[str] = []
     client = breakdown_client.client()  # one client (one connection pool) for the whole asset
     per_project: dict[str, dict[str, Any]] = {}
@@ -1088,6 +1097,7 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
     def match_commits(project_pk: str, project_tasks: list[dict[str, Any]], stats: dict[str, Any],
                       warnings_out: list[str]) -> dict[tuple[str, str, str, str], dict[str, Any]]:
         commits = commits_by_project.get(project_pk, [])
+        commit_cached = commit_cached_by_project[project_pk]
         keys = {c["sha"]: commit_evidence.judgment_keys(project_tasks, c) for c in commits}
         to_judge = [c for c in commits if any(key not in commit_cached for key in keys[c["sha"]].values())]
         stats.update({"candidate_commits": len(commits), "judged_commits": len(to_judge),
@@ -1099,7 +1109,7 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
             batch_index, batch = pending.pop(0)
             stops: list[str] = []
             raw = commit_evidence.call(client, model, project_tasks, batch, stop_reasons=stops,
-                                       answered_models=stats["answered_by"])
+                                       answered_models=stats["answered_by"], project_note=notes.get(project_pk, ""))
             stats["calls"] += 1
             if raw is None and stops and stops[-1] == "max_tokens" and len(batch) > 1:
                 half = len(batch) // 2
@@ -1117,8 +1127,44 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
                     new[key] = {**judgment, "answered_model": answered}
         return new
 
+    def prove_links(project_pk: str, project_tasks: list[dict[str, Any]], new: dict[tuple[str, str, str, str], dict[str, Any]],
+                    new_commits: dict[tuple[str, str, str, str], dict[str, Any]], stats: dict[str, Any],
+                    warnings_out: list[str]) -> None:
+        """Check this run's new judgments task by task and correct them in place, before they are stored."""
+        entries = [(proof.pr_item(p), judgment_keys(project_tasks, p), new, True)
+                   for p in prs_by_project[project_pk] if proof.can_count(p)]
+        entries += [(proof.commit_item(c), commit_evidence.judgment_keys(project_tasks, c), new_commits,
+                     commit_evidence.can_prove(c)) for c in commits_by_project.get(project_pk, [])]
+        entries = [entry for entry in entries if any(key in entry[2] for key in entry[1].values())]
+        leads = {t["task_key"]: [index for index, (_item, keys, judgments, _provable) in enumerate(entries)
+                                 if judgments.get(keys[str(t["task_id"])], {}).get("matched")] for t in project_tasks}
+        expected = {t["task_key"] for t in project_tasks for _item, keys, judgments, _provable in entries
+                    if judgments.get(keys[str(t["task_id"])], {}).get("confidence") == "high"}
+        verdicts, calls = proof.check(client, model, project_tasks, [entry[0] for entry in entries], leads=leads, expected=expected,
+                                      project_note=notes.get(project_pk, ""))
+        stats["calls"] += calls
+        stats["proof_calls"] = calls
+        stats["proven_tasks"] = sum(v["verdict"] == "proven" for v in verdicts.values())
+        abandoned = [judgment_keys(project_tasks, p) for p in prs_by_project[project_pk] if not proof.can_count(p)]
+        for key in (key for keys in abandoned for key in keys.values() if key in new):
+            new[key] = proof.settle(new[key], {"verdict": "partly"}, None)  # never checked, so never "high"
+        for task in project_tasks if entries else []:
+            verdict = verdicts.get(task["task_key"])
+            if verdict is None:
+                warnings_out.append(f'{project_pk}: no usable proof answer for {task["task_key"]}; asked again next run')
+            for index, (_item, keys, judgments, provable) in enumerate(entries):
+                key = keys[str(task["task_id"])]
+                if key not in judgments:
+                    continue
+                if verdict is None:
+                    del judgments[key]
+                else:
+                    judgments[key] = proof.settle(judgments[key], verdict,
+                                                  verdict["proofs"].get(index) if provable else None)
+
     def match_project(project_pk: str, project_tasks: list[dict[str, Any]]) -> None:
         candidates = prs_by_project[project_pk]
+        cached = cached_by_project[project_pk]
         keys = {(p["organization"], p["repository"], p["number"]): judgment_keys(project_tasks, p) for p in candidates}
         pairs = sum(len(k) for k in keys.values())
         cached_pairs = sum(key in cached for k in keys.values() for key in k.values())
@@ -1134,7 +1180,7 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
             batch_index, pr_batch = pending.pop(0)
             stops: list[str] = []
             raw = _matching_call(client, model, project_tasks, pr_batch, stop_reasons=stops,
-                                 answered_models=stats["answered_by"])
+                                 answered_models=stats["answered_by"], project_note=notes.get(project_pk, ""))
             stats["calls"] += 1
             if raw is None and stops and stops[-1] == "max_tokens" and len(pr_batch) > 1:
                 # The answer did not fit: judge each half separately instead of losing the batch.
@@ -1151,10 +1197,16 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
                 stats["dropped_batches"] += 1
                 continue
             answered = stats["answered_by"][-1] if stats["answered_by"] else model
-            for key, judgment in pair_judgments(matches, project_tasks, pr_batch).items():
+            # A link whose repository could not be read is not a "no match": ask about those PRs again next run.
+            unresolved = unresolved_pr_numbers(raw, pr_batch)
+            matched_prs = {(m["organization"], m["repository"], m["pr_number"]) for m in matches}
+            settled = [p for p in pr_batch if p["number"] not in unresolved
+                       or (p["organization"], p["repository"], p["number"]) in matched_prs]
+            for key, judgment in pair_judgments(matches, project_tasks, settled).items():
                 if key not in cached:  # a stored judgment always wins, so cached links never churn
                     new[key] = {**judgment, "answered_model": answered}
         new_commits = match_commits(project_pk, project_tasks, stats, warnings_out)
+        prove_links(project_pk, project_tasks, new, new_commits, stats, warnings_out)
         # Commit a project's results only once every batch has an answer, so a retried project
         # never contributes a partial set.
         stats["judged_pairs"] = len(new)
@@ -1190,20 +1242,20 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
         raise Failure(description="T5.4 matching could not reach the model provider for "
                       + ", ".join(f"{pk} ({reason})" for pk, reason in sorted(refused.items()))
                       + " after a second pass; no matches were written.")
-    new_judgments = {key: judgment for new in new_by_project.values() for key, judgment in new.items()}
     # One transaction: new judgments and the run's links commit together, or neither does.
     with postgres.connect() as connection:
         _lock_project_run(connection, project_run)
-        _store_judgments(connection, version, new_judgments, requested_model=model, run_id=project_run.run_id)
-        _store_judgments(connection, commit_version,
-                         {k: j for new in new_commits_by_project.values() for k, j in new.items()},
-                         requested_model=model, run_id=project_run.run_id)
+        for project_pk in grouped:
+            _store_judgments(connection, versions[project_pk], new_by_project[project_pk],
+                             requested_model=model, run_id=project_run.run_id)
+            _store_judgments(connection, commit_versions[project_pk], new_commits_by_project[project_pk],
+                             requested_model=model, run_id=project_run.run_id)
         # Links come from what is stored, so this run's links are exactly what the next run reuses.
-        stored = _load_judgments(connection, version, evidence)
-        stored_commits = _load_judgments(connection, commit_version, commit_items)
         all_links, commit_links = [], []
         for project_pk, project_tasks in grouped.items():
             candidates = prs_by_project[project_pk]
+            stored = _load_judgments(connection, versions[project_pk], evidence)
+            stored_commits = _load_judgments(connection, commit_versions[project_pk], commit_items)
             links, missing = links_from_judgments(project_tasks, candidates, stored)
             project_commit_links, commit_missing = commit_evidence.links_from_judgments(
                 project_tasks, commits_by_project.get(project_pk, []), stored_commits)
@@ -1272,7 +1324,8 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
                                  "answered_models": MetadataValue.json(answered),
                                  "dropped_batches": MetadataValue.int(sum(p["dropped_batches"] for p in per_project.values())),
                                  "model_warnings": MetadataValue.json(warnings), "prompt_version": MATCH_PROMPT_VERSION,
-                                 "judgment_version": MetadataValue.text(version[1])})
+                                 "project_prompts": MetadataValue.int(len(notes)),
+                                 "judgment_version": MetadataValue.text(base_version[1])})
     return {"matches": count, "selected_tasks": selected_tasks, "matched_tasks": matched_tasks,
             "unmatched_tasks": selected_tasks-matched_tasks,
             "candidate_prs": sum(map(len, prs_by_project.values())), "warnings": len(warnings),

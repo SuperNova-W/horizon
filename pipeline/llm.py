@@ -343,6 +343,13 @@ def is_unavailable(error: BaseException) -> bool:
     return status in (200, 429, 500, 502, 503, 504, 529)
 
 
+def output_budget(client: Any, tokens: int) -> int:
+    """``max_tokens`` for a deep-thinking call. Gemini counts its thinking against the output limit,
+    so it needs twice the room; other providers keep ``tokens``."""
+
+    return tokens * 2 if isinstance(client, GeminiClient) else tokens
+
+
 def thinking(client: Any, level: str) -> dict[str, Any]:
     """Extra ``messages.create`` arguments that set Gemini's thinking level; empty for other
     providers, whose SDKs would reject the argument."""

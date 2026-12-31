@@ -35,7 +35,7 @@ def test_pr_and_commit_evidence_are_judged_in_separate_calls_and_both_count(monk
             {"p1": [commit("a", "3" * 40, subject="export csv")]})
     client = Client(rule=lambda t, p: "medium" if t["task_key"] == "login" else None, commit_rule=_rule)
     result, meta = run(client, Postgres())
-    assert meta["model_calls"] == 2
+    assert meta["model_calls"] == 3  # pull requests, commits, then the proof check
     completion = {p["task_id"]: p["completion"] for p in result["completion_proposals"]}
     assert completion == {"p1-login": "partial", "p1-export": "done"}
 

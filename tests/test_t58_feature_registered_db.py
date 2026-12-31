@@ -457,7 +457,7 @@ def test_second_summary_batch_failure_rolls_back_entire_publication():
         "metrics":metric_facts,"repository_pins":{},"merge_facts":{pk:[] for pk in project_pks},
         "missing_repository_pins":[],"sow_source_proof":None,"sow_project_presence":[],
         "engineering_roster_counts":{},"baseline_run_id":None,"baseline_frozen_at":frozen_at,
-        "baseline_detail_documents":[],"rules_version":"risk-v1",
+        "baseline_detail_documents":[],"rules_version":"risk-v2",
         "availability_gaps":{pk:{"sow_state":"unavailable","missing_repository_pins":[],
             "metric_gaps":[],"has_engineering_roster":False} for pk in project_pks}}
     input_sha=canonical_sha256(analysis_input)

@@ -45,7 +45,7 @@ class Postgres:
 
 def commit(repo, sha, *, subject=None, author_pk=None):
     return {"organization": "org", "repository": repo, "sha": sha, "subject": subject or f"commit {sha}",
-            "author_pk": author_pk, "committed_at": AS_OF, "files_changed": 1, "lines_added": 10, "lines_deleted": 0}
+            "author_pk": author_pk, "committed_at": AS_OF, "files_changed": 1, "lines_added": 120, "lines_deleted": 0}
 
 
 def install(monkeypatch, tasks, prs, commits=None):
@@ -78,8 +78,8 @@ class Client:
     An answer links every (task, PR) pair for which ``rule(task, pr)`` returns a confidence.
     """
 
-    def __init__(self, script=(), *, rule=None, commit_rule=None, answered_model=None):
-        self.script, self.calls = list(script), []
+    def __init__(self, script=(), *, rule=None, commit_rule=None, answered_model=None, proof=None):
+        self.script, self.calls, self.proof_calls, self.proof = list(script), [], [], proof
         self.rule = rule or (lambda task, pr: "high")
         self.commit_rule = commit_rule or (lambda task, commit: None)
         self.answered_model = answered_model
@@ -90,6 +90,8 @@ class Client:
 
     def create(self, **kwargs):
         payload = json.loads(kwargs["messages"][0]["content"])
+        if kwargs["tools"][0]["name"] == "sow_proof":
+            return self._prove(payload)
         self.calls.append(payload)
         step = self.script.pop(0) if self.script else "answer"
         if isinstance(step, Exception):
@@ -114,6 +116,22 @@ class Client:
         completion = [{"task_key": t["task_key"], "completion": "done", "rationale": "model says done"}
                       for t in payload["tasks"]]
         block = SimpleNamespace(type="tool_use", name="sow_match", input={"matches": matches, "completion": completion})
+        return SimpleNamespace(stop_reason="tool_use", content=[block], model=self.answered_model)
+
+    def _prove(self, payload):
+        """The task-by-task check. By default it agrees with ``rule``/``commit_rule`` and quotes the title."""
+        self.proof_calls.append(payload)
+        verdicts = []
+        for t in payload["tasks"]:
+            found = {e["item"]: self.commit_rule(t, e) if e["kind"] == "commit" else self.rule(t, e)
+                     for e in payload["evidence"]}
+            proofs = [{"item": e["item"], "quote": e.get("title") or e["subject"],
+                       "reason": f"{t['task_key']} fits " + (e["subject"] if e["kind"] == "commit" else f"PR {e['number']}")}
+                      for e in payload["evidence"] if found[e["item"]] == "high"]
+            verdicts.append({"task_key": t["task_key"], "proofs": proofs,
+                             "verdict": "proven" if proofs else "partly" if any(found.values()) else "none"})
+        answer = {"verdicts": verdicts} if self.proof is None else self.proof(payload)
+        block = SimpleNamespace(type="tool_use", name="sow_proof", input=answer)
         return SimpleNamespace(stop_reason="tool_use", content=[block], model=self.answered_model)
 
     def judged(self, index=-1):

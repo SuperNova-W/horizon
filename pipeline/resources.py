@@ -113,7 +113,7 @@ class SowBreakdownClient(ConfigurableResource):
 
     api_key: str | None = None
     model_name: str = "claude-sonnet-5-5"
-    timeout_seconds: float = 90.0
+    timeout_seconds: float = 180.0  # matching thinks at a high level; 90 s cut long answers off
     provider: str = "anthropic"
     fallback_models: str = ""
 

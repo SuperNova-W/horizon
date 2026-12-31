@@ -6,11 +6,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
-from ..llm import thinking
+from ..llm import output_budget, thinking
+from .project_prompts import with_project_prompt
 
 
-PROMPT_VERSION = "sow-findings-v2"  # v2 (2026-12-03): summaries name tasks by title, never by key
-PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_findings_v2.md"
+# v2 (2026-12-03): summaries name tasks by title, never by key.
+# v3 (2026-12-30): missing evidence is something to confirm, suggested dates are not deadlines, and
+# a finished semester gets no pace advice.
+PROMPT_VERSION = "sow-findings-v3"
+PROMPT_PATH = Path(__file__).parent / "prompts" / "sow_findings_v3.md"
 FINDING_TYPES = frozenset({"milestone_risk", "uncovered_scope", "unplanned_work", "evidence_gap", "other"})
 SEVERITIES = frozenset({"info", "warning", "critical"})
 MAX_FINDINGS = 5
@@ -116,13 +120,15 @@ def validate_tool_output(raw: Any, *, allowed_task_keys: set[str],
 
 
 def build_messages(*, as_of: str, tasks: list[dict[str, Any]],
-                   risk_flags: list[dict[str, Any]], unmatched_merged_prs: list[dict[str, Any]]) -> tuple[str, list[dict[str, str]]]:
+                   risk_flags: list[dict[str, Any]], unmatched_merged_prs: list[dict[str, Any]],
+                   classes_ended: bool = False, project_note: str = "") -> tuple[str, list[dict[str, str]]]:
     import json
 
     task_input = [{
         "task_key": task["task_key"], "title": task["title"],
         "acceptance_criteria": task["acceptance_criteria"],
         "due_date": task["due_date"].isoformat() if task["due_date"] else None,
+        "date_kind": "suggested" if task.get("due_date_source") == "none" else "deadline",
         "completion": task["completion"], "evidence_state": task["evidence_state"],
     } for task in tasks]
     # Keep private structured evidence in SQL/provenance digests only. The
@@ -133,17 +139,17 @@ def build_messages(*, as_of: str, tasks: list[dict[str, Any]],
     pr_input = [{"organization": pr["organization"], "repository": pr["repository"],
                  "number": pr["number"], "title": pr["title"], "merged_at": pr["merged_at"].isoformat()}
                 for pr in unmatched_merged_prs]
-    payload = {"as_of": as_of, "tasks": task_input,
+    payload = {"as_of": as_of, "classes_ended": classes_ended, "tasks": task_input,
                "risk_flags": risk_input, "unmatched_merged_pull_requests": pr_input}
-    return PROMPT_PATH.read_text(), [{"role": "user", "content": json.dumps(
+    return with_project_prompt(PROMPT_PATH.read_text(), project_note), [{"role": "user", "content": json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)}]
 
 
 def structured_call(client: Any, *, model: str, messages: list[dict[str, str]], system: str) -> Any:
     """Make one provider attempt; caller owns the two-attempt total budget."""
-    response = client.messages.create(model=model, max_tokens=2048, system=system,
+    response = client.messages.create(model=model, max_tokens=output_budget(client, 4096), system=system,
         messages=messages, tools=[tool_spec()],
-        tool_choice={"type": "tool", "name": "record_sow_findings"}, **thinking(client, "low"))
+        tool_choice={"type": "tool", "name": "record_sow_findings"}, **thinking(client, "medium"))
     blocks = getattr(response, "content", [])
     return next((block.input for block in blocks
                  if getattr(block, "type", None) == "tool_use"
