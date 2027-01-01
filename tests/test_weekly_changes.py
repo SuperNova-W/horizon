@@ -115,3 +115,12 @@ def test_no_baseline_still_reports_activity():
 
 def test_format_hours():
     assert [format_hours(h) for h in (0.2, 1, 47.4, 60)] == ["under an hour", "1 hour", "47 hours", "2.5 days"]
+
+
+def test_risks_are_not_called_cleared_once_the_semester_is_over():
+    health = HealthState("v2", 50, "at_risk")
+    rows = compute_project_changes(
+        current=ProjectState(health), baseline_state=ProjectState(health, (), {"no_sow": FlagState("warning", "No SOW")}),
+        baseline=Baseline("run-prev", LATEST, {}), run_week=RUN_WEEK, latest_complete_week=LATEST, metrics={},
+        semester_over=True)
+    assert not [row for row in rows if row["category"] == "risk"]

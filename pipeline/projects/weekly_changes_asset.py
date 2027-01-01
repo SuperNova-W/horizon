@@ -11,6 +11,7 @@ from dagster import (AssetCheckExecutionContext, AssetCheckResult, AssetExecutio
                      Failure, MetadataValue, asset, asset_check)
 from psycopg.types.json import Jsonb
 
+from ..academic_calendar import semester as academic_semester
 from ..health_rubric import latest_complete_week_anchor
 from ..storage import PostgresResource
 from .assets import ProjectRun
@@ -67,6 +68,7 @@ def project_weekly_changes(context: AssetExecutionContext, project_run: ProjectR
     today = project_run.as_of.astimezone(NEW_YORK).date()
     run_week = week_monday(today)
     latest_week = latest_complete_week_anchor(today)
+    term = academic_semester(project_run.season_type, project_run.season_year)
     with postgres.connect() as connection:
         run = connection.execute("SELECT status FROM horizon_projects.project_runs WHERE run_id=%s FOR UPDATE",
                                  (project_run.run_id,)).fetchone()
@@ -96,7 +98,8 @@ def project_weekly_changes(context: AssetExecutionContext, project_run: ProjectR
             for change in compute_project_changes(
                     current=state, baseline=baseline,
                     baseline_state=baseline.projects.get(pk) if baseline else None,
-                    run_week=run_week, latest_complete_week=latest_week, metrics=metrics.get(pk, {})):
+                    run_week=run_week, latest_complete_week=latest_week, metrics=metrics.get(pk, {}),
+                    semester_over=term is not None and term.is_over(today)):
                 rows.append((project_run.run_id, pk, *(Jsonb(change[c]) if c == "evidence" else change[c]
                                                        for c in COLUMNS)))
         connection.execute("DELETE FROM horizon_projects.project_weekly_changes WHERE run_id=%s",

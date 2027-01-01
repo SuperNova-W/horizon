@@ -94,6 +94,26 @@ def weekly_change_lines(rows: list[dict[str, Any]]) -> tuple[list[str], str]:
     return lines, state
 
 
+def project_changes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every stored comparison grouped by project, for the dashboard's one-row-per-project view."""
+    projects: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        evidence = row["evidence"] or {}
+        project = projects.setdefault(row["project_pk"], {
+            "projectId": row["project_pk"], "project": row["friendly_name"], "baselineWeek": None, "items": []})
+        if row["change_key"] == "baseline":
+            project["baselineWeek"] = evidence.get("baseline_week")
+            continue
+        project["items"].append({
+            "key": row["change_key"], "category": row["category"], "direction": row["direction"],
+            "notable": row["notable"], "message": row["message"],
+            "previous": row["previous_value"], "current": row["current_value"],
+            "previousStatus": STATUS.get(evidence.get("previous_status")),
+            "currentStatus": STATUS.get(evidence.get("current_status")),
+            "titles": evidence.get("titles") or []})
+    return list(projects.values())
+
+
 CLUB_TIME = ZoneInfo("America/New_York")  # the club runs on UMD's calendar
 
 
@@ -123,17 +143,17 @@ async def _snapshots(database, meta) -> list[dict[str, str]]:
     return snapshot_options([dict(row) for row in rows], meta.run_id, meta.published_at)
 
 
-async def _weekly_changes(request, database, cache, selection, run_id: str) -> tuple[list[str], str]:
+async def _weekly_changes(request, database, cache, selection, run_id: str) -> tuple[list[str], str, list[dict]]:
     """Never fails the portfolio: a missing table or a newer publication gives "unavailable"."""
     try:
         meta, rows = await _base(request, database, selection, cache, "project_weekly_changes",
                                  lambda m: (m.run_id,), ("portfolio-changes",), _validate)
     except Exception:  # noqa: BLE001 - the card is optional; the snapshot must still load
         log.warning("weekly changes unavailable for run %s", run_id, exc_info=True)
-        return [], "unavailable"
+        return [], "unavailable", []
     if meta.run_id != run_id:
-        return [], "unavailable"
-    return weekly_change_lines(rows)
+        return [], "unavailable", []
+    return *weekly_change_lines(rows), project_changes(rows)
 
 
 @router.get("", responses=RESPONSE_OPTIONS)
@@ -147,13 +167,14 @@ async def portfolio(request: Request, database: Database, cache: Cache,
         semester = None
     projects = [portfolio_project(demo_fill.fill_portfolio_row(row), semester or "") for row in rows]
     meta_json = _json(meta)
-    changes, changes_state = await _weekly_changes(request, database, cache, selection, meta.run_id)
+    changes, changes_state, by_project = await _weekly_changes(request, database, cache, selection, meta.run_id)
     payload = {
         "snapshotId": meta.run_id,
         "snapshots": await _snapshots(database, meta),
         "projects": projects,
         "changes": changes,
         "changesState": changes_state,
+        "projectChanges": by_project,
         "publication": {"state": "stale" if meta.stale else "current", "publishedAt": meta_json["publishedAt"],
                         "sourceAsOf": meta_json["asOf"], "publicationId": meta.run_id, "runId": meta.run_id},
     }

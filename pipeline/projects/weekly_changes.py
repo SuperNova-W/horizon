@@ -292,8 +292,11 @@ def _activity_changes(metrics: dict[tuple[date, str], float | None], latest_week
 
 def compute_project_changes(*, current: ProjectState, baseline: Baseline | None, baseline_state: ProjectState | None,
                             run_week: date, latest_complete_week: date,
-                            metrics: dict[tuple[date, str], float | None]) -> list[dict]:
+                            metrics: dict[tuple[date, str], float | None],
+                            semester_over: bool = False) -> list[dict]:
     """All week-over-week comparisons for one project, ordered by display priority.
+
+    After the semester no risk flags are raised, so a missing flag says nothing: risks are not compared.
 
     ``baseline_state`` is this project's state in ``baseline``; None when the project is new
     or there is no baseline. Every returned row carries its ``baseline_run_id``.
@@ -312,7 +315,8 @@ def compute_project_changes(*, current: ProjectState, baseline: Baseline | None,
         if baseline_state.health is not None and current.health is not None:
             rows += _health_changes(baseline_state.health, current.health, run_week)
         rows += _task_changes(baseline_state.tasks, current.tasks, run_week)
-        rows += _risk_changes(baseline_state.flags, current.flags, run_week)
+        if not semester_over:
+            rows += _risk_changes(baseline_state.flags, current.flags, run_week)
     rows += _activity_changes(metrics, latest_complete_week)
     baseline_run_id = baseline.run_id if baseline is not None and baseline_state is not None else None
     for row in rows:

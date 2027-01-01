@@ -23,6 +23,13 @@ Finished projects read as "in trouble". The raw Gemini answers showed why: links
 - **Risk trend is stable.** Part of `project-health-v4`: it counts only rule-based flags, not the findings the model wrote. The same work had scored 82 and then 71 because the model split its findings differently.
 - **What was measured.** 60 tasks, compared with one reading of the repositories that no project lead has checked: 52 agreed without retrieval or notes, 53 with retrieval, 58 with retrieval and the project notes. Evidence from the wrong project was never credited.
 
+## "What Changed This Week" shows one row per project — 2027-01-01
+
+- The dashboard card was a grid of sentences. It now has one row per project with health, SOW tasks confirmed and pull requests, before and after. Task names are inside the row. Projects that got worse come first.
+- `GET /api/v1/portfolio` has a new field, `projectChanges`, with every stored comparison by project. `changes` is unchanged; the demos still use it.
+- A note appears when the health rubric changed between the two snapshots, because some moves then come from the scoring.
+- Risks are no longer compared after the semester. Flags stop being raised then, and the card had called that "Risk cleared".
+
 ## Commits are linked by full name; unranked members say why — 2026-12-31
 
 54 of 96 members had "insufficient data". 59% of commits (495 of 841) were linked to nobody, because people commit with personal emails, and two projects have no repository in Gitea.
