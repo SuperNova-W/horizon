@@ -63,14 +63,3 @@ def test_api_serves_the_stack_publication(client):
     [document] = member.json()["data"]
     assert document["rankingRunId"] == run.ranking_run_id
     assert document["overall"]["rankInGroup"] == 1 and document["buckets"]
-
-
-def test_lead_matching_reads_the_publication_ledger_and_file_evidence(client):
-    run, api = client
-    response = api.post("/api/v1/lead-matching/candidates?season=FALL-2026", json={"skills": [], "domains": []})
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["currentPublication"]["runId"] == run.ranking_run_id
-    # The engineer ranked first in the group is a candidate; the run's frozen
-    # T6.9 evidence reaches the API (no repository mapping in this fixture).
-    assert [row["userPk"] for row in payload["data"]] == ["A"]

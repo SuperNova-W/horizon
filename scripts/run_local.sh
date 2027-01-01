@@ -6,7 +6,6 @@
 #
 # SNAPSHOT_DIR (or HORIZON_LOCAL_SNAPSHOT) is a pipeline-run export to load into the empty
 # local database; default: ../horizon-local-data/horizon-snapshot next to this repository.
-# LLM settings (HORIZON_LLM_PROVIDER, GEMINI_API_KEY, ...) are read from .env for lead matching.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
@@ -55,18 +54,6 @@ for port in $API_PORT $WEB_PORT; do
     echo "Port $port is already in use; stop whatever is running there and try again."; exit 1
   fi
 done
-
-# Read only the LLM settings from .env (lead matching); never evaluate the file as shell code.
-if [ -f .env ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    key="${line%%=*}"; value="${line#*=}"
-    case "$key" in
-      HORIZON_LLM_PROVIDER|GEMINI_API_KEY|HORIZON_GEMINI_MODEL|HORIZON_GEMINI_FALLBACK_MODELS|ANTHROPIC_API_KEY|HORIZON_ANTHROPIC_MODEL)
-        value="${value%\"}"; value="${value#\"}"; value="${value%\'}"; value="${value#\'}"
-        export "$key=$value" ;;
-    esac
-  done < .env
-fi
 
 say "Starting the local database"
 DB_URL=$("$VENV/bin/python" scripts/local_stack.py up "$SNAPSHOT")

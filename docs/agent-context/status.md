@@ -23,6 +23,10 @@ Finished projects read as "in trouble". The raw Gemini answers showed why: links
 - **Risk trend is stable.** Part of `project-health-v4`: it counts only rule-based flags, not the findings the model wrote. The same work had scored 82 and then 71 because the model split its findings differently.
 - **What was measured.** 60 tasks, compared with one reading of the repositories that no project lead has checked: 52 agreed without retrieval or notes, 53 with retrieval, 58 with retrieval and the project notes. Evidence from the wrong project was never credited.
 
+## Tech lead matching removed — 2027-01-01
+
+Yash decided to drop it. It only ever offered the top engineer of each project and recognized seven languages. The page, `POST /api/v1/lead-matching` and its model call are gone, so the API server needs no model key. Old links open the dashboard. The pipeline still stores `file_type_evidence` with each ranking row; no schema changed.
+
 ## "What Changed This Week" shows one row per project — 2027-01-01
 
 - The dashboard card was a grid of sentences. It now has one row per project with health, SOW tasks confirmed and pull requests, before and after. Task names are inside the row. Projects that got worse come first.

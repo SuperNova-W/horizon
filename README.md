@@ -71,7 +71,7 @@ Nothing here needs Nx.
 
 ## LLM provider
 
-Model calls (SOW breakdown, PR matching, findings, ranking explanations and lead matching) go
+Model calls (SOW breakdown, PR matching, findings and ranking explanations) go
 through `pipeline/llm.py`. `HORIZON_LLM_PROVIDER` picks the provider, and no code changes when it
 does:
 

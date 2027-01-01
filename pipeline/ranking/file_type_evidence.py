@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# The published file-type evidence contract (T6.9), read by the lead-matching API.
+# The published file-type evidence contract (T6.9), stored with each ranking row.
 FILE_TYPE_EVIDENCE_SCHEMA_VERSION = "language-extensions-v1"
 FILE_TYPE_EVIDENCE_CATEGORIES = {
     ".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".java", ".sql", ".html", ".css",

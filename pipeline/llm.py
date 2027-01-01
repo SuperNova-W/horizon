@@ -1,7 +1,7 @@
 """Pluggable LLM provider for every Horizon model call.
 
-Horizon's model calls (T4.6 explanations, T5.3 SOW breakdown, T5.4 PR matching,
-T5.9 findings and the lead-matching extraction) all use one small surface: the
+Horizon's model calls (T4.6 explanations, T5.3 SOW breakdown, T5.4 PR matching
+and T5.9 findings) all use one small surface: the
 Anthropic Messages API's ``client.messages.create(...)`` with a system prompt,
 messages, tools and ``tool_choice``, reading back ``tool_use`` blocks.
 

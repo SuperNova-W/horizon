@@ -113,7 +113,7 @@ def publish_run(connection: psycopg.Connection, run: score_store.RunRow, rubric:
         """,
         (run.ranking_run_id,),
     )
-    # Append-only ledger the API (lead matching, history) and the T5 pins read.
+    # Append-only ledger the API (history) and the T5 pins read.
     connection.execute(
         """
         INSERT INTO horizon_api.publication_runs (domain, run_id, season_type, season_year, as_of, published_at)

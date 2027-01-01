@@ -15,8 +15,6 @@ export class ReadApiError extends Error {
 export interface ReadOperation<T> {
   path: string
   parse: (value: unknown) => T
-  method?: 'GET' | 'POST'
-  body?: unknown
 }
 
 export interface TransportOptions {
@@ -59,19 +57,16 @@ export function createReadTransport(options: TransportOptions) {
           'unavailable',
           'This read path is not permitted in this environment.',
         )
-      const method = operation.method ?? 'GET'
-      const previous = method === 'GET' && options.revalidate ? validators.get(url.href) : undefined
+      const previous = options.revalidate ? validators.get(url.href) : undefined
       let response: Response
       try {
         response = await (options.fetcher ?? fetch)(url, {
-          method,
+          method: 'GET',
           headers: {
             Accept: 'application/json',
-            ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
             ...(previous ? { 'If-None-Match': previous.etag } : {}),
           },
           credentials: options.credentials,
-          ...(method === 'POST' ? { body: JSON.stringify(operation.body) } : {}),
           redirect: 'error',
           cache: 'no-store',
           signal,
@@ -95,7 +90,7 @@ export function createReadTransport(options: TransportOptions) {
         const value: unknown = await response.json()
         const parsed = operation.parse(value)
         const etag = response.headers.get('ETag')
-        if (method === 'GET' && options.revalidate && etag) {
+        if (options.revalidate && etag) {
           if (validators.size >= 32) validators.delete(validators.keys().next().value!)
           validators.set(url.href, { etag, value })
         } else {

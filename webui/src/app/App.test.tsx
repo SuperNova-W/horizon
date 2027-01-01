@@ -46,36 +46,14 @@ describe('Horizon workspace', () => {
     )
   })
 
-  it('makes tech lead matching discoverable from primary navigation', async () => {
-    const user = userEvent.setup()
-    vi.stubGlobal('fetch', vi.fn())
-    renderApp('/dashboard')
-    const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
-    await user.click(within(nav).getByRole('link', { name: 'Tech lead matching' }))
-    expect(await screen.findByRole('heading', { name: 'Tech lead matching' })).toBeInTheDocument()
-  })
-
-  it('marks only tech lead matching current in the sidebar and mobile drawer', async () => {
-    const user = userEvent.setup()
+  it('sends old tech lead matching links to the dashboard', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(null, { status: 404 })),
     )
     renderApp('/projects/lead-matching')
-
-    const sidebar = screen.getByRole('navigation', { name: 'Primary navigation' })
-    const sidebarCurrent = within(sidebar).getAllByRole('link', { current: 'page' })
-    expect(sidebarCurrent).toHaveLength(1)
-    expect(sidebarCurrent[0]).toHaveAccessibleName('Tech lead matching')
-    expect(within(sidebar).getByRole('link', { name: 'Dashboard' })).not.toHaveClass('active')
-
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }))
-    const drawer = screen.getByRole('dialog', { name: 'Workspace navigation' })
-    const drawerNav = within(drawer).getByRole('navigation', { name: 'Primary navigation' })
-    const drawerCurrent = within(drawerNav).getAllByRole('link', { current: 'page' })
-    expect(drawerCurrent).toHaveLength(1)
-    expect(drawerCurrent[0]).toHaveAccessibleName('Tech lead matching')
-    expect(within(drawerNav).getByRole('link', { name: 'Dashboard' })).not.toHaveClass('active')
+    expect(await screen.findByRole('heading', { name: 'Your Horizon Outlook' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Tech lead matching' })).not.toBeInTheDocument()
   })
 
   it.each(['/projects/beacon'])('keeps Dashboard current on a project page (%s)', (path) => {
@@ -90,7 +68,6 @@ describe('Horizon workspace', () => {
     expect(current[0]).toHaveAccessibleName('Dashboard')
     expect(within(nav).queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Insights' })).not.toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'Tech lead matching' })).not.toHaveClass('active')
   })
 
   it('supports direct feature links and does not show invented records', async () => {
