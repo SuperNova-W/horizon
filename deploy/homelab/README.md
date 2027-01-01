@@ -2,7 +2,7 @@
 
 Postgres, the read API and the nightly pipeline run here; the public website stays on Vercel
 (https://horizon-livid-gamma.vercel.app), whose `/api/*` rewrite in `webui/vercel.json` points at
-the API published with Tailscale Funnel: https://yash-homelab.tailb73983.ts.net:8443 → 127.0.0.1:8060.
+the API published with Tailscale Funnel: https://yash-server.tailb73983.ts.net:8443 → 127.0.0.1:8060.
 (Port 443 on this host's Funnel belongs to another app.) Funnel config: `tailscale funnel status`;
 turn off with `sudo tailscale funnel --https=8443 off`. A copy of the web UI also runs locally on
 127.0.0.1:8061 for checks. Directory on the server: `~/apps/horizon`.
@@ -22,7 +22,7 @@ turn off with `sudo tailscale funnel --https=8443 off`. A copy of the web UI als
   Health: `curl -fsS http://127.0.0.1:8061/healthz`. From a laptop: `ssh -L 8061:127.0.0.1:8061 <user>@yash-server`,
   then open http://localhost:8061.
 - API: `127.0.0.1:8060` on the host (health: `curl -fsS http://127.0.0.1:8060/`), public at
-  https://yash-homelab.tailb73983.ts.net:8443 via Tailscale Funnel.
+  https://yash-server.tailb73983.ts.net:8443 via Tailscale Funnel.
 - Database: only on the `horizon_app` Docker network; no host port.
 - Database restored 2026-12-25 from the local Dec 24 copy (Supabase was abandoned; 59/59 tables verified).
   `./init-db.sh` creates the API roles and applies `src/pipeline/schema.sql`; re-run it after updates that
