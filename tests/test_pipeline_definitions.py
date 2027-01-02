@@ -191,10 +191,10 @@ def test_t58_risk_health_publication_feed_actual_t59_findings():
     changes_key = AssetKey(["horizon_projects", "project_weekly_changes"])
     assert health_key in assets[changes_key].asset_deps[changes_key]
     assert changes_key in assets[publisher_key].asset_deps[publisher_key]
-    assert assets[risk_key].get_asset_spec(risk_key).group_name == "13_project_risk"
-    assert assets[key].get_asset_spec(key).group_name == "13_sow_findings"
-    assert assets[health_key].get_asset_spec(health_key).group_name == "14_project_health"
-    assert assets[publisher_key].get_asset_spec(publisher_key).group_name == "15_project_publication"
+    assert assets[risk_key].get_asset_spec(risk_key).group_name == "08_project_health"
+    assert assets[key].get_asset_spec(key).group_name == "08_project_health"
+    assert assets[health_key].get_asset_spec(health_key).group_name == "08_project_health"
+    assert assets[publisher_key].get_asset_spec(publisher_key).group_name == "09_publish_projects"
 
 
 def test_each_layer_has_readable_schema_and_stage_metadata():
@@ -219,23 +219,23 @@ def test_each_layer_has_readable_schema_and_stage_metadata():
     assert max(counts.values()) <= 12
     assert groups["identity_clusters"] < groups["engineering_contribution"]
     assert groups["feature_store_schema"] < groups["peopleportal_projects"]
-    assert groups["ranking_run"] == groups["ranked_members"] == "20_ranking_setup"
-    assert groups["project_flow_metrics"] == "12_project_metrics"
-    assert groups["project_review_metrics"] == "12_project_metrics"
-    assert groups["project_ownership_metrics"] == "12_project_metrics"
-    assert groups["sow_findings"] == "13_sow_findings"
-    assert groups["project_risk_flags"] == "13_project_risk"
-    assert groups["project_health"] == "14_project_health"
-    assert groups["project_weekly_changes"] == "14_project_health"
-    assert groups["publish_projects"] == "15_project_publication"
-    assert groups["code_and_tenure_metrics"] == "21_ranking_metrics"
-    assert groups["review_and_rating_metrics"] == "21_ranking_metrics"
-    assert groups["member_scores"] == "22_ranking_scoring"
-    assert groups["member_explanations"] == "23_ranking_explanations"
-    assert groups["publish_ranking"] == "24_ranking_publish"
-    assert groups["sow_documents"] == "02_optional_sources"
-    assert groups["project_run"] == groups["sow_tasks"] == "10_project_calculation"
-    assert groups["sow_task_matches"] == groups["sow_task_status"] == "11_project_matching"
+    assert groups["ranking_run"] == groups["ranked_members"] == "10_rank_members"
+    assert groups["project_flow_metrics"] == "08_project_health"
+    assert groups["project_review_metrics"] == "08_project_health"
+    assert groups["project_ownership_metrics"] == "08_project_health"
+    assert groups["sow_findings"] == "08_project_health"
+    assert groups["project_risk_flags"] == "08_project_health"
+    assert groups["project_health"] == "08_project_health"
+    assert groups["project_weekly_changes"] == "08_project_health"
+    assert groups["publish_projects"] == "09_publish_projects"
+    assert groups["code_and_tenure_metrics"] == "10_rank_members"
+    assert groups["review_and_rating_metrics"] == "10_rank_members"
+    assert groups["member_scores"] == "10_rank_members"
+    assert groups["member_explanations"] == "10_rank_members"
+    assert groups["publish_ranking"] == "11_publish_ranking"
+    assert groups["sow_documents"] == "01_collect_club_data"
+    assert groups["project_run"] == groups["sow_tasks"] == "07_check_sow"
+    assert groups["sow_task_matches"] == groups["sow_task_status"] == "07_check_sow"
     weekly = repository.get_job("horizon_weekly")
     assert set(weekly.asset_layer.selected_asset_keys) == set(assets)
     assert assets[AssetKey(["horizon_gt_features", "gitea_repository"])].node_def.name == "gitea_repository"

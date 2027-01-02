@@ -59,13 +59,61 @@ services:
     build:
       context: ./src
       dockerfile: deploy/homelab/pipeline.Dockerfile
+    image: horizon-pipeline
     profiles: [jobs]                     # run on demand / from the systemd timer, never always-on
     env_file: ./pipeline.env
+    environment:
+      DAGSTER_HOME: /dagster             # keeps run history for the two services below
     depends_on:
       db: { condition: service_healthy }
     networks: [app]
     volumes:
       - pipeline-work:/work
+      - dagster-home:/dagster
+      - ./src/deploy/homelab/dagster.yaml:/dagster/dagster.yaml:ro
+
+  # Run history UIs, proxied through Vercel at /dagster-ui and /dagster via Tailscale Funnel on :8443
+  # (docs/data-flow.md). Neither service gets pipeline.env or the database network: they only read what runs recorded.
+  data-flow:
+    image: horizon-pipeline              # built by `docker compose --profile jobs build`
+    pull_policy: never
+    restart: unless-stopped
+    command: ["pipeline.data_flow.app"]
+    environment: &ui-env
+      DAGSTER_HOME: /dagster
+      DAGSTER_DISABLE_TELEMETRY: "true"
+      HORIZON_DATA_FLOW_HOST: 0.0.0.0
+      HORIZON_DATA_FLOW_PORT: "8062"
+      HORIZON_DAGSTER_URL: ${HORIZON_DAGSTER_URL:-/dagster}
+    volumes: &ui-volumes
+      - dagster-home:/dagster
+      - ./src/deploy/homelab/dagster.yaml:/dagster/dagster.yaml:ro
+    networks: [ui]
+    ports:
+      - "127.0.0.1:8062:8062"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8062/healthz', timeout=3)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+  dagster:                               # --read-only: nobody can start a run or a schedule from here
+    image: horizon-pipeline
+    pull_policy: never
+    restart: unless-stopped
+    entrypoint: ["dagster-webserver", "-m", "pipeline.definitions", "--read-only", "--path-prefix", "/dagster", "-h", "0.0.0.0", "-p", "8063"]
+    command: []
+    environment: *ui-env
+    volumes: *ui-volumes
+    networks: [ui]
+    ports:
+      - "127.0.0.1:8063:8063"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8063/dagster/server_info', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
 
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -78,10 +126,12 @@ services:
 
 networks:
   app: {}
+  ui: {}
 
 volumes:
   db-data: {}
   pipeline-work: {}
+  dagster-home: {}
 
 secrets:
   db_owner_password:

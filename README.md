@@ -47,6 +47,7 @@ DAGSTER_HOME=$PWD/.dagster .venv/bin/dagster dev -m pipeline.definitions   # pip
 ```
 
 The pipeline runs on the homelab every four days; see [the schedule and settings](docs/scheduled-pipeline.md).
+A private page shows every step and what the last runs did: [seeing the data flow](docs/data-flow.md).
 How it decides that a task is done, and how to correct it: [SOW matching](docs/sow-matching.md).
 
 ## Test

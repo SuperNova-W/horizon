@@ -7,7 +7,8 @@ COPY pyproject.toml README.md ./
 COPY pipeline ./pipeline
 COPY scripts ./scripts
 RUN pip install --no-cache-dir -e '.[pipeline,orchestration]' && chmod -R a+rX /app
-RUN useradd --create-home --home-dir /work horizon && mkdir -p /work && chown horizon /work
+# A new volume takes its owner from these directories.
+RUN useradd --create-home --home-dir /work horizon && mkdir -p /work /dagster && chown horizon /work /dagster
 USER horizon
 ENTRYPOINT ["python", "-m"]
 CMD ["pipeline.automation", "--check"]

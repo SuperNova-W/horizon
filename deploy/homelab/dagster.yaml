@@ -1,0 +1,16 @@
+# Dagster instance for the homelab ($DAGSTER_HOME/dagster.yaml). Run history is kept in the dagster-home volume.
+telemetry:
+  enabled: false
+# Values passed between steps hold rosters and source lines. They live in the job container only and go with it.
+local_artifact_storage:
+  module: dagster._core.storage.root
+  class: LocalArtifactStorage
+  config:
+    base_dir: /tmp/dagster-artifacts
+# Steps print nothing useful here; docker and journalctl keep the output.
+compute_logs:
+  module: dagster._core.storage.noop_compute_log_manager
+  class: NoOpComputeLogManager
+# No sign-up window on the first visit.
+nux:
+  enabled: false

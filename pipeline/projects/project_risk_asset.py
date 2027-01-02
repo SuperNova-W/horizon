@@ -74,7 +74,7 @@ def validate_metric_coverage(connection, project_run: ProjectRun, project_rows) 
             "project_flow_metrics": AssetIn(["horizon_projects", "project_flow_metrics"]),
             "project_review_metrics": AssetIn(["horizon_projects", "project_review_metrics"]),
             "project_ownership_metrics": AssetIn(["horizon_projects", "project_ownership_metrics"])},
-       group_name="13_project_risk", kinds={"python", "postgres"},
+       group_name="08_project_health", kinds={"python", "postgres"},
        owners=["team:innovateshah"], tags={"spec": "T5.8"},
        description="Computes deterministic risk flags and freezes the same-season health baseline.",
        metadata={"table": "horizon_projects.project_risk_flags", "privacy": "private"})

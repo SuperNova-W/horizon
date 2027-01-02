@@ -6,11 +6,31 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://yash-server.tailb73983.ts.net:8443/api/:path*" },
-    { "source": "/((?!api(?:/|$)).*)", "destination": "/index.html" }
+    { "source": "/dagster-ui", "destination": "https://yash-server.tailb73983.ts.net:8443/dagster-ui/" },
+    { "source": "/dagster-ui/:path*", "destination": "https://yash-server.tailb73983.ts.net:8443/dagster-ui/:path*" },
+    { "source": "/dagster", "destination": "https://yash-server.tailb73983.ts.net:8443/dagster/" },
+    { "source": "/dagster/:path*", "destination": "https://yash-server.tailb73983.ts.net:8443/dagster/:path*" },
+    { "source": "/((?!api(?:/|$)|dagster-ui(?:/|$)|dagster(?:/|$)).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
       "source": "/api/:path*",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    },
+    {
+      "source": "/dagster-ui",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    },
+    {
+      "source": "/dagster-ui/:path*",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    },
+    {
+      "source": "/dagster",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    },
+    {
+      "source": "/dagster/:path*",
       "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
     }
   ]

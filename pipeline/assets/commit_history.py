@@ -141,5 +141,5 @@ def blame_summary_commits_in_history(context: AssetCheckExecutionContext,
             WHERE s.run_id=%s AND NOT s.reaches_history_boundary AND g.commit_sha IS NULL
             ORDER BY s.commit_sha""", (context.run.run_id,)).fetchall()]
     return AssetCheckResult(passed=not missing, severity=AssetCheckSeverity.WARN,
-        metadata={"missing_non_boundary_shas": missing,
+        metadata={"missing_commits": len(missing), "missing_non_boundary_shas": missing,
                   "explanation": "Merge commits can legitimately be absent from --no-merges history."})

@@ -647,7 +647,7 @@ def _tool_call(breakdown_client: SowBreakdownClient, model: str, *,
          "sow_task_matches": AssetIn(["horizon_projects", "sow_task_matches"]),
          "sow_task_status": AssetIn(["horizon_projects", "sow_task_status"]),
          "project_risk_flags": AssetIn(["horizon_projects", "project_risk_flags"])},
-    group_name="13_sow_findings", kinds={"anthropic", "postgres", "python"},
+    group_name="08_project_health", kinds={"gemini", "postgres", "python"},
     owners=["team:innovateshah"], tags={"spec": "T5.9"},
     description=("Generate up to five private cited SOW observations per project after validating "
                  "the real risk, SOW, task/status, source-fetch, and business-run fingerprints."),

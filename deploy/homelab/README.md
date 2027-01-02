@@ -32,5 +32,28 @@ turn off with `sudo tailscale funnel --https=8443 off`. A copy of the web UI als
   manual run `./run-pipeline.sh --manual`; credentials check
   `docker compose --profile jobs run --rm pipeline pipeline.automation --check`.
 
+## Data flow pages
+
+Two read-only pages show the pipeline and its run history ([`docs/data-flow.md`](../../docs/data-flow.md)).
+They are published under the same Tailscale Funnel port (`8443`) as the API and proxied from Vercel
+(`webui/vercel.json`) at `/dagster-ui` and `/dagster`:
+
+| Page | On the host | Via Funnel | On Vercel |
+|---|---|---|---|
+| Horizon data flow (`data-flow`) | `127.0.0.1:8062` | https://yash-server.tailb73983.ts.net:8443/dagster-ui | https://horizon-livid-gamma.vercel.app/dagster-ui |
+| Dagster (`dagster`) | `127.0.0.1:8063/dagster` | https://yash-server.tailb73983.ts.net:8443/dagster | https://horizon-livid-gamma.vercel.app/dagster |
+
+```bash
+sudo tailscale funnel --bg --https=8443 --set-path=/dagster-ui http://127.0.0.1:8062
+sudo tailscale funnel --bg --https=8443 --set-path=/dagster http://127.0.0.1:8063/dagster
+echo 'HORIZON_DAGSTER_URL=/dagster' >> .env    # then: docker compose up -d
+```
+
+Note: Funnel makes error messages and Dagster's read-only event logs public (Yash chose this on 2027-01-02
+so both pages load directly under the Vercel site). Both UIs remain strictly read-only. The history is in
+the `dagster-home` volume; deleting it loses only the history.
+
+## Update
+
 Update (after copying the new code into `src/`): `cd ~/apps/horizon && docker compose build && docker compose --profile jobs build && ./init-db.sh && docker compose up -d`
 Backup: `docker compose exec -T db pg_dump -U horizon -Fc horizon > backups/horizon-$(date +%F).dump`

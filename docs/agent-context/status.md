@@ -2,6 +2,12 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Data flow page and run history — 2027-01-02
+
+- **Run history is kept.** The nightly run used to throw away everything Dagster recorded. With `DAGSTER_HOME` set it now keeps 90 days.
+- **Two read-only pages served under Vercel**, proxied through Tailscale Funnel on port `8443` (updated 2027-01-02 at Yash's request): the Horizon data flow page (`pipeline/data_flow/`) at `/dagster-ui` and read-only Dagster at `/dagster`. How to read them: [`docs/data-flow.md`](../data-flow.md).
+- **Twelve stages instead of 21 groups.** Groups had clashing numbers and links that ran backwards. Now every stage reads only from earlier ones, and a test keeps it so. Asset names, jobs and results did not change.
+
 ## Project switches, missed runs and new SOWs — 2027-01-01
 
 - **Projects can be left out** (`pipeline/project_settings.yaml`). `in_horizon: false` stores the project as archived when the pool reads the roster, and every later stage already skips archived projects: no collection, no model calls, no page, no ranking. Enosys AI and Structora are off because neither has a repository on Gitea (Yash).
