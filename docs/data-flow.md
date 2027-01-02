@@ -1,11 +1,11 @@
 # Seeing the data flow
 
-Two private pages on the homelab show how data moves through the pipeline and what the last runs did:
+Two read-only pages show how data moves through the pipeline and what the last runs did:
 
-- **Horizon data flow** is the map. Four phases, twelve stages, and the steps inside each stage, with results, times, row counts, checks and errors. Start here.
-- **Dagster** is the full detail behind it: every run, event, log line and asset.
+- **Horizon data flow** (`/dagster-ui`) is the map. Four phases, twelve stages, and the steps inside each stage, with results, times, row counts, checks and errors. Start here.
+- **Dagster** (`/dagster`) is the full detail behind it: every run, event, log line and asset.
 
-Both open only on Yash's Tailscale network, because errors and logs can name repositories and members. Never publish them with Funnel. Addresses and commands: [`deploy/homelab/README.md`](../deploy/homelab/README.md#data-flow-pages).
+Both are proxied from Vercel via Tailscale Funnel on port `8443` (Yash asked to publish them under the Vercel site on 2027-01-02). Because errors and logs can name repositories and members, treat both URLs as public. Addresses and commands: [`deploy/homelab/README.md`](../deploy/homelab/README.md#data-flow-pages).
 
 ## Finding a problem
 

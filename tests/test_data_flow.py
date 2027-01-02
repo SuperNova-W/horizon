@@ -141,3 +141,4 @@ def test_the_page_and_its_data_are_served():
         assert client.get("/api/runs").json() == []
         assert client.get("/api/runs/none").status_code == 404
         assert client.post("/api/runs").status_code == 405
+        assert TestClient(create_app(defs, instance, "/dagster")).get("/api/graph").json()["dagster_url"] == "/dagster"

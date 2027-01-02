@@ -405,11 +405,12 @@ async function get(path) {
   if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
   return answer.json();
 }
+const API = `${location.pathname.replace(/\/?$/, "/")}api/`;
 async function load() {
-  state.runs = await get("api/runs");
+  state.runs = await get(`${API}runs`);
   const chosen = state.runs.find(run => run.id === state.runId) || state.runs[0];
   const before = chosen && state.runs.slice(state.runs.indexOf(chosen) + 1).find(run => run.status === "ok");
-  [state.run, state.before] = await Promise.all([chosen ? get("api/runs/" + chosen.id) : null, before ? get("api/runs/" + before.id) : null]);
+  [state.run, state.before] = await Promise.all([chosen ? get(`${API}runs/${chosen.id}`) : null, before ? get(`${API}runs/${before.id}`) : null]);
   const names = {ok: "finished", partial: "collected only", failed: "failed", running: "running", stopped: "stopped"};
   const menu = $("run");
   menu.parentNode.hidden = !chosen;
@@ -433,7 +434,7 @@ async function refresh() {
   timer = setTimeout(refresh, state.run && state.run.status === "running" ? 5000 : 60000);
 }
 async function start() {
-  try { state.graph = await get("api/graph"); }
+  try { state.graph = await get(`${API}graph`); }
   catch (error) { $("summary").replaceChildren(el("h1", {}, "The page could not load the pipeline"), el("p", {}, `${error.message}. Reload to try again.`)); return; }
   if (state.graph.dagster_url) { $("dagster").href = state.graph.dagster_url; $("dagster").hidden = false; }
   $("run").addEventListener("change", event => { state.runId = event.target.value; refresh(); });

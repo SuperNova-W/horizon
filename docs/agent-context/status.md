@@ -5,7 +5,7 @@
 ## Data flow page and run history — 2027-01-02
 
 - **Run history is kept.** The nightly run used to throw away everything Dagster recorded. With `DAGSTER_HOME` set it now keeps 90 days.
-- **Two private pages on the homelab**, on Yash's Tailscale network only: the Horizon data flow page (`pipeline/data_flow/`) and read-only Dagster. How to read them: [`docs/data-flow.md`](../data-flow.md).
+- **Two read-only pages served under Vercel**, proxied through Tailscale Funnel on port `8443` (updated 2027-01-02 at Yash's request): the Horizon data flow page (`pipeline/data_flow/`) at `/dagster-ui` and read-only Dagster at `/dagster`. How to read them: [`docs/data-flow.md`](../data-flow.md).
 - **Twelve stages instead of 21 groups.** Groups had clashing numbers and links that ran backwards. Now every stage reads only from earlier ones, and a test keeps it so. Asset names, jobs and results did not change.
 
 ## Project switches, missed runs and new SOWs — 2027-01-01
