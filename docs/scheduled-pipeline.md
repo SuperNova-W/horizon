@@ -32,9 +32,11 @@ The scheduled run has a hard boundary between source collection and analysis.
 complete pool is consumed once; a failed signals attempt can be retried against that same pool
 without contacting the source servers.
 
-Pool preflight reports an unhealthy upstream with exit code `78`. The script treats only that code as
-a clean skip and does not start signals. Any other failure fails the systemd unit. There is no
-automatic retry before the next four-day date.
+Pool preflight reports an unhealthy upstream with exit code `78`. The script tries twice more, 20
+minutes apart, and then treats it as a clean skip without starting signals. Any other failure fails the
+systemd unit. Either way the run is **caught up the next night**: `run-pipeline.sh` writes the scheduled
+date of every run that published to `last-complete`, and a four-day date stays due until it is covered.
+Delete `last-complete` to go back to the plain calendar.
 
 ## Settings
 
@@ -66,6 +68,19 @@ Pool preflight validates database, Authentik, Gitea and selected roster-source c
 lightweight ping requests; it does not fetch a roster. Signals preflight requires only database and
 LLM configuration and refuses to start if any upstream source URL or token is present. An absent or
 unreadable SOW database source makes pool ingestion fail before the complete marker is written.
+
+## Leaving a project out
+
+`pipeline/project_settings.yaml` has two switches per project; a project that is not listed gets
+both as `true`:
+
+- `in_horizon: false` leaves the project and its members out completely: no collection, no model calls, no
+  project page, no ranking. A member who is also on another project is still ranked there.
+- `progress_list: false` is for a project without a SOW. It keeps its page and its members keep their
+  rank, but Horizon makes no SOW model calls and does not ask for a SOW.
+
+Both apply from the next pool and can be switched back the same way. Nothing is deleted. Names include
+the semester, so a project that returns in the spring needs its own entry.
 
 ## Loading SOW files (Authentik mode)
 

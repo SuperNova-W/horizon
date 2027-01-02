@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from ..config import PipelineConfigError, get_pipeline_settings
 from ..identity import resolve_gitea_login
 from ..monitoring import SOURCE_RETRY_POLICY
+from ..project_settings import unwanted_sow_projects
 from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClient, SowSourceUnavailable
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from ..llm import is_unavailable, output_budget, thinking
@@ -32,8 +33,8 @@ from .sow_matching import (PROMPT_VERSION as MATCH_PROMPT_VERSION, batches as ma
                            validate_batch_output, merge_matches, build_status, content_sha256,
                            derive_completion, judgment_keys, links_from_judgments, pair_judgments,
                            unresolved_pr_numbers,
-                           pr_evidence_key, task_model_input)
-from . import commit_evidence, proof, retrieval
+                           pr_evidence_key, task_model_input, task_sha256)
+from . import auto_note, commit_evidence, proof, retrieval
 from .project_prompts import load_project_prompts, with_project_prompt
 
 
@@ -210,6 +211,10 @@ def sow_documents(
             f"({type(exc).__name__})."
         )
         with postgres.connect() as connection:
+            connection.execute(
+                """UPDATE horizon_projects.sow_documents SET is_current=FALSE
+                     WHERE season_type=%s AND season_year=%s AND is_current AND project_pk=ANY(%s)""",
+                (season_type, season_year, sorted(unwanted_sow_projects(connection, season_type, season_year))))
             rows = connection.execute(
                 """SELECT sow_id,project_pk,season_type,season_year,file_name,content_type,sha256,
                           uploaded_by_pk,uploaded_at
@@ -230,6 +235,10 @@ def sow_documents(
             "raw_files_or_urls_persisted": MetadataValue.bool(False),
         })
         return refs
+    with postgres.connect() as connection:
+        unwanted = unwanted_sow_projects(connection, season_type, season_year)
+    # Not stored, so its earlier document stops being current and no SOW stage sees the project.
+    export = [item for item in export if item["project_pk"] not in unwanted]
     source_version = _sow_export_version(export)
     if export:
         with postgres.connect() as connection:
@@ -1094,12 +1103,21 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
 
     def add_background(project_pk: str, project_tasks: list[dict[str, Any]], stats: dict[str, Any],
                        warnings_out: list[str]) -> None:
-        """The project's note plus the most useful parts of its own documents, for this run's calls."""
+        """The project's note plus the most useful parts of its own documents, for this run's calls.
+
+        Without a hand-written note Horizon drafts one. Like the documents, a drafted note is not part of
+        the judgment key: it shapes the judgments made in this run and leaves stored ones alone."""
         chunks = documents.get(project_pk, [])
+        note = notes.get(project_pk, "")
+        if not note:
+            note, calls = auto_note.draft(client, model, project_tasks, chunks, prs_by_project[project_pk],
+                                          commits_by_project.get(project_pk, []))
+            stats["calls"] += calls
+            stats["drafted_note"] = note
         vectors = vectors_for([*chunks, *map(retrieval.query_text, project_tasks)], stats, warnings_out,
                               project_pk) if chunks else {}
         context_notes[project_pk] = "\n\n".join(filter(None, [
-            notes.get(project_pk, ""), retrieval.background(chunks, project_tasks, vectors)]))
+            note, retrieval.background(chunks, project_tasks, vectors)]))
         stats["document_chunks"] = len(chunks)
     per_project: dict[str, dict[str, Any]] = {}
     new_by_project: dict[str, dict[tuple[str, str, str, str], dict[str, Any]]] = {}
@@ -1149,7 +1167,10 @@ def sow_task_matches(context: AssetExecutionContext, project_run: ProjectRun, so
         entries = [entry for entry in entries if any(key in entry[2] for key in entry[1].values())]
         leads = {t["task_key"]: [index for index, (_item, keys, judgments, _provable) in enumerate(entries)
                                  if judgments.get(keys[str(t["task_id"])], {}).get("matched")] for t in project_tasks}
-        expected = {task_key for task_key, found in leads.items() if found}
+        # Look twice at what the first pass linked and at every task that nothing has proven yet.
+        proven = {key[3] for stored in (cached_by_project[project_pk], commit_cached_by_project[project_pk])
+                  for key, judgment in stored.items() if judgment["confidence"] == "high"}
+        expected = {t["task_key"] for t in project_tasks if leads[t["task_key"]] or task_sha256(t) not in proven}
         items = [entry[0] for entry in entries]
         vectors = vectors_for([*(text for item in items for text in retrieval.evidence_pieces(item)),
                                *map(retrieval.query_text, [*project_tasks, *lessons])], stats, warnings_out,

@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { percent, shortDate } from '../../format'
+import { hasProgressList } from './progress-list'
 
 type Band = 'on_track' | 'at_risk' | 'off_track'
 
@@ -95,6 +96,7 @@ const REASONS: Record<string, string> = {
   too_few_reviews: 'Too few reviews to judge',
   too_few_merged_prs: 'Too few merged PRs to judge',
   small_team: 'Team too small to judge',
+  no_progress_list: 'This project is not tracked against a SOW',
 }
 
 /** Reasons arrive as snake_case keys or as full sentences. */
@@ -178,6 +180,7 @@ function healthLabel(health: ProjectHealthData) {
     const reasons = new Set(health.dimensions.map((dimension) => dimension.missingReason))
     if (reasons.has('no_repository')) return 'No Gitea repository linked'
     if (reasons.has('no_sow')) return 'No SOW yet'
+    if (!hasProgressList(health)) return 'No progress list'
   }
   return STATUS_LABELS[health.status] ?? health.status
 }
@@ -197,7 +200,7 @@ export function HealthTile({ health }: { health: ProjectHealthData }) {
               <span style={{ width: `${Math.round(health.coverage * 100)}%` }} />
             </span>
           </div>
-          {health.status === 'insufficient_data' && (
+          {health.status === 'insufficient_data' && hasProgressList(health) && (
             <p className="health-hint">A score appears when at least 60% of the rubric has data.</p>
           )}
         </div>

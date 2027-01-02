@@ -1,0 +1,20 @@
+# Switches for single projects. A project that is not listed here gets the defaults, so a new
+# project needs no entry.
+#
+# The key is the project's People Portal / Authentik group name (its Gitea org name).
+#
+# in_horizon (default true): false leaves the project out completely. Horizon collects nothing for
+#   it, makes no model calls for it, and does not show it or rank its members. Members who are also
+#   on another project are still ranked there.
+# progress_list (default true): false for a project that does not work from a SOW. Horizon ignores
+#   any SOW uploaded for it, makes no SOW model calls, and does not ask for one. Everything else,
+#   including ranking, stays on.
+#
+# A change takes effect on the next pipeline run, in both directions. Nothing is deleted.
+projects:
+  EnosysFALL2026:  # no repository on the club's Gitea
+    in_horizon: false
+  StructoraFALL2026:  # no repository on the club's Gitea
+    in_horizon: false
+  IonQFALL2026:  # research project with its own process, no SOW
+    progress_list: false

@@ -216,7 +216,8 @@
   background: var(--surface-hover);
 }
 .status-no_code,
-.status-no_sow {
+.status-no_sow,
+.status-no_progress_list {
   color: var(--text-muted);
   background: transparent;
   border-style: dashed;

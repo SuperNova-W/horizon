@@ -92,6 +92,8 @@ class Client:
         payload = json.loads(kwargs["messages"][0]["content"])
         if kwargs["tools"][0]["name"] == "sow_proof":
             return self._prove(payload)
+        if kwargs["tools"][0]["name"] == "project_note":  # no note: these tests are about matching
+            return SimpleNamespace(stop_reason="tool_use", content=[], model=self.answered_model)
         self.calls.append(payload)
         step = self.script.pop(0) if self.script else "answer"
         if isinstance(step, Exception):

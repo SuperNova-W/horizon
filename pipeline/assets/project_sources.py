@@ -24,6 +24,7 @@ from dagster import (
 from ..config import get_pipeline_settings
 from ..monitoring import SOURCE_RETRY_POLICY
 from ..identity import resolve_gitea_login
+from ..project_settings import leave_out, load_project_settings
 from ..project_sources import (
     ProjectRepositoryRow,
     ProjectSources,
@@ -64,7 +65,8 @@ def _season(config: ProjectSourcesConfig) -> tuple[str, int]:
     tags={"spec": "T1.1"},
     description=(
         "T1.1: every semester project and its members with roles from People "
-        "Portal's T3.1 API; malformed projects or members fail the source run."
+        "Portal's T3.1 API; malformed projects or members fail the source run. Projects switched "
+        "off in pipeline/project_settings.yaml are stored as archived, which every later stage skips."
     ),
     metadata={"endpoint": "GET /api/horizon/projects", "tables": "projects, project_members"},
 )
@@ -76,12 +78,16 @@ def peopleportal_projects(
     context.add_output_metadata({"dagster_run_id": context.run.run_id})
     season_type, season_year = _season(config)
     sources = peopleportal.get_projects(season_type, season_year)
+    settings = load_project_settings()
+    left_out = sorted(p.name for p in sources.projects if not settings.in_horizon(p.name))
+    sources = replace(sources, projects=leave_out(sources.projects, settings))
     context.add_output_metadata(
         {
             "season": MetadataValue.text(f"{season_type} {season_year}"),
             "dagster_run_id": MetadataValue.text(context.run_id),
             "projects": MetadataValue.int(len(sources.projects)),
             "archived_projects": MetadataValue.int(sum(p.archived for p in sources.projects)),
+            "left_out_by_settings": MetadataValue.json(left_out),
             "members": MetadataValue.int(len(sources.members)),
             "role_mapping_version": MetadataValue.text(sources.role_mapping_version),
         }

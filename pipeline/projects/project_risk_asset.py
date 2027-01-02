@@ -6,6 +6,7 @@ from dagster import (AssetCheckExecutionContext, AssetCheckResult, AssetIn, Asse
                      AssetExecutionContext, Failure, MetadataValue, asset, asset_check)
 from psycopg.types.json import Jsonb
 
+from ..project_settings import projects_without_progress_list
 from ..storage import PostgresResource
 from .analysis_contracts import ProjectRiskSnapshot, canonical_json, canonical_sha256, risk_rows_digest
 from .assets import ProjectRun, _selected_tasks
@@ -188,6 +189,7 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
             WHERE season_type=%s AND season_year=%s AND is_current AND uploaded_at<=%s""",
             (project_run.season_type,project_run.season_year,project_run.as_of)).fetchall()
         has_sow_by_project = {row[0] for row in sow_rows}
+        no_list = projects_without_progress_list(connection,project_run.season_type,project_run.season_year)
         tasks_by_project = {pk:[] for pk in project_pks}
         for task in tasks:
             tasks_by_project[task["project_pk"]].append({**task,**statuses[str(task["task_id"])],"today":today})
@@ -221,7 +223,7 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
             bus=project_metric.get((metric_week,"bus_factor_50")) if metric_week else None
             identity=project_metric.get((metric_week,"unresolved_identity_share")) if metric_week else None
             flags=calculate_flags(as_of=project_run.as_of,window_start=start,
-                has_sow=(pk in has_sow_by_project) if source_proof else None,due_count=due_count,
+                has_sow=(pk in has_sow_by_project) if source_proof and pk not in no_list else None,due_count=due_count,
                 overdue_count=overdue_count,merged_at=merged_values,last_two_complete_review_medians=last_two,
                 bus_factor_50=bus,team_size_engineering=int(roster.get(pk,0)),
                 unresolved_identity_share=identity,deadline_overdue_count=deadline_overdue_count,

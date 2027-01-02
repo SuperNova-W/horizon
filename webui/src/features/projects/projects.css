@@ -66,6 +66,10 @@
     grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
   }
 
+  .published-project-detail.no-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .project-rail {
     position: sticky;
     top: 1rem;

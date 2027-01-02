@@ -4,6 +4,7 @@ const missingReasons: Record<string, string> = {
   no_commits: 'No eligible commits were recorded.',
   no_pull_requests: 'No eligible pull requests were recorded.',
   no_sow: 'The project has no published statement of work.',
+  no_progress_list: 'This project is not tracked against a SOW.',
   no_due_tasks: 'No tasks were due in this reporting period.',
   no_peer_ratings: 'No eligible peer ratings were recorded.',
   no_ratings: 'No eligible ratings were recorded.',

@@ -34,19 +34,19 @@ def _insert_project(url):
     with psycopg.connect(url) as connection:
         connection.execute("""INSERT INTO horizon_gt_features.projects
             (project_pk,season_type,season_year,name,gitea_org,friendly_name,window_start,window_end,
-             archived,retrieved_at) VALUES ('p1','FALL',2026,'IonQFALL2026','IonQFALL2026','IonQ',
+             archived,retrieved_at) VALUES ('p1','FALL',2026,'AtlasFALL2026','AtlasFALL2026','Atlas',
              '2026-09-01','2026-12-15',FALSE,now())""")
 
 
 def test_upload_and_authentik_client_round_trip(empty_database, tmp_path):
-    source = tmp_path / "IonQ.pdf"
+    source = tmp_path / "Atlas.pdf"
     source.write_bytes(b"%PDF-1.4 synthetic fixture")
     mapping = tmp_path / "sow_map.json"
-    mapping.write_text(json.dumps({"IonQFALL2026": source.name}))
-    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["IonQFALL2026: inserted"]
-    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["IonQFALL2026: unchanged"]
+    mapping.write_text(json.dumps({"AtlasFALL2026": source.name}))
+    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["AtlasFALL2026: inserted"]
+    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["AtlasFALL2026: unchanged"]
     source.write_bytes(b"%PDF-1.4 changed synthetic fixture")
-    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["IonQFALL2026: replaced"]
+    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["AtlasFALL2026: replaced"]
 
     # get_sows maps Gitea orgs to projects through the persisted season roster.
     _insert_project(empty_database)
@@ -57,7 +57,7 @@ def test_upload_and_authentik_client_round_trip(empty_database, tmp_path):
                         "content_type", "sha256", "size_bytes", "uploaded_by", "uploaded_at", "download_url"}
     assert row["project_pk"] == "p1"
     assert row["uploaded_by"] == "sow-database-import"
-    assert row["download_url"] == "https://sow-database.invalid/FALL/2026/IonQFALL2026/IonQ.pdf"
+    assert row["download_url"] == "https://sow-database.invalid/FALL/2026/AtlasFALL2026/Atlas.pdf"
     assert client.download_sow(row["download_url"]) == b"%PDF-1.4 changed synthetic fixture"
 
 
@@ -92,10 +92,10 @@ def test_database_sow_source_survives_a_second_pool_run(empty_database, tmp_path
     from pipeline.projects.assets import sow_documents
     from pipeline.storage import PostgresResource
 
-    source = tmp_path / "IonQ.pdf"
+    source = tmp_path / "Atlas.pdf"
     source.write_bytes(_blank_pdf(1))
     mapping = tmp_path / "sow_map.json"
-    mapping.write_text(json.dumps({"IonQFALL2026": source.name}))
+    mapping.write_text(json.dumps({"AtlasFALL2026": source.name}))
     upload(tmp_path, mapping, "FALL", 2026, empty_database)
     _insert_project(empty_database)
 
@@ -113,12 +113,12 @@ def test_database_sow_source_survives_a_second_pool_run(empty_database, tmp_path
                                 if event.event_type_value == "STEP_FAILURE"]
         with psycopg.connect(empty_database) as connection:
             return connection.execute("""SELECT uploaded_at FROM horizon_projects.sow_files
-                WHERE gitea_org='IonQFALL2026'""").fetchone()[0]
+                WHERE gitea_org='AtlasFALL2026'""").fetchone()[0]
 
     first = run()
     assert run() == first
     source.write_bytes(_blank_pdf(2))
-    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["IonQFALL2026: replaced"]
+    assert upload(tmp_path, mapping, "FALL", 2026, empty_database) == ["AtlasFALL2026: replaced"]
     run()
 
 
@@ -130,10 +130,10 @@ def test_a_semester_keeps_its_first_sow_breakdown_until_an_admin_accepts_a_revis
     from pipeline.storage import PostgresResource
     from scripts import sow_freeze
 
-    source = tmp_path / "IonQ.pdf"
+    source = tmp_path / "Atlas.pdf"
     source.write_bytes(_blank_pdf(1))
     mapping = tmp_path / "sow_map.json"
-    mapping.write_text(json.dumps({"IonQFALL2026": source.name}))
+    mapping.write_text(json.dumps({"AtlasFALL2026": source.name}))
     upload(tmp_path, mapping, "FALL", 2026, empty_database)
     _insert_project(empty_database)
 
@@ -174,7 +174,7 @@ def test_a_semester_keeps_its_first_sow_breakdown_until_an_admin_accepts_a_revis
         assert connection.execute("""SELECT count(*),bool_and(accepted_at IS NULL) FROM horizon_projects.sow_revisions
             WHERE project_pk='p1' AND held_sow_id=%s""", (first_id,)).fetchone() == (1, True)
         assert any("held" in line for line in sow_freeze.status(connection, "FALL", 2026))
-        assert sow_freeze.accept(connection, "FALL", 2026, "IonQFALL2026", "test") == 1
+        assert sow_freeze.accept(connection, "FALL", 2026, "AtlasFALL2026", "test") == 1
 
     # Accepted: the next pool run makes the revision current and marks it applied.
     new_id, new_sha = run()

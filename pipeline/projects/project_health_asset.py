@@ -4,6 +4,7 @@ import json
 from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetIn, AssetKey, AssetExecutionContext, Failure, MetadataValue, asset, asset_check
 from psycopg.types.json import Jsonb
 
+from ..project_settings import projects_without_progress_list
 from ..storage import PostgresResource
 from .analysis_contracts import ProjectRiskSnapshot, SowFindingsSnapshot, canonical_json, canonical_sha256
 from .assets import ProjectRun, _selected_tasks
@@ -152,6 +153,7 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             task_by_project.setdefault(pk,[]).append({"today":today,"due_date":due,"completion":completion,
                 "completion_value":float(value),"evidence_state":evidence,"override_done":override_done is True,
                 "due_date_source":date_source})
+        no_list=projects_without_progress_list(connection,run[0],run[1])
         no_sow_projects={pk for pk,state in findings.project_states.items() if state=="no_sow"}
         members={r[0] for r in connection.execute("SELECT DISTINCT project_pk FROM horizon_gt_features.project_members WHERE project_pk=ANY(%s)",([p[0] for p in projects],)).fetchall()} if projects else set()
         repo_rows=connection.execute("""SELECT project_pk,organization,repository FROM horizon_gt_features.project_repositories
@@ -162,7 +164,8 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
         for pk,start,end,_name in projects:
             project_metrics={(week,key):value for (p,week,key),(value,_) in by_metric.items() if p==pk}
             due_tasks=[{**t,"today":today} for t in task_by_project.get(pk,[])]
-            delivery=compute_delivery(tasks=due_tasks,has_sow=(pk not in no_sow_projects))
+            delivery=compute_delivery(tasks=due_tasks,has_sow=(pk not in no_sow_projects),
+                no_sow_reason="no_progress_list" if pk in no_list else "no_sow")
             f=trailing_window_inputs(window_weeks,lambda week,key,pk=pk:(
                 (by_metric[(pk,week,key)][0],metric_evidence.get((pk,week,key))) if (pk,week,key) in by_metric else None),
                 teaching_days=flow_teaching_days)
@@ -187,7 +190,8 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             current_n=risk_count(row[2] for row in flags if row[0]==pk)
             risk_dim=compute_risk(delta=(current_n-prev_count if prev_count is not None else None),
                 current_finding_rows_exist=pk not in no_sow_projects,previous_published_count_exists=prev_count is not None,
-                current_finding_state=findings.project_states[pk])
+                current_finding_state=findings.project_states[pk],
+                no_sow_reason="no_progress_list" if pk in no_list else "no_sow")
             dimensions=[delivery,flow,quality,ownership,risk_dim]
             combined=combine_dimensions(dimensions)
             output.append((pk,combined))

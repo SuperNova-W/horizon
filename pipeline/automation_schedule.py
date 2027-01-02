@@ -1,4 +1,4 @@
-"""Calendar gate for GitHub's daily tick; keep a four-day cadence across months."""
+"""Calendar gate for the nightly tick: a four-day cadence across months, and catch-up after a missed run."""
 from __future__ import annotations
 
 import argparse
@@ -19,17 +19,26 @@ def scheduled_date(now: datetime) -> date:
     return local.date() - timedelta(days=local.time() < RUN_TIME)
 
 
-def is_due(now: datetime) -> bool:
-    elapsed = (scheduled_date(now) - FIRST_RUN).days
-    return elapsed >= 0 and elapsed % 4 == 0
+def is_due(now: datetime, last_complete: date | None = None) -> bool:
+    """Due on every fourth day. With the date of the last complete run, also due on the nights after
+    a four-day date whose run failed or was skipped, until one completes."""
+    today = scheduled_date(now)
+    elapsed = (today - FIRST_RUN).days
+    if elapsed < 0:
+        return False
+    if last_complete is None:
+        return elapsed % 4 == 0
+    return last_complete < today - timedelta(days=elapsed % 4)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manual", action="store_true")
+    parser.add_argument("--last-complete", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help="Scheduled date of the last run that published.")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
-    due = args.manual or is_due(now)
+    due = args.manual or is_due(now, args.last_complete)
     output = f"due={str(due).lower()}\n"
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a", encoding="utf-8") as handle:

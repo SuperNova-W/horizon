@@ -178,6 +178,36 @@ def _replay_source_asset(url, run_id, rows, contents, year):
     return refs, portal, output_metadata
 
 
+def test_sows_of_projects_switched_off_never_enter_the_pipeline(monkeypatch):
+    """Left-out and no-progress-list projects lose their stored SOW too, and get it back when switched on."""
+    from pipeline import project_settings
+    url, year = os.environ["HORIZON_TEST_DATABASE_URL"], 2031
+    kept, out, research = (f"t53-{name}-{uuid4()}" for name in ("kept", "out", "research"))
+    for project_pk in (kept, out, research):
+        _seed_project(url, project_pk, project_pk, year)
+    content = {f"sow-{pk}": _pdf(pk) for pk in (kept, out, research)}
+    rows = [_metadata(f"sow-{pk}", pk, year, content[f"sow-{pk}"]) for pk in (kept, out, research)]
+
+    def fetch():
+        refs, portal, _ = _replay_source_asset(url, str(uuid4()), rows, content, year)
+        with psycopg.connect(url) as connection:
+            current = {row[0] for row in connection.execute("""SELECT project_pk FROM horizon_projects.sow_documents
+                WHERE season_year=%s AND is_current""", (year,)).fetchall()}
+        assert {ref.project_pk for ref in refs} == current and len(portal.download_urls) == len(current)
+        return current
+
+    assert fetch() == {kept, out, research}
+    with psycopg.connect(url) as connection:
+        connection.execute("UPDATE horizon_gt_features.projects SET archived=TRUE WHERE project_pk=%s", (out,))
+    monkeypatch.setattr(project_settings, "load_project_settings",
+                        lambda: project_settings.ProjectSettings(no_progress_list=frozenset({research})))
+    assert fetch() == {kept}
+    with psycopg.connect(url) as connection:
+        connection.execute("UPDATE horizon_gt_features.projects SET archived=FALSE WHERE project_pk=%s", (out,))
+    monkeypatch.undo()
+    assert fetch() == {kept, out, research}
+
+
 def test_registered_assets_source_proof_replacement_history_cache_failure_isolation_and_empty_export():
     url = os.environ["HORIZON_TEST_DATABASE_URL"]
     year = 2026

@@ -10,7 +10,8 @@ status. It points at evidence, and code derives the status from merged work.
    - **Background:** the parts of the project's own README and docs that explain its vocabulary.
    - **Examples:** corrections people made to similar tasks, in any project or semester.
 3. **Proof.** A second call must quote what proves each task, and code checks the quote is in the evidence.
-   Background and examples are never evidence.
+   Background and examples are never evidence. A task that nothing has proven yet is then asked about once
+   more on its own.
 4. **Status.** A proven link to merged work makes a task done.
 
 Judgments are stored by content. A README edit or a new example shapes later judgments and does not change
@@ -18,9 +19,22 @@ stored ones.
 
 ## A new project
 
-Nothing to set up. The nightly pool stage reads the repository's documents, and the signals stage embeds
-new text. A note in `pipeline/projects/prompts/projects/<season>-<year>/<project>.md` is optional; use it
-for vocabulary the repository does not explain. Never put pull request numbers or answers in one.
+Nothing to set up: upload the SOW. The nightly pool stage reads the repository's documents, and the signals
+stage embeds new text and drafts a short glossary of the team's vocabulary (`auto_note.py`) from those
+documents and the titles of its work. Code drops any term that is not in the repository and anything that
+reads like a verdict, and a changed draft never changes a stored judgment.
+
+A hand-written note in `pipeline/projects/prompts/projects/<season>-<year>/<project>.md` replaces the draft.
+It is optional. Never put pull request numbers or answers in one.
+
+**What to expect.** On 2027-01-01 the five fall 2026 projects were judged from scratch as if they were new,
+without their hand-written notes. 63 of 70 tasks got the same answer as with the notes, up from 58 before the
+glossary and the single-task second look. All 7 differences showed too little credit, never too much. Two such
+runs can still differ by a task or two. With another project's repository attached, 4 of 28 tasks were
+credited, all generic ones such as forming a team or writing documentation.
+
+A project that does not follow a SOW, or that should not be in Horizon, has a switch: see
+[Leaving a project out](scheduled-pipeline.md#leaving-a-project-out).
 
 ## Teaching it
 
