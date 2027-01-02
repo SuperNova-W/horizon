@@ -580,6 +580,13 @@ CREATE TABLE IF NOT EXISTS horizon_gt_features.git_commits (
 );
 CREATE INDEX IF NOT EXISTS git_commits_member_idx
     ON horizon_gt_features.git_commits (authentik_user_pk, authored_at);
+-- Text documents (README, docs) on the default branch, as of the last pool run. Private: they are
+-- background for SOW matching prompts and are never published.
+CREATE TABLE IF NOT EXISTS horizon_gt_features.repository_documents (
+    organization TEXT NOT NULL, repository TEXT NOT NULL, path TEXT NOT NULL,
+    content TEXT NOT NULL, run_id TEXT NOT NULL, retrieved_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization, repository, path)
+);
 CREATE TABLE IF NOT EXISTS horizon_gt_features.git_commit_coauthors (
     organization TEXT NOT NULL, repository TEXT NOT NULL, commit_sha TEXT NOT NULL,
     coauthor_name TEXT NOT NULL, coauthor_email TEXT NOT NULL, authentik_user_pk TEXT,
@@ -1091,6 +1098,15 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_match_judgments (
         OR (NOT matched AND confidence IS NULL AND reason IS NULL))
 );
 
+-- Embeddings for retrieval in SOW matching, cached by the exact text that was embedded.
+CREATE TABLE IF NOT EXISTS horizon_projects.text_embeddings (
+    content_sha256 TEXT NOT NULL,
+    model TEXT NOT NULL,
+    embedding REAL[] NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (content_sha256, model)
+);
+
 -- T5.9 private, reviewable model suggestions. There are deliberately no rows
 -- for a valid zero-findings result or a proven no-SOW project; completion is
 -- recorded per project in project_runs.findings_manifest instead.
@@ -1123,6 +1139,9 @@ CREATE TABLE IF NOT EXISTS horizon_projects.sow_task_overrides (
     set_by_pk TEXT NOT NULL,
     set_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- FALSE when the work happened outside the repository: the answer holds for its own task, but it is not
+-- shown to the model as an example, because it would teach crediting work without evidence.
+ALTER TABLE horizon_projects.sow_task_overrides ADD COLUMN IF NOT EXISTS is_example BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS sow_task_overrides_latest_idx
     ON horizon_projects.sow_task_overrides (task_id,set_at DESC,override_id DESC);
 

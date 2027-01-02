@@ -131,6 +131,12 @@ class PipelineSettings(BaseSettings):
         description=("Comma-separated Gemini models tried in order when the main model stays "
                      "overloaded or its quota is spent. Results record the model that answered."),
     )
+    gemini_embedding_model: str = Field(
+        default="gemini-embedding-2",
+        validation_alias=AliasChoices("HORIZON_GEMINI_EMBEDDING_MODEL"),
+        description=("Gemini model that embeds text for retrieval in SOW matching. Empty turns embeddings "
+                     "off, and keywords rank alone."),
+    )
     blame_line_retention_runs: int = Field(
         default=1,
         ge=1,

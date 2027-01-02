@@ -17,15 +17,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..llm import thinking
+from ..llm import output_budget, thinking
+from . import proof
+from .project_prompts import with_project_prompt
 from .sow_matching import content_sha256, task_model_input, task_sha256
 
-PROMPT_VERSION = "sow-commit-match-v1"
-PROMPT_FILE = Path(__file__).parent / "prompts" / "sow_commit_match_v1.md"
+PROMPT_VERSION = "sow-commit-match-v2"  # v2 (2026-12-30): see sow-match-v3
+PROMPT_FILE = Path(__file__).parent / "prompts" / "sow_commit_match_v2.md"
 EVIDENCE_COMMIT = "commit"
 MAX_COMMIT_BATCH = 200
 MAX_TOKENS = 16384
 _PR_REFERENCE = re.compile(r"#(\d+)")
+# A commit this small, or one that only changes tooling or formatting, cannot prove a task on its own.
+MIN_PROOF_LINES = 40
+_NOT_PROOF = re.compile(r"^(?:ci|style|chore|build|revert|reapply)\b", re.IGNORECASE)
 
 TOOL = {"name": "sow_commit_match", "description": "Match supplied tasks and direct commits",
         "input_schema": {"type": "object", "additionalProperties": False, "required": ["matches"],
@@ -49,9 +54,14 @@ class _Output(BaseModel):
     matches: list[_Match]
 
 
-def judgment_version() -> tuple[str, str]:
-    return PROMPT_VERSION, content_sha256({"prompt_version": PROMPT_VERSION, "prompt": PROMPT_FILE.read_text(),
-                                           "tool": TOOL})
+def judgment_version(project_note: str = "") -> tuple[str, str]:
+    return PROMPT_VERSION, content_sha256({"prompt_version": PROMPT_VERSION, "tool": TOOL,
+                                           "prompt": with_project_prompt(PROMPT_FILE.read_text(), project_note),
+                                           **proof.contract()})
+
+
+def can_prove(commit: dict[str, Any]) -> bool:
+    return (commit["lines_added"] or 0) >= MIN_PROOF_LINES and not _NOT_PROOF.match(commit["subject"] or "")
 
 
 def candidate_commits(connection, repositories: list[tuple[str, str]], start, end,
@@ -101,18 +111,20 @@ def batches(commits: list[dict[str, Any]], size: int = MAX_COMMIT_BATCH) -> list
 
 
 def call(client: Any, model: str, tasks: list[dict[str, Any]], commits: list[dict[str, Any]],
-         *, stop_reasons: list[str] | None = None, answered_models: list[str] | None = None) -> Any:
+         *, stop_reasons: list[str] | None = None, answered_models: list[str] | None = None,
+         project_note: str = "") -> Any:
     """One model call; ``None`` when the answer is missing or cut off at the output limit."""
     commit_input = [{"commit_id": f"C{index}", "repository": c["repository"], "subject": c["subject"],
                      "committed_on": c["committed_at"].date().isoformat(), "files_changed": c["files_changed"],
                      "lines_added": c["lines_added"], "lines_deleted": c["lines_deleted"]}
                     for index, c in enumerate(commits, 1)]
     response = client.messages.create(
-        model=model, max_tokens=MAX_TOKENS, system=PROMPT_FILE.read_text(), tools=[TOOL],
+        model=model, max_tokens=output_budget(client, MAX_TOKENS), tools=[TOOL],
+        system=with_project_prompt(PROMPT_FILE.read_text(), project_note),
         tool_choice={"type": "tool", "name": TOOL["name"]},
         messages=[{"role": "user", "content": json.dumps({"tasks": [task_model_input(t) for t in tasks],
                                                           "commits": commit_input})}],
-        **thinking(client, "low"))
+        **thinking(client, "high"))
     stop = str(getattr(response, "stop_reason", "") or "")
     if stop_reasons is not None:
         stop_reasons.append(stop)
@@ -140,10 +152,11 @@ def validate(raw: Any, tasks: list[dict[str, Any]], commits: list[dict[str, Any]
             warnings.append(f"commit batch {batch_index}: invalid task key or commit id dropped")
             continue
         key = (str(task["task_id"]), commit["organization"], commit["repository"], commit["sha"])
-        if key not in links or rank[match.confidence] > rank[links[key]["confidence"]]:
+        confidence = "medium" if match.confidence == "high" and not can_prove(commit) else match.confidence
+        if key not in links or rank[confidence] > rank[links[key]["confidence"]]:
             links[key] = {"task_id": key[0], "task_key": task["task_key"], "organization": key[1],
                           "repository": key[2], "commit_sha": key[3], "committed_at": commit["committed_at"],
-                          "confidence": match.confidence, "reason": match.reason.strip()[:1000]}
+                          "confidence": confidence, "reason": match.reason.strip()[:1000]}
     return [links[k] for k in sorted(links)], warnings
 
 

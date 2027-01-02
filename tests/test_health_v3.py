@@ -89,6 +89,18 @@ def test_prs_merged_is_paced_per_teaching_week():
     assert calendar["prs_merged"] == 2 and round(teaching["prs_merged"], 2) == 2.35
 
 
-def test_v3_is_current_and_earlier_rows_stay_valid():
-    assert RUBRIC_VERSION == "project-health-v3"
-    assert RUBRIC_VERSIONS == ("project-health-v1", "project-health-v2", "project-health-v3")
+def test_v4_is_current_and_earlier_rows_stay_valid():
+    assert RUBRIC_VERSION == "project-health-v4"
+    assert RUBRIC_VERSIONS == ("project-health-v1", "project-health-v2", "project-health-v3", "project-health-v4")
+
+
+def test_suggested_dates_are_never_past_due_gaps():
+    from datetime import date
+
+    from pipeline.health_rubric import compute_delivery
+    late = {"today": date(2026, 12, 30), "due_date": date(2026, 12, 4), "completion": "not_done", "evidence_state": "none"}
+    done = {**late, "completion": "done", "evidence_state": "supported"}
+    suggested = compute_delivery(tasks=[{**t, "due_date_source": "none"} for t in (done, late)], has_sow=True)
+    assert suggested["measures"][1]["skippedReason"] == "no_stated_deadlines" and suggested["score"] == 50
+    stated = compute_delivery(tasks=[{**done, "due_date_source": "none"}, {**late, "due_date_source": "stated"}], has_sow=True)
+    assert stated["measures"][1]["value"] == 1 and stated["score"] < 50

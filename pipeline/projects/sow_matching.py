@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -10,7 +11,10 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
-PROMPT_VERSION = "sow-match-v2"  # v2 (2026-12-03): asks for every contributing PR, not only proofs
+# v2 (2026-12-03): asks for every contributing PR, not only proofs.
+# v3 (2026-12-30): judges the outcome instead of the task's wording, says what counts as proof of
+# planning and of outside events, and takes a note per project.
+PROMPT_VERSION = "sow-match-v3"
 MAX_PR_BATCH = 150
 
 # Judgment cache: one stored answer per (prompt contract, task content, evidence content) pair.
@@ -70,6 +74,11 @@ def batches(items: list[Any], size: int = MAX_PR_BATCH) -> list[list[Any]]:
 
 def _repo_identity(reference: str, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
     matches = [p for p in candidates if reference in {p["repository"], f'{p["organization"]}/{p["repository"]}'}]
+    if not matches:
+        # Gemini sometimes runs JSON syntax into the name ("org/repo},{confidence:"). The name is still
+        # stated in full, so accept it when it can only mean one of the PRs with this number.
+        matches = [p for p in candidates
+                   if re.match(rf'(?:{re.escape(p["organization"])}/)?{re.escape(p["repository"])}(?![\w.-])', reference)]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -134,6 +143,19 @@ def validate_batch_output(raw: Any, tasks: list[dict[str, Any]], candidates: lis
         completion.append({"task_id": str(task["task_id"]), "completion": value,
                            "rationale": rationale[:1000]})
     return matches, completion, warnings
+
+
+def unresolved_pr_numbers(raw: Any, candidates: list[dict[str, Any]]) -> set[int]:
+    """PR numbers the model linked under a repository name that identifies no candidate.
+
+    The model did see a link there, so "not matched" must not be cached for these PRs.
+    """
+    try:
+        parsed = MatchOutput.model_validate(raw)
+    except ValidationError:
+        return set()
+    return {m.pr_number for m in parsed.matches
+            if _repo_identity(m.repository, [p for p in candidates if p["number"] == m.pr_number]) is None}
 
 
 def merge_matches(proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:

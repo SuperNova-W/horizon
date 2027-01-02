@@ -11,6 +11,21 @@ export const rankingStatus = {
   },
 }
 
+const unrankedReasons: Record<string, { label: string; reason: string }> = {
+  no_project_repositories: {
+    label: 'No code repository',
+    reason: 'This project has no code on the club Gitea, so there is nothing to compare.',
+  },
+  no_resolved_git_identity: {
+    label: 'No linked commits',
+    reason: 'No commits on this project are linked to this member. They may commit under another name or email.',
+  },
+}
+
+export function unrankedStatus(row: { status: keyof typeof rankingStatus; statusReason?: string | null }) {
+  return unrankedReasons[row.statusReason ?? ''] ?? rankingStatus[row.status]
+}
+
 /** Rankings are published on the club's (UMD) clock, so dates read the same for everyone. */
 const CLUB_TIME_ZONE = 'America/New_York'
 const clubDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: CLUB_TIME_ZONE })

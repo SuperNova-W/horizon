@@ -36,6 +36,10 @@ class Semester:
     def is_teaching_day(self, day: date) -> bool:
         return self.first_day <= day <= self.last_day and day.weekday() < 5 and not self.is_break(day)
 
+    def is_over(self, day: date) -> bool:
+        """After the last class projects are finished or handed over: nobody is left to act on a warning."""
+        return day > self.last_day
+
     def teaching_days(self, start: date | None = None, end: date | None = None) -> list[date]:
         first = max(self.first_day, start or self.first_day)
         last = min(self.last_day, end or self.last_day)

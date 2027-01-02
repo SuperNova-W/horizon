@@ -23,7 +23,7 @@ STATUS_LABEL = {"on_track": "On track", "at_risk": "At risk", "off_track": "Off 
 STATUS_RANK = {"off_track": 0, "at_risk": 1, "on_track": 2}
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 RISK_LABEL = {
-    "overdue_tasks": "overdue SOW tasks",
+    "overdue_tasks": "SOW tasks to confirm",
     "no_sow": "no statement of work uploaded",
     "no_recent_merges": "no recent merged PRs",
     "review_bottleneck": "slow first reviews",
@@ -218,8 +218,8 @@ def _task_changes(previous: tuple[TaskState, ...], current: tuple[TaskState, ...
                       else "No SOW tasks were finished.")),
         _row("tasks_newly_overdue", "delivery", "worsened" if overdue else "neutral", week, current=len(overdue),
              notable=bool(overdue), evidence=ids(overdue),
-             message=(f"{_plural(len(overdue), 'SOW task')} became overdue: {_titles(overdue)}." if overdue
-                      else "No SOW tasks became overdue.")),
+             message=(f"No finished work found by the planned date for {_plural(len(overdue), 'SOW task')}: "
+                      f"{_titles(overdue)}." if overdue else "No SOW tasks passed their planned date unconfirmed.")),
         _row("tasks_reopened", "delivery", "worsened" if reopened else "neutral", week, current=len(reopened),
              notable=bool(reopened), evidence=ids(reopened),
              message=(f"{_plural(len(reopened), 'SOW task')} no longer counted as done: {_titles(reopened)}."
@@ -292,8 +292,11 @@ def _activity_changes(metrics: dict[tuple[date, str], float | None], latest_week
 
 def compute_project_changes(*, current: ProjectState, baseline: Baseline | None, baseline_state: ProjectState | None,
                             run_week: date, latest_complete_week: date,
-                            metrics: dict[tuple[date, str], float | None]) -> list[dict]:
+                            metrics: dict[tuple[date, str], float | None],
+                            semester_over: bool = False) -> list[dict]:
     """All week-over-week comparisons for one project, ordered by display priority.
+
+    After the semester no risk flags are raised, so a missing flag says nothing: risks are not compared.
 
     ``baseline_state`` is this project's state in ``baseline``; None when the project is new
     or there is no baseline. Every returned row carries its ``baseline_run_id``.
@@ -312,7 +315,8 @@ def compute_project_changes(*, current: ProjectState, baseline: Baseline | None,
         if baseline_state.health is not None and current.health is not None:
             rows += _health_changes(baseline_state.health, current.health, run_week)
         rows += _task_changes(baseline_state.tasks, current.tasks, run_week)
-        rows += _risk_changes(baseline_state.flags, current.flags, run_week)
+        if not semester_over:
+            rows += _risk_changes(baseline_state.flags, current.flags, run_week)
     rows += _activity_changes(metrics, latest_complete_week)
     baseline_run_id = baseline.run_id if baseline is not None and baseline_state is not None else None
     for row in rows:

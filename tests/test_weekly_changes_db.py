@@ -92,7 +92,7 @@ def test_changes_compare_with_last_weeks_published_run_not_this_weeks(postgres):
     assert {r[3] for r in rows.values()} == {"run-last-week"}
     assert rows["health_status"][:3] == ("worsened", True, "Health moved from On track to At risk (score 82 to 64).")
     assert rows["tasks_completed"][2] == "Finished 1 SOW task: Login page."
-    assert rows["tasks_newly_overdue"][2] == "1 SOW task became overdue: API docs."
+    assert rows["tasks_newly_overdue"][2] == "No finished work found by the planned date for 1 SOW task: API docs."
     assert rows["risk_raised:review_bottleneck"][:2] == ("worsened", True)
     assert rows["activity:prs_merged"][2] == "PRs merged rose from 2 to 6 (week of Nov 23)."
     assert str(rows["activity:prs_merged"][4]) == "2026-11-23" and str(rows["health_status"][4]) == "2026-11-30"

@@ -440,4 +440,5 @@ def fill_portfolio(payload: dict[str, Any], tasks_totals: dict[str, int] | None 
     for name, template in zip(others, templates):
         changes.append(template.format(name))
     payload["changes"] = changes
+    payload["projectChanges"] = []  # the demo lines above replace the stored comparisons
     return payload

@@ -51,6 +51,7 @@ All settings live in `~/apps/horizon/pipeline.env` on the server, never in the r
 | `HORIZON_SEASON_TYPE`, `HORIZON_SEASON_YEAR` | `FALL`, `2026`; update both for the next semester |
 | `HORIZON_LLM_PROVIDER` | Signals: `gemini` or `anthropic` |
 | `GEMINI_API_KEY`, `HORIZON_GEMINI_MODEL`, `HORIZON_GEMINI_FALLBACK_MODELS` | Signals: used when the provider is `gemini` |
+| `HORIZON_GEMINI_EMBEDDING_MODEL` | Signals: retrieval in SOW matching; empty means keywords only |
 | `ANTHROPIC_API_KEY`, `HORIZON_ANTHROPIC_MODEL` | Signals: used when the provider is `anthropic` |
 | `HORIZON_POOL_MAX_AGE_HOURS` | `24`; maximum age of a complete pool accepted by signals |
 

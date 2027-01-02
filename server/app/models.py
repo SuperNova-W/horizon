@@ -53,6 +53,7 @@ class RankingRow(Model):
     ranked_in_group: int | None
     tenure_semesters: int
     bucket_scores: dict[str, float | None]
+    status_reason: str | None = None
 
 
 class Metadata(Model):

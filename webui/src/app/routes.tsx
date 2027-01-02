@@ -9,12 +9,11 @@ import {
   PortfolioInsights,
 } from '../features/portfolio/PortfolioPages'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { loadLeadMatching, loadMember, loadProject, loadRankings, loadShortlist } from './route-loaders'
+import { loadMember, loadProject, loadRankings, loadShortlist } from './route-loaders'
 
 const RankingsPage = lazy(() => loadRankings().then((module) => ({ default: module.RankingsPage })))
 const ShortlistPage = lazy(() => loadShortlist().then((module) => ({ default: module.ShortlistPage })))
 const ProjectPage = lazy(() => loadProject().then((module) => ({ default: module.ProjectPage })))
-const LeadMatchingPage = lazy(() => loadLeadMatching().then((module) => ({ default: module.LeadMatchingPage })))
 
 export interface HorizonRoute {
   path: string
@@ -52,7 +51,8 @@ export const horizonRoutes: readonly HorizonRoute[] = [
   // The projects list duplicated the dashboard and was removed (2026-12-25); old links land on the dashboard.
   { path: '/projects', title: 'Dashboard', element: <Navigate to="/dashboard" replace /> },
   { path: '/project-health', title: 'Projects', element: <PortfolioProjects /> },
-  { path: '/projects/lead-matching', preload: loadLeadMatching, title: 'Tech lead matching', element: <LeadMatchingPage />, navigation: { icon: UsersRound, description: 'Published file evidence matching' } },
+  // Tech lead matching was removed (2027-01-01); old links land on the dashboard.
+  { path: '/projects/lead-matching', title: 'Dashboard', element: <Navigate to="/dashboard" replace /> },
   {
     path: '/insights',
     title: 'Insights',

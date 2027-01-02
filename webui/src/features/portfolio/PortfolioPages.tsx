@@ -18,17 +18,11 @@ import { PortfolioPulse, PublicationStack } from './portfolio-icons'
 import { PortfolioContext, usePortfolio } from './context'
 import { SnapshotCalendar } from './SnapshotCalendar'
 import { datedSnapshots } from './snapshot-dates'
+import { StatusBadge } from './StatusBadge'
+import { statusLabels } from './status-labels'
+import { WeeklyChanges } from './WeeklyChanges'
 
-const labels = {
-  all: 'All',
-  attention: 'Needs Attention',
-  clear: 'Clear',
-  watch: 'Watch',
-  risk: 'At Risk',
-  insufficient: 'Insufficient Data',
-  no_code: 'No Code Yet',
-  no_sow: 'No SOW Yet',
-}
+const labels = { all: 'All', attention: 'Needs Attention', ...statusLabels }
 type Filter = keyof typeof labels
 const matches = (project: PortfolioProject, filter: string) =>
   filter === 'all' ||
@@ -42,10 +36,6 @@ function emptyChangesMessage(
   if (state === 'no_baseline')
     return 'This is the first published week, so there is nothing to compare with yet.'
   return 'Weekly changes appear after the next pipeline run publishes them.'
-}
-
-export function StatusBadge({ status }: { status: PortfolioStatus }) {
-  return <span className={`portfolio-status status-${status}`}>{labels[status]}</span>
 }
 
 export function SnapshotControl() {
@@ -371,15 +361,23 @@ export function PortfolioDashboard({
         title="What Changed This Week"
         icon={PublicationStack}
         className="portfolio-weekly"
-        description="Computed by the weekly pipeline: health, SOW tasks and risks against last week's published snapshot, and PR activity against the week before."
+        description="Each project compared with the last snapshot from an earlier week. Open a row for the details."
       >
-        <div className="weekly-changes">
-          {data?.changes.length ? (
-            data.changes.map((change) => <p key={change}>{change}</p>)
-          ) : (
-            <p>{emptyChangesMessage(data?.changesState)}</p>
-          )}
-        </div>
+        {data?.changesState === 'computed' && data.projectChanges?.length ? (
+          <WeeklyChanges
+            changes={data.projectChanges}
+            projects={projects}
+            linkTo={(project) => projectDetailLink(project, snapshotId)}
+          />
+        ) : data?.changes.length ? (
+          <ul className="change-lines">
+            {data.changes.map((change) => (
+              <li key={change}>{change}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="change-empty">{emptyChangesMessage(data?.changesState)}</p>
+        )}
       </Card>
     </>
   )

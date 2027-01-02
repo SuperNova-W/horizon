@@ -9,7 +9,7 @@ const severityOrder: Record<Severity, number> = { critical: 0, warning: 1, info:
 const severityLabel: Record<Severity, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }
 
 const flagTitles: Record<string, string> = {
-  overdue_tasks: 'Overdue tasks',
+  overdue_tasks: 'Tasks to confirm',
   no_sow: 'No statement of work',
   no_recent_merges: 'No recent merges',
   review_bottleneck: 'Slow first reviews',

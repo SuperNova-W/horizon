@@ -1,13 +1,13 @@
-"""Pure deterministic project-health calculations (current rubric: project-health-v3)."""
+"""Pure deterministic project-health calculations (current rubric: project-health-v4)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
 from math import isfinite
-from typing import Any
+from typing import Any, Iterable
 
-RUBRIC_VERSION = "project-health-v3"
+RUBRIC_VERSION = "project-health-v4"
 # v1 (2026-11-14): Flow and Quality read the last complete week.
 # v2 (2026-12-03): they read the trailing 4 complete weeks, so one quiet week (a break) does not
 # empty them; projects without repositories say so ("no_repository") instead of looking unmeasured.
@@ -15,7 +15,9 @@ RUBRIC_VERSION = "project-health-v3"
 # of jumping 100/50/0; a dimension is the mean of its scored measures instead of the worst one;
 # small samples are skipped instead of scored; PRs merged is per teaching week; activity measures
 # are skipped when their window falls mostly outside teaching days (breaks, finals, after classes).
-RUBRIC_VERSIONS = ("project-health-v1", "project-health-v2", "project-health-v3")
+# v4 (2026-12-31): a suggested date is a pace, not a deadline, so only tasks with a date the SOW
+# states can be a past-due gap. Unproven work still lowers the supported share.
+RUBRIC_VERSIONS = ("project-health-v1", "project-health-v2", "project-health-v3", "project-health-v4")
 TRAILING_WEEKS = 4
 WEIGHTS = {"delivery": 30, "flow": 20, "quality": 15, "ownership": 20, "risk": 15}
 MIN_COVERAGE = 0.60
@@ -42,6 +44,7 @@ MIN_ENGINEERS_FOR_ACTIVITY = 2
 # v3 calendar damping: an activity window needs at least this share of teaching weekdays.
 MIN_TEACHING_SHARE = 0.5
 QUIET_PERIOD_REASON = "outside_teaching_weeks"
+NO_STATED_DEADLINES_REASON = "no_stated_deadlines"
 
 
 def latest_complete_week_anchor(today: date) -> date:
@@ -185,11 +188,15 @@ def compute_delivery(*, tasks: list[dict[str, Any]], has_sow: bool) -> dict[str,
                     Measure("evidence_gap_past_due", "lower", None, skipped_reason=reason)]
         return _dimension("delivery", measures, reason)
     supported = sum(t.get("evidence_state") == "supported" or t.get("override_done") is True for t in due)
+    stated = [t for t in due if t.get("due_date_source") != "none"]
     gaps = sum(t.get("completion") != "done" and t.get("evidence_state") in {"uncertain", "none"}
-               for t in past)
+               for t in past if t.get("due_date_source") != "none")
     share = supported / len(due)
-    gap = gaps / len(due)
     supported_measure = _measure("supported_share", "higher", share, SUPPORTED_SHARE_BANDS)
+    if not stated:
+        return _dimension("delivery", [supported_measure,
+            Measure("evidence_gap_past_due", "lower", None, skipped_reason=NO_STATED_DEADLINES_REASON)])
+    gap = gaps / len(stated)
     # Same bands as v2 (including "3 or more gaps is off track"), scored continuously like the others.
     band, score = band_score(gap, "lower", (EVIDENCE_GAP_ON_TRACK_MAX, EVIDENCE_GAP_AT_RISK_MAX))
     if band == "at_risk" and gaps >= EVIDENCE_GAP_AT_RISK_MAX_COUNT:
@@ -272,6 +279,12 @@ def compute_ownership(*, top_owner_share: float | None, former_member_line_share
         active = _measure("active_engineer_share", "higher", active_engineers / team_size_engineering, ACTIVE_ENGINEER_SHARE_BANDS)
     reason = missing_reason or ("no_complete_ownership_source" if not complete_source else ("no_project_members" if not has_members else None))
     return _dimension("ownership", [top, _measure("former_member_line_share", "lower", former_member_line_share, FORMER_MEMBER_SHARE_BANDS), active], reason)
+
+
+def risk_count(severities: Iterable[str]) -> int:
+    """v4: rule-based flags only. The model may word the same gaps as two findings or three, and counting
+    its findings moved a project from 82 to 71 on identical work (2026-12-31)."""
+    return sum(severity in {"warning", "critical"} for severity in severities)
 
 
 def compute_risk(*, delta: int | None, current_finding_rows_exist: bool,

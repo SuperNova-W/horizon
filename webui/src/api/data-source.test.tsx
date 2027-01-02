@@ -8,7 +8,10 @@ import { rankingsOperation, runsOperation, semestersOperation } from './contract
 import { projectOperations } from './contracts/projects'
 import { memberOperation } from './contracts/member'
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
 
 describe('Horizon data sources', () => {
   it.each([
@@ -41,6 +44,8 @@ describe('Horizon data sources', () => {
   })
 
   it('populates the dashboard, preserves snapshot selection and dismisses the preview notice', async () => {
+    // Demo snapshots are dated back from today. Mid-month keeps two of them on one calendar page.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-18T12:00:00Z') })
     vi.stubEnv('VITE_HORIZON_DATA_SOURCE', 'mock')
     const client = await loadMockSource()
     const user = userEvent.setup()

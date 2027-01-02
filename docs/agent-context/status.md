@@ -10,6 +10,46 @@
 - **Known gap:** work committed before a repository moved to Gitea has no push record. In one project, about a quarter of the surviving code stays unlinked for that reason.
 - No schema change and no new setting. It takes effect at the next pool run after deploying.
 
+## SOW completion follows proof — 2026-12-31
+
+Finished projects read as "in trouble". The raw Gemini answers showed why: links changed from run to run on the same work, one project lost all 33 links to a garbled repository name, dates Horizon suggested were treated as deadlines, and winter break counted as inactivity.
+
+- **Matching prompts** `sow-match-v3` and `sow-commit-match-v2`: judge the outcome, not the wording; every link must rest on the evidence.
+- **Project notes** (`pipeline/projects/prompts/projects/<season>-<year>/<project>.md`): vocabulary, how work landed, and what is kept outside the repository. They must not contain PR numbers or verdicts. A first draft did, and the model credited another project's PR #39 with this project's work; a test now blocks that. Editing a note re-judges only its project.
+- **Proof check** (`pipeline/projects/proof.py`, `prompts/sow_proof_v1.md`): a second call asks, five tasks at a time, what proves each task. Code checks that every quote is really in the evidence. Only a proven link stays `high`, which is what makes a task done. This stopped bug fixes from counting as user testing.
+- **Signals:** risk rules `risk-v2` (no critical overdue flag from suggested dates, no inactivity flag during breaks), findings `sow-findings-v3` (missing evidence is something to confirm), rubric `project-health-v4` (only SOW-stated dates can be past-due gaps).
+- **Limits.** Work that leaves no trace in a repository (user testing, demos, papers) stays "not found" until a person confirms it. Two fresh judgments of the same work can still differ by one or two tasks; stored judgments do not change between runs.
+- **Quota.** A first run after a prompt change makes about 5 to 8 matching and proof calls per project with a statement of work, on top of the usual findings and ranking calls. The free tier allows 500 a day for `gemini-3.5-flash-lite`.
+
+## Matching retrieves evidence and learns from corrections — 2026-12-31
+
+- **Retrieval** (`pipeline/projects/retrieval.py`): the proof check now gets, for each task, the evidence, repository documents and past corrections that fit it best. Ranking combines keywords with Gemini embeddings. Vectors are plain arrays in Postgres, so no extension is needed. If embeddings fail, the run continues with keywords only. Retrieval suggests; it never hides something the first pass linked.
+- **Corrections** (`scripts/corrections.py`): a recorded answer overrides that task's status and becomes an example for similar tasks, in any project. Use `--outside` when the work left no trace in the repository, so it does not teach the model to credit missing evidence. See [`docs/sow-matching.md`](../sow-matching.md).
+- **Schema, additive:** `horizon_gt_features.repository_documents`, `horizon_projects.text_embeddings` and `sow_task_overrides.is_example`. Run `init-db.sh` when deploying. Documents are collected in the pool stage.
+- **Proof rules added:** when the strongest proof is still open, a merged helper beside it cannot make the task done. Any task the first pass linked gets a second look if it was not proven.
+- **After the semester.** Once the last day of classes has passed, runs raise no risk flags and write no findings, because nobody is left to act on them. The web app now says "Unconfirmed" and "Confirmed" instead of "Overdue" and "Complete": the number is the share of tasks with proof, not the state of the project. `corrections.py finish PROJECT` closes a delivered project in one step.
+- **Risk trend is stable.** Part of `project-health-v4`: it counts only rule-based flags, not the findings the model wrote. The same work had scored 82 and then 71 because the model split its findings differently.
+- **What was measured.** 60 tasks, compared with one reading of the repositories that no project lead has checked: 52 agreed without retrieval or notes, 53 with retrieval, 58 with retrieval and the project notes. Evidence from the wrong project was never credited.
+
+## Tech lead matching removed — 2027-01-01
+
+Yash decided to drop it. It only ever offered the top engineer of each project and recognized seven languages. The page, `POST /api/v1/lead-matching` and its model call are gone, so the API server needs no model key. Old links open the dashboard. The pipeline still stores `file_type_evidence` with each ranking row; no schema changed.
+
+## "What Changed This Week" shows one row per project — 2027-01-01
+
+- The dashboard card was a grid of sentences. It now has one row per project with health, SOW tasks confirmed and pull requests, before and after. Task names are inside the row. Projects that got worse come first.
+- `GET /api/v1/portfolio` has a new field, `projectChanges`, with every stored comparison by project. `changes` is unchanged; the demos still use it.
+- A note appears when the health rubric changed between the two snapshots, because some moves then come from the scoring.
+- Risks are no longer compared after the semester. Flags stop being raised then, and the card had called that "Risk cleared".
+
+## Unranked members say why — 2026-12-31
+
+54 of 96 members had "insufficient data", because people commit with personal emails, and two projects have no repository in Gitea. T1.3 above links the commits.
+
+- **Reasons:** the rankings API returns `statusReason`, and the web app shows "No code repository" or "No linked commits".
+- **Side effect:** health scores can move, because ownership is now measured on commits that had no owner before. One project's largest owner went from 6% to 80% of the code.
+- **Dropped connections** (`pipeline/safe_http.py`): a connection Gitea drops mid-reply is now retried like a timeout. It used to end the whole pool run.
+
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 
 - Yash decided that LLM signals and snapshots are generated only on the homelab. `.github/workflows/pipeline.yml` and `ci.yml` were deleted, so pull requests no longer run tests automatically. Run the commands in the README's Test section before merging.

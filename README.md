@@ -47,6 +47,7 @@ DAGSTER_HOME=$PWD/.dagster .venv/bin/dagster dev -m pipeline.definitions   # pip
 ```
 
 The pipeline runs on the homelab every four days; see [the schedule and settings](docs/scheduled-pipeline.md).
+How it decides that a task is done, and how to correct it: [SOW matching](docs/sow-matching.md).
 
 ## Test
 
@@ -70,7 +71,7 @@ Nothing here needs Nx.
 
 ## LLM provider
 
-Model calls (SOW breakdown, PR matching, findings, ranking explanations and lead matching) go
+Model calls (SOW breakdown, PR matching, findings and ranking explanations) go
 through `pipeline/llm.py`. `HORIZON_LLM_PROVIDER` picks the provider, and no code changes when it
 does:
 

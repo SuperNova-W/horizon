@@ -554,6 +554,22 @@ class PostgresResource(ConfigurableResource):
                 cursor.execute("UPDATE horizon_gt_features.git_commits SET on_default_branch=false WHERE organization=%s AND repository=%s AND last_seen_run_id<>%s", (organization,repository,run_id))
         return {"git_commits": len(rows), "git_commit_coauthors": expected_coauthors}
 
+    def write_repository_documents(self, run_id: str, organization: str, repository: str,
+                                   documents: Sequence[tuple[str, str]]) -> None:
+        """Replace one repository's documents. An unchanged document keeps its first retrieval time, so
+        an older snapshot can still use it."""
+        with self.connect() as connection:
+            connection.execute("""DELETE FROM horizon_gt_features.repository_documents
+                WHERE organization=%s AND repository=%s AND NOT path=ANY(%s)""",
+                (organization, repository, [path for path, _ in documents]))
+            for path, content in documents:
+                connection.execute("""INSERT INTO horizon_gt_features.repository_documents
+                    (organization,repository,path,content,run_id) VALUES (%s,%s,%s,%s,%s)
+                    ON CONFLICT (organization,repository,path) DO UPDATE
+                      SET content=EXCLUDED.content, run_id=EXCLUDED.run_id, retrieved_at=now()
+                    WHERE repository_documents.content IS DISTINCT FROM EXCLUDED.content""",
+                    (organization, repository, path, content, run_id))
+
     def write_file_ownership(
         self, run_id: str, rows: Sequence[FileOwnership]
     ) -> int:

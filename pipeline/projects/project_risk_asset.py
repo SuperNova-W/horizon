@@ -1,6 +1,6 @@
 """Registered, source scoped T5.8 risk producer and SQL reconciliation."""
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from dagster import (AssetCheckExecutionContext, AssetCheckResult, AssetIn, AssetKey,
                      AssetExecutionContext, Failure, MetadataValue, asset, asset_check)
@@ -11,7 +11,9 @@ from .analysis_contracts import ProjectRiskSnapshot, canonical_json, canonical_s
 from .assets import ProjectRun, _selected_tasks
 from .read_models import ProjectDetailDocument
 from .activity import freeze_project_activity
-from .risk import RULES_VERSION, calculate_flags, latest_complete_review_medians, local_today
+from ..academic_calendar import semester as academic_semester
+from ..health_rubric import quiet_period_reason
+from .risk import RISK_RULES, RULES_VERSION, calculate_flags, latest_complete_review_medians, local_today
 from .sow_breakdown import PROMPT_VERSION as SOW_BREAKDOWN_PROMPT_VERSION
 from .run_metrics import FLOW_METRIC_KEYS, REVIEW_METRIC_KEYS, weeks_for
 from .metrics_ownership import OWNERSHIP_METRIC_KEYS, _week_start
@@ -192,11 +194,19 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
         roster = dict(connection.execute("""SELECT project_pk,count(*) FROM horizon_gt_features.project_members
             WHERE project_pk=ANY(%s) AND roles && ARRAY['engineer','tech_lead']::text[] GROUP BY project_pk""",
             (list(project_pks),)).fetchall()) if project_pks else {}
+        stated_dates={str(r[0]) for r in connection.execute("""SELECT task_id FROM horizon_projects.sow_tasks
+            WHERE task_id=ANY(%s) AND due_date_source<>'none'""",([t["task_id"] for t in tasks],)).fetchall()} if tasks else set()
+        term=academic_semester(project_run.season_type,project_run.season_year)
+        semester_over=term is not None and term.is_over(today)
+        quiet_period=quiet_period_reason(term,
+            today-timedelta(days=RISK_RULES["no_recent_merges_days"]-1),today) is not None
         for pk,start,end in projects:
             task_rows=tasks_by_project[pk]
             due_count=sum(t.get("due_date") is not None and t["due_date"]<today for t in task_rows)
             overdue_count=sum(t.get("due_date") is not None and t["due_date"]<today and
                               t["timeline_status"]=="overdue" for t in task_rows)
+            deadline_overdue_count=sum(t.get("due_date") is not None and t["due_date"]<today and
+                              t["timeline_status"]=="overdue" and str(t["task_id"]) in stated_dates for t in task_rows)
             project_metric=grouped_metrics.get(pk,{})
             # A week is eligible only once its Sunday has passed. On Sunday,
             # the current week is still in progress and must not enter this rule.
@@ -214,7 +224,8 @@ def project_risk_flags(context: AssetExecutionContext, project_run: ProjectRun,
                 has_sow=(pk in has_sow_by_project) if source_proof else None,due_count=due_count,
                 overdue_count=overdue_count,merged_at=merged_values,last_two_complete_review_medians=last_two,
                 bus_factor_50=bus,team_size_engineering=int(roster.get(pk,0)),
-                unresolved_identity_share=identity)
+                unresolved_identity_share=identity,deadline_overdue_count=deadline_overdue_count,
+                quiet_period=quiet_period,semester_over=semester_over)
             for flag in flags:
                 rows_out.append({"project_pk":pk,**flag})
         analysis_input={"run_id":project_run.run_id,"season_type":project_run.season_type,

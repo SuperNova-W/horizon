@@ -28,7 +28,7 @@ import {
   bucketShortLabels,
   clubDate,
   clubDateTime,
-  rankingStatus,
+  unrankedStatus,
   runLabels,
   scoreTone,
   wholeScore,
@@ -154,9 +154,9 @@ function columns(
             <span
               className="ranking-badge"
               data-status={row.status}
-              title={rankingStatus[row.status].reason}
+              title={unrankedStatus(row).reason}
             >
-              {rankingStatus[row.status].label}
+              {unrankedStatus(row).label}
             </span>
           )}
           <small title="Share of the rubric that has data for this member">

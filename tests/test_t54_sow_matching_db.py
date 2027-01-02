@@ -18,6 +18,7 @@ from pipeline.assets.persistence import feature_store_schema
 from pipeline.database_target_guard import validate_local_test_database
 from pipeline.projects.assets import (ProjectRun, _selected_tasks, project_run, sow_documents, sow_tasks,
                                       sow_task_matches, sow_task_status)
+from pipeline.projects.retrieval import load_lessons
 from pipeline.projects.sow_breakdown import PROMPT_VERSION
 from pipeline.storage import PostgresResource
 
@@ -45,12 +46,25 @@ class _Portal:
         return self.content
 
 
+def _agree(kwargs, high):
+    """A proof answer that agrees with the matching stub: ``high`` is its confident (task key, PR number) pairs."""
+    payload = json.loads(kwargs["messages"][0]["content"])
+    def verdict(task):
+        proofs = [{"item": e["item"], "quote": e["title"], "reason": f"PR {e['number']} implements {task['task_key']}."}
+                  for e in payload["evidence"] if (task["task_key"], e.get("number")) in high]
+        return {"task_key": task["task_key"], "verdict": "proven" if proofs else "partly", "proofs": proofs}
+    return SimpleNamespace(content=[SimpleNamespace(type="tool_use", name="sow_proof",
+        input={"verdicts": [verdict(t) for t in payload["tasks"]]})])
+
+
 class _Messages:
     def __init__(self, number, repo, confidence="high"):
         self.number, self.repo, self.calls, self.confidence = number, repo, [], confidence
     def create(self, **kwargs):
-        self.calls.append(kwargs)
         name = kwargs["tools"][0]["name"]
+        if name == "sow_proof":
+            return _agree(kwargs, {("API-1", self.number)} if self.confidence == "high" else set())
+        self.calls.append(kwargs)
         if name == "sow_breakdown":
             citation="Section API: deliver dashboard @alex."
             assignment={"user_pk":None,"username":"alex","source_text":citation,"source_ref":"Section API"}
@@ -373,6 +387,8 @@ class _LinkMessages(_Messages):
         self.links = links
 
     def create(self, **kwargs):
+        if kwargs["tools"][0]["name"] == "sow_proof":
+            return _agree(kwargs, {(key, n) for n, (key, confidence) in self.links.items() if confidence == "high"})
         if kwargs["tools"][0]["name"] != "sow_match":
             return super().create(**kwargs)
         self.calls.append(kwargs)
@@ -453,7 +469,7 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
     event = next(e for e in second.get_asset_materialization_events()
                  if e.asset_key.to_user_string() == "horizon_projects/sow_task_matches")
     metadata = event.event_specific_data.materialization.metadata
-    assert metadata["model_calls"].value == 1 and metadata["judged_prs"].value == 3
+    assert metadata["model_calls"].value == 3 and metadata["judged_prs"].value == 3  # matching, proof, second look
     assert metadata["judged_pairs"].value == 6 and metadata["cached_pairs"].value == 302 - 2
     with psycopg.connect(url) as conn:
         answered = conn.execute("""SELECT judged_run_id,answered_model,requested_model,count(*)
@@ -465,3 +481,39 @@ def test_weekly_rerun_judges_only_new_or_changed_prs_and_merges_complete_tasks()
     # Inputs unchanged since the second run: no call, identical links.
     third, shown, third_rows, status = weekly(as_of + timedelta(days=2, hours=1))
     assert shown == [] and third_rows == second_rows and status == {"API-1": "done", "DOC-2": "done"}
+
+    # A person's answer: listed by project, taught to later runs, and scored against Horizon's own answer.
+    from scripts import corrections
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE horizon_projects.project_runs SET status='published' WHERE run_id=%s", (first.run_id,))
+        conn.execute("DELETE FROM horizon_projects.project_runs WHERE run_id<>%s AND status='published' AND as_of>%s",
+                     (first.run_id, as_of))
+        answers = {r["task_key"]: r["horizon"] for r in corrections.tasks(conn, org)}
+        # #84 merged after the first run, so its own answer for that run stays "partial".
+        assert answers == {"API-1": "done", "DOC-2": "partial"}
+        with pytest.raises(ValueError, match="No single task"):
+            corrections.record(conn, org, "NOPE", "done", "a reason with words", "yash")
+        with pytest.raises(ValueError, match="reason"):
+            corrections.record(conn, org, "DOC-2", "done", "yes", "yash")
+        assert corrections.record(conn, org, "doc-2", "done", "The guide was handed over as a PDF.", "yash").endswith("partial -> done")
+        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        assert [entry["reason"] for entry in load_lessons(conn, now) if entry["title"] == "Write dashboard guide"
+                and "PDF" in entry["reason"]] == ["The guide was handed over as a PDF."]
+        assert not [entry for entry in load_lessons(conn, as_of) if "PDF" in entry["reason"]]  # not known back then
+        assert corrections.score(corrections.tasks(conn, org))[-1] == "All projects: 0 of 1 right (0%)"
+        with conn.transaction(force_rollback=True):
+            corrections.record(conn, org, "write dashboard guide", "done", "The guide was presented in person only.", "yash", outside=True)
+            later = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+            assert not [entry for entry in load_lessons(conn, later) if entry["title"] == "Write dashboard guide"
+                        and ("PDF" in entry["reason"] or "person only" in entry["reason"])]
+            assert "Nobody" in corrections.score(corrections.tasks(conn, org))[0]
+        with conn.transaction(force_rollback=True):  # one answer closes a delivered project, keeping earlier answers
+            conn.execute("DELETE FROM horizon_projects.sow_task_overrides WHERE reason LIKE '%as a PDF%'")
+            assert len(corrections.finish(conn, org, "Delivered and accepted by the sponsor.", "yash")) == 1
+            assert {r["task_key"]: r["person"] for r in corrections.tasks(conn, org)} == {"API-1": None, "DOC-2": "done"}
+            assert corrections.finish(conn, org, "Delivered and accepted by the sponsor.", "yash") == []
+        assert corrections.rejudge(conn, org) > 0
+        left = conn.execute("""SELECT count(*) FROM horizon_projects.sow_match_judgments WHERE evidence_id LIKE %s AND matched""",
+                            (f"{org}/{repo}#%",)).fetchone()[0]
+        assert left == 2  # both API-1 judgments (before and after #83 changed) are kept
+        conn.rollback()

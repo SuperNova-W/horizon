@@ -332,14 +332,14 @@ describe('SOW timeline', () => {
     ])
     expect(screen.getByText('Done').closest('li')).toHaveClass('sow-task-done')
     expect(screen.getByText('In progress').closest('li')).toHaveClass('sow-task-in_progress')
-    expect(screen.getByText('Overdue').closest('li')).toHaveClass('sow-task-overdue')
+    expect(screen.getByText('Unconfirmed').closest('li')).toHaveClass('sow-task-overdue')
     expect(screen.getAllByText('Not started')[0]?.closest('li')).toHaveClass('sow-task-not_started')
     expect(screen.getAllByText('No date', { exact: false })).toHaveLength(2)
     expect(screen.getByRole('progressbar', { name: 'SOW completion' })).toHaveAttribute(
       'max',
       '1',
     )
-    expect(screen.getByText('50% complete · 1 / 4 done · 1 overdue')).toBeInTheDocument()
+    expect(screen.getByText('50% confirmed · 1 / 4 done · 1 unconfirmed')).toBeInTheDocument()
   })
 
   it.each([

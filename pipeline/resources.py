@@ -114,9 +114,10 @@ class SowBreakdownClient(ConfigurableResource):
 
     api_key: str | None = None
     model_name: str = "claude-sonnet-5-5"
-    timeout_seconds: float = 90.0
+    timeout_seconds: float = 180.0  # matching thinks at a high level; 90 s cut long answers off
     provider: str = "anthropic"
     fallback_models: str = ""
+    embedding_model: str = ""  # empty: retrieval ranks by keywords alone
 
     def llm(self):
         from .llm import LLMConfig, _split_models
@@ -1733,7 +1734,8 @@ def _llm_resource(resolved: PipelineSettings) -> SowBreakdownClient:
 
     config = llm_config(resolved)
     return SowBreakdownClient(api_key=config.api_key or None, model_name=config.model,
-                              provider=config.provider, fallback_models=",".join(config.fallback_models))
+                              provider=config.provider, fallback_models=",".join(config.fallback_models),
+                              embedding_model=getattr(resolved, "gemini_embedding_model", "") if config.provider == "gemini" else "")
 
 
 def build_resources(

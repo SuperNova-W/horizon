@@ -2,7 +2,7 @@ from datetime import date
 
 from pipeline.health_rubric import (
     WEIGHTS, band_score, combine_dimensions, compute_delivery, compute_flow,
-    compute_ownership, compute_quality, compute_risk,
+    compute_ownership, compute_quality, compute_risk, risk_count,
     latest_complete_week_anchor,
 )
 
@@ -14,7 +14,7 @@ def test_hand_scored_example_a_is_67_5():
                                    ("ownership",20,100),("risk",15,50)]
     ]
     assert combine_dimensions(dimensions) == {
-        "rubricVersion": "project-health-v3", "score": 67.5, "status": "at_risk",
+        "rubricVersion": "project-health-v4", "score": 67.5, "status": "at_risk",
         "coverage": 1.0, "dimensions": dimensions,
     }
 
@@ -119,3 +119,7 @@ def test_score_status_edges_and_exact_sixty_percent_coverage():
     assert at_75["score"]==75 and at_75["status"]=="on_track"
     at_50=combine_dimensions(dimensions([50,50,50,50,50]))
     assert at_50["score"]==50 and at_50["status"]=="at_risk"
+
+
+def test_risk_counts_only_rule_based_warnings():
+    assert risk_count(["info", "warning", "critical", "info"]) == 2

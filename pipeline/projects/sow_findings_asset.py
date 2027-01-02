@@ -21,6 +21,9 @@ from .analysis_contracts import (CONTRACT_VERSION, ProjectRiskSnapshot,
                                  findings_rows_digest, risk_rows_digest)
 from .assets import (ProjectRun, _lock_project_run, _selected_tasks)
 from .sow_breakdown import PROMPT_VERSION as SOW_BREAKDOWN_PROMPT_VERSION
+from ..academic_calendar import semester as academic_semester
+from .project_prompts import load_project_prompts
+from .risk import local_today
 from .sow_findings import (MAX_FINDINGS, PROMPT_VERSION, build_messages, structured_call,
                            validate_tool_output)
 
@@ -222,6 +225,8 @@ def _task_and_status_rows(connection, expected: ProjectRun, tasks: list[dict[str
         owner_pks=list(row[2]) if row[2] is not None else None, reason=row[3],
         override_id=str(row[4]), set_at=row[5]) for row in overrides]
     status_by_id = {item["task_id"]: item for item in statuses}
+    date_sources = {str(row[0]): row[1] for row in connection.execute(
+        "SELECT task_id,due_date_source FROM horizon_projects.sow_tasks WHERE task_id=ANY(%s)", (ids,)).fetchall()}
     by_project: dict[str, list[dict[str, Any]]] = {pk: [] for pk in set(breakdowns)}
     for task in tasks:
         task_id = str(task["task_id"])
@@ -231,6 +236,7 @@ def _task_and_status_rows(connection, expected: ProjectRun, tasks: list[dict[str
             "task_key": task["task_key"], "title": task["title"],
             "description": task["description"],
             "acceptance_criteria": task["acceptance_criteria"], "due_date": task["due_date"],
+            "due_date_source": date_sources.get(task_id, "none"),
             "breakdown_id": str(task["breakdown_id"]), "completion": status["completion"],
             "evidence_state": status["evidence_state"], "owner_pks": status["owner_pks"],
         })
@@ -593,9 +599,13 @@ def _load_immutable_replay(connection, expected: ProjectRun,
 
 def _tool_call(breakdown_client: SowBreakdownClient, model: str, *,
                expected: ProjectRun, tasks: list[dict[str, Any]], risks: list[dict[str, Any]],
-               prs: list[dict[str, Any]], allowed_pr_refs: set[tuple[str, str, int]]) -> list[dict[str, Any]]:
+               prs: list[dict[str, Any]], allowed_pr_refs: set[tuple[str, str, int]],
+               project_note: str = "") -> list[dict[str, Any]]:
+    term = academic_semester(expected.season_type, expected.season_year)
+    if term is not None and term.is_over(local_today(expected.as_of)):
+        return []  # suggestions are for a project that is still running
     system, messages = build_messages(as_of=expected.as_of.isoformat(),
-        tasks=tasks, risk_flags=risks, unmatched_merged_prs=prs)
+        tasks=tasks, risk_flags=risks, unmatched_merged_prs=prs, project_note=project_note)
     task_keys = {task["task_key"] for task in tasks}
     client = breakdown_client.client()
     for attempt in range(MAX_PROVIDER_ATTEMPTS):
@@ -619,13 +629,14 @@ def _tool_call(breakdown_client: SowBreakdownClient, model: str, *,
             continue
         try:
             return validate_tool_output(raw, allowed_task_keys=task_keys,
-                                        allowed_pr_refs=allowed_pr_refs)
-        except ValueError:
+                                        allowed_pr_refs=allowed_pr_refs,
+                                        drop_overlong=attempt + 1 == MAX_PROVIDER_ATTEMPTS)
+        except ValueError as exc:
             if attempt + 1 == MAX_PROVIDER_ATTEMPTS:
                 break
             time.sleep(min(RETRY_BACKOFF_SECONDS * (2 ** attempt), MAX_RETRY_BACKOFF_SECONDS))
             messages = [*messages, {"role": "assistant", "content":
-                "The prior tool result was invalid. Retry once and correct its schema, references, caps, and citations."}]
+                f"The prior tool result was invalid: {exc}. Retry once and correct its schema, references, caps, and citations."}]
     _fail("T5.9 model returned invalid findings twice; no completion manifest was written.")
 
 
@@ -662,6 +673,7 @@ def sow_findings(context: AssetExecutionContext, project_run: ProjectRun,
         replay = _load_immutable_replay(connection, project_run, risk)
         if replay is None:
             inputs = _load_inputs(connection, project_run, risk)
+            notes = load_project_prompts(connection, project_run.season_type, project_run.season_year)
         else:
             inputs = None
     if replay is not None:
@@ -696,7 +708,8 @@ def sow_findings(context: AssetExecutionContext, project_run: ProjectRun,
             expected=project_run,
             tasks=inputs["tasks_by_project"].get(project_pk, []),
             risks=inputs["risk_by_project"][project_pk],
-            prs=inputs["prs_by_project"][project_pk], allowed_pr_refs=allowed_for_project)
+            prs=inputs["prs_by_project"][project_pk], allowed_pr_refs=allowed_for_project,
+            project_note=notes.get(project_pk, ""))
 
     # All provider calls have finished. Re-lock and re-read every input used by
     # the model before committing rows and the exact-roster manifest together.

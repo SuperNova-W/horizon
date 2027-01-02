@@ -8,7 +8,7 @@ from ..storage import PostgresResource
 from .analysis_contracts import ProjectRiskSnapshot, SowFindingsSnapshot, canonical_json, canonical_sha256
 from .assets import ProjectRun, _selected_tasks
 from ..health_rubric import (RUBRIC_VERSION, RUBRIC_VERSIONS, TRAILING_WEEKS, combine_dimensions, compute_delivery,
-                            compute_flow, compute_ownership, compute_quality, compute_risk,
+                            compute_flow, compute_ownership, compute_quality, compute_risk, risk_count,
                             latest_complete_week_anchor, quiet_period_reason, teaching_days_between,
                             trailing_window_inputs, WEIGHTS)
 from ..academic_calendar import semester as academic_semester
@@ -138,7 +138,7 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             (project_run.run_id,window_weeks)).fetchall()} if window_weeks else {}
         if run[8] is None or set(findings.project_counts)!=set(risk.project_pks):
             raise Failure(description="T5.8 requires T5.9 project completion proof for the exact season roster.")
-        tasks=connection.execute("""SELECT t.project_pk,t.task_id,t.due_date,s.completion,s.completion_value,s.evidence_state
+        tasks=connection.execute("""SELECT t.project_pk,t.task_id,t.due_date,s.completion,s.completion_value,s.evidence_state,t.due_date_source
             FROM horizon_projects.sow_task_status s JOIN horizon_projects.sow_tasks t USING(task_id)
             JOIN horizon_projects.sow_breakdowns b USING(breakdown_id) JOIN horizon_projects.sow_documents d USING(sow_id)
             WHERE s.run_id=%s AND d.is_current AND d.uploaded_at<=%s AND d.season_type=%s AND d.season_year=%s
@@ -147,10 +147,11 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             (project_run.run_id,project_run.as_of,run[0],run[1],SOW_BREAKDOWN_PROMPT_VERSION)).fetchall()
         task_by_project={pk:[] for pk,_,_,_ in projects}
         frozen_overrides=payload["input"].get("override_attributions",{})
-        for pk,task_id,due,completion,value,evidence in tasks:
+        for pk,task_id,due,completion,value,evidence,date_source in tasks:
             override_done=frozen_overrides.get(str(task_id),{}).get("completion")=="done"
             task_by_project.setdefault(pk,[]).append({"today":today,"due_date":due,"completion":completion,
-                "completion_value":float(value),"evidence_state":evidence,"override_done":override_done is True})
+                "completion_value":float(value),"evidence_state":evidence,"override_done":override_done is True,
+                "due_date_source":date_source})
         no_sow_projects={pk for pk,state in findings.project_states.items() if state=="no_sow"}
         members={r[0] for r in connection.execute("SELECT DISTINCT project_pk FROM horizon_gt_features.project_members WHERE project_pk=ANY(%s)",([p[0] for p in projects],)).fetchall()} if projects else set()
         repo_rows=connection.execute("""SELECT project_pk,organization,repository FROM horizon_gt_features.project_repositories
@@ -182,13 +183,10 @@ def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_
             prev_count=None
             if baseline_doc is not None:
                 validated_prior=ProjectDetailDocument.model_validate(baseline_doc)
-                prev_count=sum(x.severity in {"warning","critical"} for x in validated_prior.risk_flags)+sum(
-                    x.type=="evidence_gap" and x.review_status=="open" for x in validated_prior.findings)
-            current_n=sum(row[0]==pk and row[2] in {"warning","critical"} for row in flags)+connection.execute("""SELECT count(*) FROM horizon_projects.sow_findings
-                WHERE run_id=%s AND project_pk=%s AND finding_type='evidence_gap' AND review_status='open'""",(project_run.run_id,pk)).fetchone()[0]
-            current_rows_exist=findings.project_counts.get(pk,0)>0
+                prev_count=risk_count(x.severity for x in validated_prior.risk_flags)
+            current_n=risk_count(row[2] for row in flags if row[0]==pk)
             risk_dim=compute_risk(delta=(current_n-prev_count if prev_count is not None else None),
-                current_finding_rows_exist=current_rows_exist,previous_published_count_exists=prev_count is not None,
+                current_finding_rows_exist=pk not in no_sow_projects,previous_published_count_exists=prev_count is not None,
                 current_finding_state=findings.project_states[pk])
             dimensions=[delivery,flow,quality,ownership,risk_dim]
             combined=combine_dimensions(dimensions)

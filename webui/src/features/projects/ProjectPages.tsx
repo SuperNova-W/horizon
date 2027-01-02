@@ -127,7 +127,7 @@ function ProjectPublication({
                         Due: summary.tasksDue,
                         Done: summary.tasksDone,
                         Partial: summary.tasksPartial,
-                        Overdue: summary.tasksOverdue,
+                        Unconfirmed: summary.tasksOverdue,
                       }).map(([label, value]) => (
                         <div key={label}>
                           <dt>{label}</dt>
@@ -135,7 +135,7 @@ function ProjectPublication({
                         </div>
                       ))}
                       <div>
-                        <dt>Complete</dt>
+                        <dt>Confirmed</dt>
                         <dd>{percent.format(summary.percentComplete)}</dd>
                       </div>
                     </dl>

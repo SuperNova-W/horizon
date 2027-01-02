@@ -1,4 +1,6 @@
-rules_version: risk-v1
+# risk-v2 (2026-12-31): suggested dates are not deadlines, breaks do not count as inactivity, and
+# nothing is flagged after the last day of classes.
+rules_version: risk-v2
 timezone: America/New_York
 overdue:
   warning_count: 1

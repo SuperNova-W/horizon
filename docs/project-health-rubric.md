@@ -1,10 +1,22 @@
 # Project health rubric
 
 **Status:** approved 2026-11-14; `project-health-v2` approved 2026-12-03; `project-health-v3`
-proposed 2026-12-23
+proposed 2026-12-23; `project-health-v4` proposed 2026-12-31
 
-**Version:** `project-health-v3` (current). `project-health-v1` and `project-health-v2` stay as
-published for their runs.
+**Version:** `project-health-v4` (current). Earlier versions stay as published for their runs.
+
+## Changes in project-health-v4 (2026-12-31)
+
+**Evidence gap past due** counts only tasks whose date the SOW states (`due_date_source` other than
+`none`), as a share of the due tasks with a stated date. When no due task has one, the measure is
+skipped with `no_stated_deadlines`. Every fall 2026 date is Horizon's recommended pace, so v3 scored
+a finished project as if it had missed deadlines nobody set, and counted each unproven task twice.
+Unproven tasks still lower **supported share**. Weights and bands are unchanged.
+
+**Risk trend** counts only the rule-based risk flags. Earlier versions also counted the findings the
+model wrote, so describing the same gaps in three sentences instead of two moved one project from 82
+to 71 with no change in its work. The dimension is now missing only without a SOW or a previous
+published run, no longer when the model had nothing to report.
 
 ## Changes in project-health-v3 (2026-12-23)
 
@@ -175,9 +187,9 @@ Never claim anything about an individual's performance.
 
 ## 5. Blocker and risk trends (15%)
 
-For a run, `N(run)` is the number of project risk flags with severity `warning` or `critical`, plus the number of that run's `sow_findings` with `finding_type = 'evidence_gap'` and `review_status = 'open'`. `risk_delta` is `N(this run) − N(the previous published project run of the same season)` and uses the threshold bands above.
+For a run, `N(run)` is the number of project risk flags with severity `warning` or `critical`. (Before v4 it also counted open `evidence_gap` findings.) `risk_delta` is `N(this run) − N(the previous published project run of the same season)` and uses the threshold bands above.
 
-**Missing:** there are no `sow_findings` rows in this run, or there is no previous published run.
+**Missing:** the project has no SOW, or there is no previous published run.
 
 Never call a finding a confirmed defect or blocker.
 
@@ -191,12 +203,12 @@ Five engineers; today is 2026-11-08; reporting week is 2026-11-02.
 - Flow: 6 PRs were touched, so the dimension is present. Median open PR age is 4.6 days (50); first review is 30 hours (100); 3 PRs merged (100); 6 open PRs / 4 active contributors = 1.5 (100). Flow is 50, the worst measure.
 - Quality: all 3 merged PRs were approved before merge, so the share is 1.0 (100). Quality is 100.
 - Ownership: top owner share is 0.45 (100), former-member share is 0.10 (100), and 4 of 5 engineers are active (0.80, 100). Ownership is 100.
-- Risk: `N` is 3 this run (2 warning flags and 1 open evidence-gap finding), versus 2 in the previous run. Delta is 1 (50).
+- Risk: `N` is 3 this run (3 warning flags), versus 2 in the previous run. Delta is 1 (50).
 
 Coverage is 1.0. Health score is `(30×50 + 20×50 + 15×100 + 20×100 + 15×50) / 100 = 67.5`, status **at risk**.
 
 ### Example B: insufficient coverage
 
-The same project has no SOW, so T5.9 wrote no findings. Delivery is missing (no SOW), and Risk is missing (no findings this run). Flow is 50, Quality is 100, and Ownership is 100.
+The same project has no SOW. Delivery and Risk are missing (no SOW). Flow is 50, Quality is 100, and Ownership is 100.
 
 Coverage is `(20 + 15 + 20) / 100 = 0.55`, below 0.60. Health score is NULL and status is **insufficient data**. The dimension scores remain stored and visible.

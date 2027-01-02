@@ -40,6 +40,7 @@ export interface DraftT62Ranking {
   rankedInGroup: number | null
   tenureSemesters: number
   bucketScores: Record<string, number | null>
+  statusReason?: string | null
 }
 export interface DraftT62RankingPage {
   data: DraftT62Ranking[]
@@ -286,6 +287,7 @@ export function parseRankings(value: unknown): DraftT62RankingPage {
       rankedInGroup: row.rankedInGroup === null ? null : integer(row.rankedInGroup, 0),
       tenureSemesters: integer(row.tenureSemesters, 0),
       bucketScores,
+      statusReason: typeof row.statusReason === 'string' ? row.statusReason : null,
     }
   })
   const limit = integer(page.limit, 1)
