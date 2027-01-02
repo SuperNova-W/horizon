@@ -1,23 +1,22 @@
-"""Pure mapping from raw Git author identities to Authentik member IDs."""
+"""Find the member behind each Git author. docs/commit-authors.md explains the rules."""
 
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from typing import Protocol
 
 from .blame_parser import BlameRecord
-from .resources import AuthentikRoster, PullRequestCommit
+from .resources import AuthentikRoster, PullRequestCommit, PushedCommit
 from .commit_log_parser import GitCommit
 
 
 @dataclass(frozen=True)
 class IdentityCluster:
-    """One distinct raw Git author identity and its exact-email resolution."""
+    """One distinct raw Git author identity and the member it belongs to, if known."""
 
     author_name: str
     author_email: str
@@ -32,42 +31,42 @@ class IdentityCluster:
     git_commit_count: int = 0
 
 
-PEOPLEPORTAL_ROSTER_SOURCE = "peopleportal_authentik_onboarded_users"
-# Rows resolved by PR authorship rather than the Authentik email directory.
-PR_AUTHOR_EVIDENCE_SOURCE = "pr_author_evidence"
-# Rows resolved because the Git name or mailbox is exactly one member's full name.
-ROSTER_NAME_SOURCE = "roster_full_name"
-# Rows a person confirmed with scripts/identities.py.
-CONFIRMED_LINK_SOURCE = "confirmed_link"
-MIN_NAME_CHARS = 8  # "alexchen"; a shorter name must be typed as separate words ("Bo Li"), not as a handle
+# IdentityCluster.source_name: which fact linked the author.
+PEOPLEPORTAL_ROSTER_SOURCE = "peopleportal_authentik_onboarded_users"  # the commit uses the member's club email
+PUSH_EVIDENCE_SOURCE = "gitea_push_records"  # the member's Gitea account pushed the commits
+PR_AUTHOR_EVIDENCE_SOURCE = "pr_author_evidence"  # the member opened the pull requests the commits are in
+
+# Addresses shared by bots and AI tools. Whoever pushed their commits did not write them.
+_SHARED_EMAIL = re.compile(r"^(no-?reply|cursoragent)@|\[bot\]|\+copilot@")
 
 
-def _joined(text: str | None) -> str:
-    plain = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z]", "", plain.casefold())
+def _email(value: str | None) -> str:
+    return (value or "").strip().casefold()
 
 
-def full_name_index(roster: AuthentikRoster) -> dict[str, str]:
-    """Joined full name ("alexchen") -> pk, only for first-and-last names exactly one member has."""
-    owners: dict[str, set[str]] = {}
-    for user in roster.users:
-        key = _joined(user.name)
-        if len((user.name or "").split()) >= 2 and key:
-            owners.setdefault(key, set()).add(user.authentik_user_pk)
-    return {key: next(iter(pks)) for key, pks in owners.items() if len(pks) == 1}
+def push_author_candidates(pushed_commits: Sequence[PushedCommit], roster: AuthentikRoster) -> dict[str, str]:
+    """Commit email -> Authentik pk, from who pushed the commits first.
 
-
-def match_full_name(author_name: str, author_email: str, names: Mapping[str, str]) -> str | None:
-    """The member whose whole name is the Git author name, or the mailbox name when that says nothing.
-
-    First names, initials and nicknames never match: those need a confirmed link.
+    People also push each other's commits, so one push proves little. An author is linked to an account
+    only when that account first pushed most of the author's commits, and the author wrote most of what the
+    account pushed. Commits with a club email are left out of both counts: their author is already known.
     """
-    mailbox = (author_email or "").split("@")[0].split("+")[-1]
-    typed, handle = _joined(author_name), _joined(mailbox)
-    if len(typed) >= MIN_NAME_CHARS or len((author_name or "").split()) >= 2:
-        if typed in names:
-            return names[typed]
-    return names.get(handle) if len(handle) >= MIN_NAME_CHARS else None
+    known = {_email(user.email) for user in roster.users}
+    by_author: dict[str, Counter[str]] = {}
+    by_account: Counter[str] = Counter()
+    for commit in pushed_commits:
+        email, login = _email(commit.author_email), commit.pushed_by_login.strip().casefold()
+        if email and email not in known and not _SHARED_EMAIL.search(email):
+            by_author.setdefault(email, Counter())[login] += 1
+            by_account[login] += 1
+    resolved = {}
+    for email, accounts in by_author.items():
+        login, count = accounts.most_common(1)[0]
+        if count * 2 > accounts.total() and count * 2 > by_account[login]:
+            pk = resolve_gitea_login(login, roster)
+            if pk:
+                resolved[email] = pk
+    return resolved
 
 
 def pr_author_candidates(pull_request_commits: Sequence[PullRequestCommit],
@@ -81,8 +80,8 @@ def pr_author_candidates(pull_request_commits: Sequence[PullRequestCommit],
     """
     logins: dict[str, set[str]] = {}
     for commit in pull_request_commits:
-        email = (commit.author_email or "").strip().casefold()
-        if email:
+        email = _email(commit.author_email)
+        if email and not _SHARED_EMAIL.search(email):
             logins.setdefault(email, set()).add((commit.pull_request_author_login or "").strip().casefold())
     resolved = {}
     for email, authors in logins.items():
@@ -98,24 +97,21 @@ def resolve_git_identities(
     roster: AuthentikRoster,
     pull_request_commits: Sequence[PullRequestCommit] = (),
     commit_history: Sequence[GitCommit] = (),
-    links: Mapping[str, str] | None = None,
+    pushed_commits: Sequence[PushedCommit] = (),
 ) -> list[IdentityCluster]:
-    """Resolve each Git author by the strongest exact evidence, in this order.
+    """Link each Git author to one member, by the first fact that applies:
 
-    1. a link a person confirmed (``links``: casefolded email -> pk), 2. the directory email,
-    3. a full name exactly one member has, 4. PR authorship. The name goes before PR authorship
-    because a teammate's commit inside somebody's PR would otherwise be credited to the PR author.
-    Anything else, and a duplicate directory email, stays in the output with a null PK so it can
-    be reviewed. Partial names and similar spellings never match.
+    1. the commit uses the member's club email, 2. the member's Gitea account pushed the commits,
+    3. the member opened every pull request the commits are in.
+
+    An author nothing links, or whose email two members share, stays in the output with a null pk.
+    Author names are never used.
     """
-    links = links or {}
-    roster_pks = {user.authentik_user_pk for user in roster.users}
-    names = full_name_index(roster)
 
     users_by_email: dict[str, list[str]] = {}
     for user in roster.users:
         if user.email:
-            users_by_email.setdefault(user.email, []).append(user.authentik_user_pk)
+            users_by_email.setdefault(_email(user.email), []).append(user.authentik_user_pk)
 
     evidence: dict[tuple[str, str], Counter[str]] = {}
     for record in blame_records:
@@ -130,43 +126,29 @@ def resolve_git_identities(
         for coauthor in commit.coauthors:
             evidence.setdefault((coauthor.name, coauthor.email), Counter())["git_log_coauthor"] += 1
 
-    by_pr_author = pr_author_candidates(pull_request_commits, roster)
+    by_gitea = (
+        (push_author_candidates(pushed_commits, roster), PUSH_EVIDENCE_SOURCE, "gitea_push"),
+        (pr_author_candidates(pull_request_commits, roster), PR_AUTHOR_EVIDENCE_SOURCE, "pr_author"),
+    )
     raw_identities = sorted(
         evidence,
         key=lambda identity: (identity[1], identity[0]),
     )
     clusters: list[IdentityCluster] = []
     for author_name, author_email in raw_identities:
-        candidates = users_by_email.get(author_email, []) if author_email else []
+        email = _email(author_email)
+        candidates = users_by_email.get(email, [])
         source_name = PEOPLEPORTAL_ROSTER_SOURCE
         sources = set(evidence[(author_name, author_email)])
-        email_key = (author_email or "").strip().casefold()
-        linked = links.get(email_key)
-        named = match_full_name(author_name, author_email, names) if not candidates else None
-        if linked in roster_pks:
-            # Downstream reads "directory_email" as "resolved"; source_name keeps the real reason.
-            authentik_user_pk, match_method, source_name = linked, "directory_email", CONFIRMED_LINK_SOURCE
-            candidates = [linked]
-        elif len(candidates) == 1:
-            authentik_user_pk = candidates[0]
-            match_method = "directory_email"
-        elif named:
-            authentik_user_pk, match_method, source_name = named, "directory_email", ROSTER_NAME_SOURCE
-            candidates = [named]
-        elif not candidates and email_key in by_pr_author:
-            # Yash, 2026-11-15: accept PR-authorship evidence for commit emails
-            # that match no directory email (most members commit with personal
-            # addresses). Recorded as a one-candidate match whose source is
-            # pr_author_evidence, so downstream treats it as resolved and every
-            # such row stays distinguishable and reversible.
-            authentik_user_pk = by_pr_author[email_key]
-            match_method = "directory_email"
-            candidates = [authentik_user_pk]
-            source_name = PR_AUTHOR_EVIDENCE_SOURCE
-            sources.add("pr_author")
-        else:
-            authentik_user_pk = None
-            match_method = "ambiguous_email" if candidates else "unmatched"
+        if not candidates:
+            for linked, linked_source, label in by_gitea:
+                if email in linked:
+                    candidates, source_name = [linked[email]], linked_source
+                    sources.add(label)
+                    break
+        authentik_user_pk = candidates[0] if len(candidates) == 1 else None
+        # Every later step reads "directory_email" as "linked"; source_name keeps the actual reason.
+        match_method = "directory_email" if authentik_user_pk else "ambiguous_email" if candidates else "unmatched"
 
         clusters.append(
             IdentityCluster(
@@ -201,7 +183,7 @@ def resolve_gitea_login(
 
     The one place Gitea logins are resolved (T1.1). Returns None when the login
     is blank, unknown, or matches more than one member: an ambiguous match is
-    never guessed. T1.3 adds manual aliases inside this helper.
+    never guessed.
     """
 
     key = (login or "").strip().casefold()

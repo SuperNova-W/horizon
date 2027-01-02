@@ -2,6 +2,14 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Commits are linked to members with Gitea push records (T1.3) — 2027-01-01
+
+- **Rules** (`pipeline/identity.py`, [`docs/commit-authors.md`](../commit-authors.md)): club email, then the Gitea account that first pushed the commits, then the pull request author. Names are never compared and nobody links authors by hand.
+- **New:** asset `gitea_pushed_commits` (`GET /repos/{owner}/{repo}/activities/feeds`) and check `identity_coverage`, which warns when more than 10% of a repository's code has no known author. It replaces `git_identity_mappings_need_review`, which warned about every single unlinked author.
+- **Checked on prod Gitea, read-only:** all 658 commits of Fall 2026 are linked. The push rule agreed with all 38 authors it could be compared with by full name.
+- **Known gap:** work committed before a repository moved to Gitea has no push record. In one project, about a quarter of the surviving code stays unlinked for that reason.
+- No schema change and no new setting. It takes effect at the next pool run after deploying.
+
 ## SOW completion follows proof — 2026-12-31
 
 Finished projects read as "in trouble". The raw Gemini answers showed why: links changed from run to run on the same work, one project lost all 33 links to a garbled repository name, dates Horizon suggested were treated as deadlines, and winter break counted as inactivity.
@@ -34,15 +42,13 @@ Yash decided to drop it. It only ever offered the top engineer of each project a
 - A note appears when the health rubric changed between the two snapshots, because some moves then come from the scoring.
 - Risks are no longer compared after the semester. Flags stop being raised then, and the card had called that "Risk cleared".
 
-## Commits are linked by full name; unranked members say why — 2026-12-31
+## Unranked members say why — 2026-12-31
 
-54 of 96 members had "insufficient data". 59% of commits (495 of 841) were linked to nobody, because people commit with personal emails, and two projects have no repository in Gitea.
+54 of 96 members had "insufficient data", because people commit with personal emails, and two projects have no repository in Gitea. T1.3 above links the commits.
 
-- **Linking** (`pipeline/identity.py`): commits are now also linked by a full name that exactly one member has, or by a link confirmed with `scripts/identities.py`. See [`docs/member-ranking.md`](../member-ranking.md).
 - **Reasons:** the rankings API returns `statusReason`, and the web app shows "No code repository" or "No linked commits".
 - **Side effect:** health scores can move, because ownership is now measured on commits that had no owner before. One project's largest owner went from 6% to 80% of the code.
 - **Dropped connections** (`pipeline/safe_http.py`): a connection Gitea drops mid-reply is now retried like a timeout. It used to end the whole pool run.
-- **Schema, additive:** `horizon_gt_features.git_identity_links`. Run `init-db.sh` when deploying.
 
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 

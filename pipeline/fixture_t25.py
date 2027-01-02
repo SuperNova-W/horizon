@@ -53,6 +53,9 @@ class FixtureGitea:
     def get_pull_request_commits(self, repository: Repository) -> list:
         return []
 
+    def get_pushed_commits(self, repository: Repository) -> list:
+        return []
+
 
 def run_t25_blame_fixture(
     database_url: str,

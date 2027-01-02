@@ -554,14 +554,6 @@ class PostgresResource(ConfigurableResource):
                 cursor.execute("UPDATE horizon_gt_features.git_commits SET on_default_branch=false WHERE organization=%s AND repository=%s AND last_seen_run_id<>%s", (organization,repository,run_id))
         return {"git_commits": len(rows), "git_commit_coauthors": expected_coauthors}
 
-    def read_identity_links(self) -> dict[str, str]:
-        """Commit email (casefolded) -> pk, as confirmed with scripts/identities.py."""
-        with self.connect() as connection:
-            if connection.execute("SELECT to_regclass('horizon_gt_features.git_identity_links')").fetchone()[0] is None:
-                return {}
-            return dict(connection.execute(
-                "SELECT author_email,authentik_user_pk FROM horizon_gt_features.git_identity_links").fetchall())
-
     def write_repository_documents(self, run_id: str, organization: str, repository: str,
                                    documents: Sequence[tuple[str, str]]) -> None:
         """Replace one repository's documents. An unchanged document keeps its first retrieval time, so

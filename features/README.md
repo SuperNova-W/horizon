@@ -27,7 +27,7 @@ What Horizon is: an internal tool for the AppDev club. Each semester it (1) rank
 Shared facts:
 - The canonical person ID everywhere is the Authentik user pk, stored as TEXT.
 - A project is a top-level Authentik group with attributes `teamType = PROJECT`, `seasonType` (FALL or SPRING) and `seasonYear`. Its Gitea organization name equals the Authentik group `name`. Project teams have a "Leadership" subteam (project lead and tech leads) and an "Engineering" subteam (engineers, PMs, designers). A member's role title is free text stored per team in the user's Authentik attribute `roles` ({teamPk: roleTitle}).
-- Git authors and Gitea logins resolve to Authentik pks only through the shared resolver in `horizon/pipeline/identity.py` (unique email match; Gitea login = Authentik username; T1.3 adds case-insensitive matching and manual aliases). Never write your own matching.
+- Git authors and Gitea logins resolve to Authentik pks only through the shared resolver in `horizon/pipeline/identity.py` (club email, then Gitea push records, then the pull request author; Gitea login = Authentik username). Never write your own matching.
 - Supabase schemas: `horizon_gt_features` (ingested sources and deterministic features, exists), `horizon_projects` (SOW and project health, Track 5), `horizon_ranking` (member ranking, Track 4), `horizon_api` (published read models written at the end of each weekly run; the only schema the website API reads). The live Supabase database already has the current `schema.sql`. Only add tables or columns with `CREATE ... IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`; never drop or rename existing objects.
 
 Working rules: branch from `master` with a branch named `<feature-id>-<short-name>` (for example `t4-1-ranking-schema`); one PR per feature; at most two new Dagster assets per PR unless this spec says otherwise; never commit secrets (add new settings to `horizon/.env.example` with empty values); every new function that computes a number gets a unit test with a small hand-checked fixture; finish only when the "Done when" list passes.
@@ -38,7 +38,7 @@ Owner: Yash
 
 - [T1.1](#t11-project-roster-and-gitea-pull-request-source-tables) Project roster and Gitea pull request source tables
 - [T1.2](#t12-people-portal-roster-and-git-identity-done) People Portal roster and Git identity (done)
-- [T1.3](#t13-case-insensitive-identity-matching-and-manual-aliases) Case-insensitive identity matching and manual aliases
+- [T1.3](#t13-link-commits-to-members-done) Link commits to members (done)
 
 ### T1.1: Project roster and Gitea pull request source tables
 
@@ -114,59 +114,18 @@ What exists on `master` (from branch `feat/horizon-identity-pull-requests`):
 - Tables: `horizon_gt_features.member_roster_snapshot` (one row per user per run) and `horizon_gt_features.git_identity_mapping` (one row per raw Git identity per run with `match_method`, evidence counts).
 - PR reviewers resolve by Authentik username = Gitea login (`horizon/pipeline/pull_requests.py`).
 
-#### Known follow-up
-Case-insensitive matching, Gitea no-reply addresses and manual aliases are added in T1.3.
+#### Follow-up
+T1.3 added the other ways to link an author.
 
-### T1.3: Case-insensitive identity matching and manual aliases
+### T1.3: Link commits to members (done)
 
-#### Task
-Resolve more Git commits and Gitea logins to an Authentik pk. Today `resolve_git_identities()` in `horizon/pipeline/identity.py` matches only an exact, case-sensitive email. A mixed-case email (`Jane.Doe@Gmail.com`), a Gitea no-reply address or a personal email someone committed with stays `unmatched`. Unmatched work is invisible to Track 4 and can push a member below the 0.60 coverage gate, so they end up unranked. Ambiguous matches must still never be guessed.
+#### Status: done. Use this as reference; do not rebuild it.
+- `resolve_git_identities()` in `pipeline/identity.py` links a Git author by club email (case does not matter), then by the Gitea account that first pushed the commits, then by who opened their pull requests. Names are never compared and nobody links authors by hand.
+- The asset `gitea_pushed_commits` reads the push records from `GET /repos/{owner}/{repo}/activities/feeds`.
+- The check `identity_coverage` warns when more than 10% of a repository's code has no known author.
+- Rules and limits: [`docs/commit-authors.md`](../docs/commit-authors.md).
 
-#### Matching order (the first rule that finds exactly one pk wins)
-1. Manual alias: a row in `identity_aliases` for (`email`, normalized email) or (`gitea_login`, normalized login).
-2. Email match after normalization: `strip()` then `casefold()` on both the Git email and the roster email.
-3. Gitea no-reply address: when the email's domain equals the setting `gitea_noreply_domain` (the Gitea server's `NO_REPLY_ADDRESS`, for example `noreply.<gitea host>`), treat the local part as a Gitea login and resolve it with rule 4.
-4. Logins only: Authentik username equals the Gitea login, compared case-insensitively.
-If a rule finds more than one pk, stop there and record `ambiguous_email`; do not fall through to the next rule. If no rule matches, record `unmatched`. An alias always wins over a directory match, because it is an explicit human decision.
-
-#### Schema (add to schema.sql)
-```
-horizon_gt_features.identity_aliases (
-  alias_kind TEXT NOT NULL CHECK (alias_kind IN ('email','gitea_login')),
-  alias_value TEXT NOT NULL CHECK (alias_value = lower(btrim(alias_value))),
-  authentik_user_pk TEXT NOT NULL,
-  note TEXT NOT NULL,                 -- why the alias is correct, e.g. 'personal laptop email, confirmed by the member on Slack'
-  created_by TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (alias_kind, alias_value))
-
-ALTER TABLE horizon_gt_features.git_identity_mapping ADD COLUMN IF NOT EXISTS match_basis TEXT;
-  -- 'manual_alias' | 'exact_email' | 'casefold_email' | 'gitea_noreply_login'; NULL when unresolved
-```
-Keep the existing `match_method` values (`directory_email`, `ambiguous_email`, `unmatched`) so the existing CHECK constraints stay untouched. Every resolved row gets `match_method = 'directory_email'`, and `match_basis` records which rule matched (`exact_email` when the raw strings are identical, `casefold_email` when only normalization made them equal).
-
-Also add the view `horizon_gt_features.unresolved_identities` for whoever maintains aliases: one row per unresolved or ambiguous email, using the latest complete `pipeline_runs` row per repository. Columns: `author_email`, `author_names` (array), `match_method`, `blame_lines`, `pull_request_commits`, `repositories` (array of `org/repo`), `last_seen`. Order by `blame_lines` descending.
-
-#### Build
-1. In `identity.py`, add `normalize_email()`, `normalize_login()` and one shared function, `resolve_person(*, email=None, login=None, roster, aliases, noreply_domain) -> Resolution(authentik_user_pk, match_method, match_basis, candidate_count)`. Make `resolve_git_identities()`, the login crosswalk in `pull_requests.py` and T1.1's `resolve_gitea_login()` all call it. Keep their public signatures; pass `aliases` as a keyword argument that defaults to empty.
-2. Load aliases once per run with a new `PostgresResource.read_identity_aliases()`, called from the existing `identity_clusters` asset. Fail the run if an alias points at a pk that is not in that run's roster snapshot.
-3. Add the setting `gitea_noreply_domain` (`HORIZON_GITEA_NOREPLY_DOMAIN`; empty turns rule 3 off) to `PipelineSettings` and `horizon/.env.example`.
-4. Add the asset check `identity_coverage`: WARN when more than 10% of a repository's eligible blame lines (use `classify_source_path`) have no resolved pk. Put the top 5 unresolved emails and their line counts in the check metadata.
-5. Write `horizon/docs/identity.md`: how the exec board adds an alias (an `INSERT` example with a filled-in `note`), that an alias is added only after the member confirms the email or login is theirs, and that it takes effect on the next weekly run.
-
-#### Done when
-- Unit tests:
-  - a mixed-case email resolves with basis `casefold_email`;
-  - a Gitea no-reply email resolves through its login;
-  - an alias wins over a directory match;
-  - two roster users whose emails are equal after casefolding stay `ambiguous_email`;
-  - an alias pointing at an unknown pk fails the run;
-  - Gitea logins resolve case-insensitively.
-- Re-running identity on a repository that was already processed leaves every previously resolved identity on the same pk.
-- `./nx run horizon-dag:check` passes.
-
-#### Out of scope
-Fuzzy name matching (never), a web UI for aliases.
+Yash replaced the original plan (manual aliases and a Gitea no-reply rule) with push records on 2027-01-01.
 
 ## Track 2 — Gitea ingestion and engineering contribution
 
@@ -344,7 +303,7 @@ The third branch picks up commits that only exist on PR branches (for example th
    - skip malformed trailers and count them in the asset metadata;
    - compute the eligible line counts with `classify_source_path`.
 3. Two assets:
-   - `git_commit_history` parses the log and resolves authors and co-authors. Use the shared resolver in `identity.py` (T1.3 extends it); never write separate matching.
+   - `git_commit_history` parses the log and resolves authors and co-authors. Use the shared resolver in `identity.py` (see T1.3); never write separate matching.
    - `persist_git_commit_history` upserts `git_commits` (updating `last_seen_run_id`, the identity fields and `on_default_branch = true`), replaces the co-author rows for every commit seen, then sets `on_default_branch = false` for this repository's commits whose `last_seen_run_id` is not the current run. All of this happens in one transaction, and the asset is an input of `pipeline_run_completed`.
 4. Feed commit authors into identity evidence: count them in `git_commit_count` (evidence source `git_log`), so an email that only appears in commit history still shows up as unmatched.
 5. Add the asset check `commit_log_parses_completely`: the number of `\x1e` records equals the number of parsed commits. Add a WARN check that every non-boundary `commit_sha` in this run's `blame_commit_summary` (T2.5) exists in `git_commits`; merge commits can legitimately be missing, so list them in metadata.

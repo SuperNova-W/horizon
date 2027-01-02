@@ -1,12 +1,16 @@
+from dataclasses import fields
 from datetime import datetime, timezone
 
 from pipeline.blame_parser import parse_blame_capture
+from pipeline.checks import identity_coverage
 from pipeline.identity import resolve_git_identities
+from pipeline.ownership import EngineeringContribution
 from pipeline.pull_requests import materialize_pr_linked_commit_messages
 from pipeline.resources import (
     AuthentikRoster,
     AuthentikUser,
     PullRequestCommit,
+    PushedCommit,
 )
 
 
@@ -160,30 +164,78 @@ def test_directory_email_still_wins_over_pr_evidence():
     assert (row.authentik_user_pk, row.source_name) == ("pk-bo", "peopleportal_authentik_onboarded_users")
 
 
-def _named_roster():
-    at = datetime(2026, 12, 31, tzinfo=timezone.utc)
-    people = [("pk-alex", "achen1", "Alex Chen"), ("pk-rana", "rmeh", "Rana Mehta"), ("pk-jose", "jg", "José García-Lin"),
-              ("pk-sam-a", "sl1", "Sam Leeson"), ("pk-sam-b", "sl2", "Sam Leeson"), ("pk-li", "li", "Bo Li")]
-    return at, AuthentikRoster([AuthentikUser(pk, login, f"{login}@umd.test", name, True, at) for pk, login, name in people], at)
+def _pushes(*rows):
+    at = datetime(2026, 11, 15, tzinfo=timezone.utc)
+    return [PushedCommit(f"{number:040x}", email, login, at)
+            for number, (email, login) in enumerate((email, login) for email, login, count in rows for _ in range(count))]
 
 
-def test_a_full_name_only_one_member_has_resolves_a_personal_email():
-    at, roster = _named_roster()
-    def pk(name, email, login=None, links=None):
-        [row] = resolve_git_identities([], roster, [PullRequestCommit("org", "repo", 1, "a" * 40, name, email, at,
-                                                                      "work", pull_request_author_login=login)], links=links)
-        return row.authentik_user_pk, row.source_name
-    assert pk("AlexChen", "x@gmail.test") == ("pk-alex", "roster_full_name")
-    assert pk("Jose Garcia Lin", "laptop.local") == ("pk-jose", "roster_full_name")
-    assert pk("rana", "rana.mehta@gmail.test") == ("pk-rana", "roster_full_name")
-    # A short name counts only when it is typed as a first and a last name.
-    assert pk("Bo Li", "x@gmail.test") == ("pk-li", "roster_full_name")
-    assert pk("x", "boli@gmail.test")[0] is None
-    # Shared, short, partial and unknown names are never guessed.
-    for name in ("Sam Leeson", "BoLi", "Alex", "Alex Chenn", "Moonlark"):
-        assert pk(name, "x@gmail.test")[0] is None, name
-    # Somebody's commit inside a teammate's PR belongs to its author, not to the PR author.
-    assert pk("Alex Chen", "x@gmail.test", login="rmeh") == ("pk-alex", "roster_full_name")
-    # A confirmed link wins; one to somebody who is not on the roster is ignored.
-    assert pk("Moonlark", "M@gmail.test", links={"m@gmail.test": "pk-li"}) == ("pk-li", "confirmed_link")
-    assert pk("Moonlark", "m@gmail.test", links={"m@gmail.test": "pk-gone"})[0] is None
+def _linked(pushes, commits=()):
+    """Commit email -> (pk, which fact linked it), for every author in the push records."""
+    roster, _ = _pr_evidence_case()
+    at = roster.retrieved_at
+    history = [PullRequestCommit("org", "repo", 1, "f" * 40, "Nickname", row.author_email, at, "work") for row in pushes]
+    rows = resolve_git_identities([], roster, [*history, *commits], pushed_commits=pushes)
+    return {row.author_email: (row.authentik_user_pk, row.source_name) for row in rows}
+
+
+def test_a_nickname_is_linked_to_the_account_that_pushed_its_commits():
+    linked = _linked(_pushes(("Nick@gmail.test", "ANA", 36), ("teammate@gmail.test", "ana", 2)))
+    assert linked["Nick@gmail.test"] == ("pk-ana", "gitea_push_records")
+    # Ana pushed the teammate's only commits too, but they are not most of what Ana pushed.
+    assert linked["teammate@gmail.test"][0] is None
+
+
+def test_club_email_commits_do_not_count_for_or_against_an_account():
+    # Bo pushed 20 of Ana's commits and 20 of their own, all with known authors, and 3 under a nickname.
+    linked = _linked(_pushes(("ana@umd.test", "bo", 20), ("BO@umd.test", "bo", 20), ("nick@gmail.test", "bo", 3)))
+    assert linked == {"ana@umd.test": ("pk-ana", "peopleportal_authentik_onboarded_users"),
+                      "BO@umd.test": ("pk-bo", "peopleportal_authentik_onboarded_users"),
+                      "nick@gmail.test": ("pk-bo", "gitea_push_records")}
+
+
+def test_push_records_never_guess():
+    for pushes in (
+        [("nick@gmail.test", "ana", 2), ("nick@gmail.test", "bo", 2)],          # two accounts, no majority
+        [("nick@gmail.test", "ana", 2), ("other@gmail.test", "ana", 2)],        # two authors, no majority
+        [("nick@gmail.test", "not-on-roster", 5)],                              # unknown account
+        [("noreply@anthropic.com", "ana", 5)], [("cursoragent@cursor.com", "ana", 5)],
+        [("49699333+dependabot[bot]@users.noreply.github.com", "ana", 5)],      # not written by whoever pushed it
+        [("198982749+Copilot@users.noreply.github.com", "ana", 5)],
+    ):
+        assert all(pk is None for pk, _ in _linked(_pushes(*pushes)).values()), pushes
+    # A member's private GitHub address is theirs alone, so it does count.
+    assert _linked(_pushes(("123+nick@users.noreply.github.com", "ana", 1)))["123+nick@users.noreply.github.com"][0] == "pk-ana"
+
+
+def test_push_records_win_over_the_pull_request_author():
+    # A commit inside a teammate's pull request belongs to whoever pushes that author's work.
+    roster, commit = _pr_evidence_case()
+    rows = resolve_git_identities([], roster, [commit(1, "a", "teammate@gmail.test", "ana")],
+                                  pushed_commits=_pushes(("teammate@gmail.test", "bo", 2)))
+    assert [(row.authentik_user_pk, row.source_name) for row in rows] == [("pk-bo", "gitea_push_records")]
+
+
+def test_club_email_ignores_case_and_a_shared_one_stays_ambiguous():
+    roster, commit = _pr_evidence_case()
+    [row] = resolve_git_identities([], roster, [commit(1, "a", " Ana@UMD.test", None)])
+    assert (row.authentik_user_pk, row.match_method) == ("pk-ana", "directory_email")
+    at = roster.retrieved_at
+    twins = AuthentikRoster([*roster.users, AuthentikUser("pk-2", "ana2", "ANA@umd.test", "Ana", True, at)], at)
+    [row] = resolve_git_identities([], twins, [commit(1, "a", "ana@umd.test", "bo")])
+    assert (row.authentik_user_pk, row.match_method, row.candidate_count) == (None, "ambiguous_email", 2)
+
+
+def test_coverage_warns_when_nobody_is_credited_for_a_tenth_of_the_code():
+    def row(pk, lines, name):
+        values = {field.name: 0 for field in fields(EngineeringContribution)}
+        return EngineeringContribution(**values | {"authentik_user_pk": pk, "eligible_source_lines": lines,
+            "raw_author_identities_json": [{"author_name": name, "author_email": f"{name}@gmail.test"}]})
+
+    def result(known, unlinked):
+        return identity_coverage([row("pk-ana", known, "ana"), row(None, unlinked, "nick")])
+
+    assert result(90, 10).passed and identity_coverage([]).passed
+    warned = result(89, 11)
+    assert not warned.passed and warned.metadata["largest_unlinked_authors"].value == {"nick": 11}
+    assert "gmail" not in str(warned.metadata)  # emails stay out of check results

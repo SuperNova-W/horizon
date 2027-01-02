@@ -12,6 +12,7 @@ assets.
 from __future__ import annotations
 
 import dataclasses
+import json
 import ipaddress
 import logging
 import os
@@ -262,6 +263,16 @@ class PullRequestCommit:
     message: str
     # Gitea login of the PR's author; evidence for identity resolution only.
     pull_request_author_login: str | None = None
+
+
+@dataclass(frozen=True)
+class PushedCommit:
+    """One commit from Gitea's push records and the account that pushed it first."""
+
+    commit_sha: str
+    author_email: str
+    pushed_by_login: str
+    pushed_at: datetime
 
 
 @dataclass(frozen=True)
@@ -522,6 +533,48 @@ class GiteaClient(ConfigurableResource):
             ) from exc
 
         return commits
+
+    def get_pushed_commits(self, repository: Repository) -> list[PushedCommit]:
+        """Every commit in the repository's push records, with the account that pushed it first.
+
+        Gitea lists at most five commits per push, so a long push is only partly covered. The feed has
+        no Link header, and its total counts rows it does not return, so pages are read until one is
+        empty. It is newest first: activity during the read repeats rows and never hides one.
+        """
+        url = f"{self._api_base()}{self._repository_api_path(repository)}/activities/feeds"
+        first: dict[str, tuple[datetime, int, PushedCommit]] = {}
+        page = 1
+        try:
+            with safe_client("gitea", timeout=self.timeout_seconds, headers=self._headers(),
+                             follow_redirects=False) as client:
+                while True:
+                    if page > max_pages():
+                        raise UpstreamProtectionAbort(f"Gitea push records exceeded {max_pages()} pages for {repository.slug}.")
+                    response = client.get(url, params={"page": str(page), "limit": str(_GITEA_PAGE_SIZE)})
+                    if response.status_code >= 400:
+                        raise GiteaError(f"GET {url} page {page} returned {response.status_code}.")
+                    events = response.json()
+                    if not isinstance(events, list):
+                        raise GiteaError(f"GET {url} page {page} did not return a JSON array.")
+                    if not events:
+                        break
+                    for event in events:
+                        # A push that only creates a branch has no content.
+                        if event.get("op_type") != "commit_repo" or not event.get("content"):
+                            continue
+                        pushed_at = self._parse_aware_datetime(event.get("created"), "Gitea push time")
+                        login = event["act_user"]["login"]
+                        for commit in json.loads(event["content"]).get("Commits") or []:
+                            row = PushedCommit(commit["Sha1"], commit["AuthorEmail"], login, pushed_at)
+                            candidate = (pushed_at, event["id"], row)
+                            if row.commit_sha not in first or candidate[:2] < first[row.commit_sha][:2]:
+                                first[row.commit_sha] = candidate
+                    page += 1
+        except httpx.HTTPError as exc:
+            raise GiteaError(f"Gitea push record request failed: {type(exc).__name__}.") from exc
+        except (KeyError, TypeError, AttributeError, ValueError) as exc:
+            raise GiteaError(f"Gitea returned a malformed push record for {repository.slug}.") from exc
+        return [row for _, _, row in first.values()]
 
     def _get_paginated_list(
         self,
