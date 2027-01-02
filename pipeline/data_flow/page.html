@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horizon data flow</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%232456a6'/%3E%3Cpath d='M8 25h24M12 21a8 8 0 0 1 16 0M20 7v4M7 13l3 3M33 13l-3 3' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* Layout: four bays left to right, one for each phase, with stages wired inside and between them.
+   The bay colors run from blue to plum, like the sky over Horizon's mark. Status has its own colors. */
+:root {
+  color-scheme: light;
+  --page: #f6f7fa; --card: #ffffff; --ink: #14181f; --soft: #59616e; --line: #dfe3ea; --hover: #f0f2f6;
+  --sources: #3d6f95; --repository: #2456a6; --projects: #5b4bb5; --ranking: #93427f;
+  --good: #1d7f4e; --warn: #96610a; --bad: #c0322b; --wire: #b4bcc9;
+  --tint: 7%;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0e1116; --card: #181c23; --ink: #eef1f6; --soft: #a0a8b6; --line: #2b313b; --hover: #212731;
+    --sources: #7fb2d9; --repository: #7ba7f0; --projects: #a99cf5; --ranking: #e092cb;
+    --good: #5cc98f; --warn: #e0ab4e; --bad: #f28379; --wire: #4a5362;
+    --tint: 9%;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+main, header { max-width: 1480px; margin: 0 auto; padding-inline: clamp(16px, 2.5vw, 36px); }
+h1, h2, h3, p { margin: 0; }
+button, select { font: inherit; color: inherit; }
+a { color: var(--repository); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--repository); outline-offset: 2px; }
+.sources { --hue: var(--sources); } .repository { --hue: var(--repository); }
+.projects { --hue: var(--projects); } .ranking { --hue: var(--ranking); }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-block: 18px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; margin-right: auto; }
+.brand svg { width: 28px; height: 28px; }
+header label { color: var(--soft); display: flex; align-items: center; gap: 8px; }
+select { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; max-width: 72vw; }
+.summary { padding: 10px 0 22px; display: grid; gap: 4px; }
+.summary h1 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; letter-spacing: -0.02em; font-weight: 620; text-wrap: balance; }
+.summary p { color: var(--soft); }
+.summary .problem { color: var(--bad); max-width: 90ch; overflow-wrap: anywhere; }
+.clock { display: grid; gap: 8px; margin-bottom: 20px; }
+.clock div { display: flex; gap: 3px; } .clock div + div { flex-wrap: wrap; gap: 2px 24px; font-size: 12.5px; }
+.clock i { height: 8px; min-width: 4px; background: var(--hue); border-radius: 2px; flex: var(--share) 1 0; }
+.clock i:first-child { border-radius: 8px 2px 2px 8px; } .clock i:last-child { border-radius: 2px 8px 8px 2px; }
+.clock b { font-weight: 600; color: var(--hue); } .clock span { color: var(--soft); font-variant-numeric: tabular-nums; }
+
+.scroll { overflow-x: auto; }
+.map { position: relative; display: grid; grid-template-columns: 1fr 1.5fr 1fr 1fr; gap: 44px; min-width: 1100px; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.wires path { --wire-now: color-mix(in oklab, var(--hue, var(--wire)) 55%, var(--wire)); fill: none; stroke: var(--wire-now); stroke-width: 1.6; transition: stroke 160ms, opacity 160ms; }
+.wires path.end { fill: var(--wire-now); stroke: none; }
+.wires path.lit { stroke: var(--hue); stroke-width: 2.4; } .wires path.lit.end { fill: var(--hue); stroke: none; }
+.wires .dim { opacity: 0.35; }
+.wires path.live { stroke-dasharray: 5 7; animation: flow 900ms linear infinite; stroke: var(--hue); stroke-width: 2.4; }
+@keyframes flow { to { stroke-dashoffset: -12; } }
+.bay { border-radius: 18px; background: color-mix(in oklab, var(--hue) var(--tint), var(--page)); padding: 16px 20px 22px; display: flex; flex-direction: column; }
+.bay > h2 { font-size: 15px; font-weight: 620; color: var(--hue); }
+.bay > p { color: var(--soft); font-size: 12.5px; margin-bottom: 14px; }
+.stack { display: grid; gap: 30px; grid-template-columns: 1fr 1fr; flex: 1; align-content: space-between; }
+.stack > * { grid-column: 1 / -1; } .stack > .half { grid-column: auto; }
+.stage { position: relative; z-index: 1; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; cursor: pointer; display: grid; gap: 4px; align-content: start; transition: border-color 160ms, box-shadow 160ms, opacity 160ms; }
+.stage:hover { border-color: var(--hue); }
+.stage[aria-pressed="true"] { border-color: var(--hue); box-shadow: 0 0 0 1.5px var(--hue), 0 6px 18px -8px color-mix(in oklab, var(--hue) 55%, transparent); }
+.stage.far { opacity: 0.5; }
+.stage .top { display: flex; align-items: baseline; gap: 8px; }
+.stage b { font-weight: 620; flex: 1; line-height: 1.3; }
+.stage p { color: var(--soft); font-size: 12.5px; line-height: 1.42; }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.facts strong { font-weight: 620; } .facts .time { color: var(--soft); margin-left: auto; }
+.status { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.status.ok { color: var(--good); } .status.warning { color: var(--warn); }
+.status.failed, .status.stopped { color: var(--bad); } .status.running { color: var(--repository); } .status.none { color: var(--soft); font-weight: 400; }
+.ends { display: grid; gap: 8px; }
+.end { position: relative; z-index: 1; border-radius: 9px; padding: 6px 12px; background: color-mix(in oklab, var(--hue) 16%, var(--card)); font-size: 12.5px; line-height: 1.35; }
+.end b { display: block; font-weight: 620; } .end span { color: var(--soft); }
+
+.detail, .repos { margin-top: 26px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+.detail { display: grid; grid-template-columns: minmax(0, 1fr) 370px; }
+.detail .left { padding: 20px 24px 26px; min-width: 0; }
+.detail h2, .repos h2 { font-size: 19px; letter-spacing: -0.01em; font-weight: 620; }
+.detail h2 { color: var(--hue); } .detail .left > p, .repos > p { color: var(--soft); max-width: 70ch; }
+.steps { position: relative; display: flex; gap: 34px; align-items: center; padding: 20px 2px 4px; width: max-content; min-width: 100%; }
+.layer { display: grid; gap: 12px; }
+.step { position: relative; z-index: 1; width: 160px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; cursor: pointer; display: grid; transition: border-color 160ms; }
+.step:hover { border-color: var(--hue); }
+.step[aria-pressed="true"] { border-color: var(--hue); box-shadow: 0 0 0 1.5px var(--hue); }
+.step b { font-weight: 600; line-height: 1.35; }
+.step .facts { margin: 0; gap: 8px; }
+aside { border-left: 1px solid var(--line); padding: 20px 22px 26px; display: grid; gap: 15px; align-content: start; min-width: 0; }
+aside h3 { font-size: 16px; font-weight: 620; } aside h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: var(--soft); }
+code { font: 12px var(--mono); color: var(--soft); overflow-wrap: anywhere; }
+.numbers { border-collapse: collapse; width: 100%; max-width: 560px; margin-top: 22px; font-variant-numeric: tabular-nums; }
+.numbers td, .numbers th { padding: 4px 0; text-align: right; font-weight: 400; border-bottom: 1px solid var(--line); } .numbers td:first-child, .numbers th:first-child { text-align: left; }
+.numbers th { color: var(--soft); font-size: 12.5px; } .numbers td:nth-child(3) { color: var(--soft); } .numbers tr:last-child td { border: 0; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; }
+.links button { border: 1px solid var(--line); background: none; border-radius: 7px; padding: 2px 9px; cursor: pointer; font-size: 13px; }
+.links button:hover { background: var(--hover); }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; } .checks li { line-height: 1.4; }
+.checks small { display: block; color: var(--soft); font-size: 12.5px; }
+.error { border-left: 3px solid var(--bad); padding-left: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.repos { padding: 20px 24px 14px; margin-bottom: 44px; }
+.repos table { border-collapse: collapse; width: 100%; min-width: 640px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.repos th { text-align: left; font-weight: 500; color: var(--soft); font-size: 12.5px; }
+.repos td, .repos th { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); } .repos tr:last-child td { border: 0; }
+.repos .num { text-align: right; } .repos th:last-child { width: 32%; padding-left: 16px; } .repos td:last-child { padding-left: 16px; }
+.bar { display: flex; align-items: center; gap: 8px; } .bar i { height: 8px; border-radius: 4px; background: var(--repository); flex: 0 0 auto; min-width: 3px; }
+.empty { padding: 40px 0; color: var(--soft); }
+@media (max-width: 1060px) { .detail { grid-template-columns: 1fr; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 760px) {
+  .map { grid-template-columns: 1fr; min-width: 0; gap: 14px; } .map > .wires { display: none; } .stack { gap: 10px; }
+  .detail .left, aside, .repos { padding-inline: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#2456a6"/><path d="M8 25h24M12 21a8 8 0 0 1 16 0M20 7v4M7 13l3 3M33 13l-3 3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>Horizon data flow</div>
+  <label for="run">Run <select id="run"></select></label>
+  <a id="dagster" hidden>Open Dagster</a>
+</header>
+<main>
+  <section class="summary" id="summary" aria-live="polite"><h1>Loading the pipeline</h1></section>
+  <div class="clock" id="clock"></div>
+  <div class="scroll"><div class="map" id="map"></div></div>
+  <section class="detail" id="detail" hidden></section>
+  <section class="repos" id="repos" hidden></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const WORDS = {ok: "Done", warning: "Warning", failed: "Failed", running: "Running", stopped: "Stopped", none: "Not run"};
+const state = {graph: null, runs: [], run: null, before: null, runId: null, stage: null, step: null};
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "style") node.style.cssText = value;
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+const number = value => value.toLocaleString("en-US");
+const plural = (count, word) => `${number(count)} ${word}${count === 1 ? "" : "s"}`;
+function duration(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  if (seconds < 1) return "under 1s";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const total = Math.round(seconds), h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60);
+  return h ? `${h}h ${m}m` : `${m}m ${total % 60}s`;
+}
+const when = stamp => stamp ? new Date(stamp * 1000).toLocaleString("en-US", {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "";
+const words = key => { const text = key.replace(/^dagster\//, "").replace(/_/g, " ").replace(/\bprs\b/g, "PRs").replace(/\b(pr|sow)\b/g, word => word.toUpperCase()); return text[0].toUpperCase() + text.slice(1); };
+const stepRun = name => state.run && state.run.steps[name] || null;
+const stageOf = id => state.graph.stages.find(stage => stage.id === id);
+
+function stageRun(stage) {
+  const seen = stage.steps.map(stepRun).filter(step => step && step.runs);
+  const status = ["failed", "running", "stopped", "warning"].find(wanted => seen.some(step => step.status === wanted));
+  return {seconds: seen.reduce((sum, step) => sum + step.seconds, 0), status: seen.length ? status || "ok" : "none"};
+}
+function label(status, word) {
+  const waiting = status === "none" && state.run && state.run.status === "running";
+  return el("span", {class: `status ${status}`}, word || (waiting ? "Waiting" : WORDS[status]));
+}
+function missed(step) { return Object.values(step.checks).reduce((sum, check) => sum + check.missed.length, 0); }
+
+function drawSummary() {
+  const run = state.run, box = $("summary");
+  if (!run) {
+    box.replaceChildren(el("h1", {}, "No runs recorded yet"),
+      el("p", {}, "The map below shows how the pipeline fits together. Results appear here after the next run."));
+    $("clock").replaceChildren();
+    return;
+  }
+  const steps = Object.entries(run.steps), failed = steps.filter(([, step]) => step.status === "failed");
+  const warned = steps.reduce((sum, [, step]) => sum + missed(step), 0);
+  const passed = steps.reduce((sum, [, step]) => sum + Object.values(step.checks).reduce((a, check) => a + check.passed, 0), 0);
+  const active = steps.find(([, step]) => step.status === "running");
+  const title = {
+    failed: failed.length ? `Failed at “${state.graph.steps[failed[0][0]].title}”` : "The run failed",
+    running: active ? `Running now: ${stageOf(state.graph.steps[active[0]].stage).title.toLowerCase()}` : "Running now",
+    stopped: "The run was stopped before it finished",
+    partial: "Data is collected, but projects and rankings are not updated yet",
+    ok: warned ? `Finished, with ${plural(warned, "warning")} to look at` : "Finished without problems",
+  }[run.status];
+  const problem = failed.length && failed[0][1].errors[0];
+  box.replaceChildren(...[el("h1", {}, title),
+    el("p", {}, [`Started ${when(run.started)}`, `${duration(run.seconds)} of work`,
+      run.repositories.length === 1 ? "1 repository" : run.repositories.length ? `${run.repositories.length} repositories` : null,
+      `${plural(passed, "check")} passed`].filter(Boolean).join(" · ")),
+    problem ? el("p", {class: "problem"}, (problem.repository ? problem.repository + ": " : "") + problem.message) : null].filter(Boolean));
+  const phases = state.graph.phases.filter(phase => run.phases[phase.id]);
+  $("clock").replaceChildren(
+    el("div", {"aria-hidden": "true"}, phases.map(phase => el("i", {class: phase.id, style: `--share:${run.phases[phase.id].seconds}`}))),
+    el("div", {}, phases.map(phase => el("span", {class: phase.id}, el("b", {}, phase.title), ` ${duration(run.phases[phase.id].seconds)}`))));
+}
+
+function card(stage) {
+  const run = stageRun(stage), head = stage.headline;
+  const value = head && stepRun(head.step) ? stepRun(head.step).numbers[head.number] : undefined;
+  const half = ["04_code_ownership", "05_reviews_and_commits"].includes(stage.id);
+  return el("button", {class: `stage${half ? " half" : ""}`, "data-id": stage.id, type: "button",
+      "aria-pressed": String(state.stage === stage.id),
+      onclick: () => choose(stage.id, null), onmouseenter: () => light(stage.id), onmouseleave: () => light(null),
+      onfocus: () => light(stage.id), onblur: () => light(null)},
+    el("span", {class: "top"}, el("b", {}, stage.title), state.run ? label(run.status) : null),
+    el("p", {}, stage.purpose),
+    el("span", {class: "facts"},
+      value !== undefined ? el("span", {}, el("strong", {}, number(value)), ` ${head.label}`) : el("span", {}, plural(stage.steps.length, "step")),
+      stage.steps.some(name => state.graph.steps[name].kinds.includes("gemini")) ? el("span", {}, "Gemini") : null,
+      run.seconds ? el("span", {class: "time"}, duration(run.seconds)) : null));
+}
+
+function drawMap() {
+  const graph = state.graph;
+  const end = row => el("div", {class: "end", "data-end": row.name}, el("b", {}, row.name), el("span", {}, row.purpose));
+  $("map").replaceChildren(...graph.phases.map(phase => {
+    const stages = graph.stages.filter(stage => stage.phase === phase.id);
+    const part = state.run && state.run.phases[phase.id];
+    const repeat = phase.id === "repository" && part ? `Once for each of ${part.runs} repositories` : phase.repeat;
+    const sources = phase.id === "sources" ? el("div", {class: "ends"}, graph.sources.map(end)) : null;
+    const outputs = graph.outputs.filter(row => stages.some(stage => row.stages.includes(stage.id)));
+    return el("section", {class: `bay ${phase.id}`}, el("h2", {}, phase.title), el("p", {}, repeat),
+      el("div", {class: "stack"}, stages.map(card), sources, outputs.length ? el("div", {class: "ends"}, outputs.map(end)) : null));
+  }), svg("wires"));
+  wireMap();
+}
+
+function svg(name) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  node.setAttribute("class", name); node.setAttribute("aria-hidden", "true");
+  return node;
+}
+function wire(layer, a, b, ids, live) {
+  // a and b are {x, y, side}. The curve leaves and arrives square to the card's edge.
+  const out = {right: [1, 0], left: [-1, 0], bottom: [0, 1], top: [0, -1]};
+  const [ax, ay] = out[a.side], [bx, by] = out[b.side], tip = 6;
+  const bend = a.side === "left" ? 16 : Math.max(16, (Math.abs(b.x - a.x) * Math.abs(ax) + Math.abs(b.y - a.y) * Math.abs(ay)) / 2);
+  const tx = b.x + bx * tip, ty = b.y + by * tip;
+  const line = document.createElementNS(layer.namespaceURI, "path"), arrow = line.cloneNode();
+  line.setAttribute("d", `M${a.x} ${a.y}C${a.x + ax * bend} ${a.y + ay * bend} ${tx + bx * bend} ${ty + by * bend} ${tx} ${ty}`);
+  arrow.setAttribute("d", `M${b.x + bx} ${b.y + by}L${tx + by * 4} ${ty + bx * 4}L${tx - by * 4} ${ty - bx * 4}Z`);
+  const from = state.graph.stages.find(stage => stage.id === ids[0]), hue = from ? from.phase : ids[0] in state.graph.steps ? stageOf(state.stage).phase : "sources";
+  line.setAttribute("class", live ? `${hue} live` : hue);
+  arrow.setAttribute("class", `${hue} end`);
+  for (const path of [line, arrow]) { path.dataset.from = ids[0]; path.dataset.to = ids[1]; layer.append(path); }
+}
+function boxes(root) {
+  const base = root.getBoundingClientRect();
+  return node => {
+    const r = node.getBoundingClientRect(), x = r.left - base.left, y = r.top - base.top;
+    return {x, y, right: x + r.width, bottom: y + r.height, cx: x + r.width / 2, cy: y + r.height / 2};
+  };
+}
+function wireMap() {
+  const map = $("map"), layer = map.querySelector(".wires"), box = boxes(map);
+  layer.replaceChildren();
+  const find = id => box(map.querySelector(`[data-id="${id}"]`));
+  for (const [from, to] of state.graph.shown) {
+    const a = find(from), b = find(to), live = state.run && state.run.status === "running" && stageRun(stageOf(to)).status === "running";
+    if (stageOf(from).phase !== stageOf(to).phase) wire(layer, {x: a.right, y: a.cy, side: "right"}, {x: b.x, y: b.cy, side: "left"}, [from, to], live);
+    else {
+      // Straight down when one card sits under the other, also for the two half-width cards.
+      const x = a.right - a.x < b.right - b.x ? a.cx : b.cx;
+      wire(layer, {x, y: a.bottom, side: "bottom"}, {x, y: b.y, side: "top"}, [from, to], live);
+    }
+  }
+  for (const row of state.graph.sources) for (const to of row.stages) {
+    const a = box(map.querySelector(`[data-end="${row.name}"]`)), b = find(to);
+    if (stageOf(to).phase === "sources") wire(layer, {x: a.x, y: a.cy, side: "left"}, {x: b.x, y: b.cy + 14, side: "left"}, [row.name, to]);
+    else wire(layer, {x: a.right, y: a.cy, side: "right"}, {x: b.x, y: b.cy + 14, side: "left"}, [row.name, to]);
+  }
+  for (const row of state.graph.outputs) for (const from of row.stages) {
+    const a = find(from), b = box(map.querySelector(`[data-end="${row.name}"]`));
+    wire(layer, {x: a.cx, y: a.bottom, side: "bottom"}, {x: a.cx, y: b.y, side: "top"}, [from, row.name]);
+  }
+}
+function light(id) {
+  const near = new Set([id]);
+  for (const [from, to] of state.graph.links) { if (from === id) near.add(to); if (to === id) near.add(from); }
+  for (const node of $("map").querySelectorAll(".stage")) node.classList.toggle("far", Boolean(id) && !near.has(node.dataset.id));
+  for (const path of $("map").querySelectorAll(".wires path")) {
+    const on = id && (path.dataset.from === id || path.dataset.to === id);
+    path.classList.toggle("lit", Boolean(on)); path.classList.toggle("dim", Boolean(id) && !on);
+  }
+}
+
+function layers(stage) {
+  const depth = {};
+  for (const name of stage.steps) {
+    const above = state.graph.steps[name].reads.filter(read => stage.steps.includes(read));
+    depth[name] = above.length ? Math.max(...above.map(read => depth[read])) + 1 : 0;
+  }
+  // Sit next to the first step that reads it, so no wire runs behind another card.
+  for (const name of [...stage.steps].reverse()) {
+    const below = stage.steps.filter(other => state.graph.steps[other].reads.includes(name));
+    if (below.length) depth[name] = Math.min(...below.map(other => depth[other])) - 1;
+  }
+  const rows = [];
+  for (const name of stage.steps) (rows[depth[name]] ||= []).push(name);
+  // Put each step near the steps it reads from, so the wires cross less.
+  const place = {};
+  for (const row of rows) {
+    const at = name => { const above = stage.wires.filter(([, to]) => to === name).map(([from]) => place[from] ?? 0);
+      return above.length ? above.reduce((a, b) => a + b, 0) / above.length : 0; };
+    row.sort((a, b) => at(a) - at(b)).forEach((name, index) => { place[name] = (index + 0.5) / row.length; });
+  }
+  return rows;
+}
+function drawDetail() {
+  const stage = stageOf(state.stage), name = state.step, info = state.graph.steps[name], run = stepRun(name);
+  const old = state.before && state.before.steps[name];
+  const jump = list => el("div", {class: "links"}, list.map(other => el("button", {type: "button", "data-id": "jump-" + other,
+    onclick: () => choose(state.graph.steps[other].stage, other)}, state.graph.steps[other].title)));
+  const reads = info.reads.filter(read => read !== "feature_store_schema");
+  const used = Object.keys(state.graph.steps).filter(other => name !== "feature_store_schema" && state.graph.steps[other].reads.includes(name));
+  const numbers = run ? Object.entries(run.numbers) : [];
+  const asset = state.graph.dagster_url && `${state.graph.dagster_url}/assets/${info.path.map(encodeURIComponent).join("/")}`;
+  const box = $("detail");
+  box.hidden = false; box.className = `detail ${stage.phase}`;
+  box.replaceChildren(
+    el("div", {class: "left"}, el("h2", {}, stage.title), el("p", {}, stage.purpose),
+      el("div", {class: "scroll"}, el("div", {class: "steps", id: "steps"}, layers(stage).map(row => el("div", {class: "layer"}, row.map(step => {
+        const seen = stepRun(step);
+        return el("button", {class: "step", type: "button", "data-id": step, "aria-pressed": String(step === name), onclick: () => choose(stage.id, step)},
+          el("b", {}, state.graph.steps[step].title),
+          el("span", {class: "facts"}, state.run ? label(seen && seen.runs ? seen.status : "none") : null,
+            seen && seen.runs ? el("span", {class: "time"}, duration(seen.seconds)) : null));
+      }))), svg("wires"))),
+      numbers.length ? el("table", {class: "numbers"}, el("thead", {}, el("tr", {}, el("th", {}, "Numbers"), el("th", {}, "This run"), old ? el("th", {}, "Last good run") : null)),
+        el("tbody", {}, numbers.map(([key, value]) => el("tr", {}, el("td", {}, words(key)), el("td", {}, number(value)),
+          old ? el("td", {}, old.numbers[key] === undefined ? "" : number(old.numbers[key])) : null)))) : null),
+    el("aside", {},
+      el("div", {}, el("h3", {}, info.title), el("code", {}, name)),
+      el("p", {}, info.purpose),
+      run && run.runs ? el("p", {}, label(run.status), ` ${duration(run.seconds)}${run.runs > 1 ? ` in total over ${run.runs} runs` : ""}`) : null,
+      run ? run.errors.map(error => el("div", {class: "error"}, error.repository ? el("b", {}, error.repository + "\n") : null, error.message)) : null,
+      info.checks.length ? el("div", {}, el("h4", {}, "Checks"), el("ul", {class: "checks"}, info.checks.map(check => {
+        const seen = run && run.checks[check.name], bad = seen && seen.missed.length;
+        const where = bad ? seen.missed.map(miss => miss.repository).filter(Boolean) : [];
+        return el("li", {}, !bad && seen ? label("ok", "Passed") : label(!seen ? "none" : seen.severity === "ERROR" ? "failed" : "warning"), ` ${words(check.name)}`,
+          bad ? el("small", {}, where.length ? `In ${where.join(", ")}` : Object.entries(seen.missed[0].numbers).map(([key, value]) => `${words(key)}: ${number(value)}`).join(", ")) : null,
+          check.description ? el("small", {}, check.description) : null);
+      }))) : null,
+      reads.length ? el("div", {}, el("h4", {}, "Reads from"), jump(reads)) : null,
+      used.length ? el("div", {}, el("h4", {}, "Used by"), jump(used)) : null,
+      asset ? el("a", {href: asset, target: "_blank", rel: "noopener"}, "Open this step in Dagster") : null));
+  wireSteps();
+}
+function wireSteps() {
+  const root = $("steps"); if (!root) return;
+  const layer = root.querySelector(".wires"), box = boxes(root);
+  layer.replaceChildren();
+  for (const [from, to] of stageOf(state.stage).wires) {
+    const a = box(root.querySelector(`[data-id="${from}"]`)), b = box(root.querySelector(`[data-id="${to}"]`));
+    wire(layer, {x: a.right, y: a.cy, side: "right"}, {x: b.x, y: b.cy, side: "left"}, [from, to]);
+  }
+  for (const path of layer.querySelectorAll("path")) path.classList.toggle("lit", path.dataset.from === state.step || path.dataset.to === state.step);
+}
+
+function drawRepositories() {
+  const box = $("repos"), rows = state.run ? state.run.repositories : [];
+  box.hidden = !rows.length;
+  const longest = Math.max(1, ...rows.map(row => row.seconds || 0)), url = state.graph.dagster_url;
+  box.replaceChildren(el("h2", {}, "Repositories in this run"), el("p", {}, "Slowest first."),
+    el("div", {class: "scroll"}, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Repository"), el("th", {}, "Result"),
+      el("th", {class: "num"}, "Lines read"), el("th", {class: "num"}, "Commits"), el("th", {}, "Time"))),
+    el("tbody", {}, rows.map(row => el("tr", {},
+      el("td", {}, url ? el("a", {href: `${url}/runs/${row.run_id}`, target: "_blank", rel: "noopener"}, row.name) : row.name),
+      el("td", {}, label(row.status), row.error ? el("div", {class: "error"}, row.error) : null),
+      el("td", {class: "num"}, row.lines == null ? "" : number(row.lines)), el("td", {class: "num"}, row.commits == null ? "" : number(row.commits)),
+      el("td", {}, el("span", {class: "bar"}, el("i", {style: `width:${(row.seconds || 0) / longest * 70}%`}), duration(row.seconds)))))))));
+}
+
+function choose(stage, step) {
+  state.stage = stage;
+  const steps = stageOf(stage).steps;
+  state.step = step || steps.find(name => stepRun(name) && ["failed", "warning", "running"].includes(stepRun(name).status)) || steps[0];
+  history.replaceState(null, "", "#" + state.step);
+  draw();
+}
+function draw() {
+  const active = document.activeElement, id = active && active.dataset ? active.dataset.id : null;
+  const inside = active && active.closest("#map") ? "map" : "detail";
+  const sideways = $("steps") ? $("steps").parentNode.scrollLeft : 0;
+  drawSummary(); drawMap(); drawDetail(); drawRepositories();
+  $("steps").parentNode.scrollLeft = sideways;
+  const again = id && ($(inside).querySelector(`[data-id="${id}"]`) || $("steps").querySelector(`[data-id="${state.step}"]`));
+  if (again) again.focus({preventScroll: true});
+}
+async function get(path) {
+  const answer = await fetch(path);
+  if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
+  return answer.json();
+}
+async function load() {
+  state.runs = await get("api/runs");
+  const chosen = state.runs.find(run => run.id === state.runId) || state.runs[0];
+  const before = chosen && state.runs.slice(state.runs.indexOf(chosen) + 1).find(run => run.status === "ok");
+  [state.run, state.before] = await Promise.all([chosen ? get("api/runs/" + chosen.id) : null, before ? get("api/runs/" + before.id) : null]);
+  const names = {ok: "finished", partial: "collected only", failed: "failed", running: "running", stopped: "stopped"};
+  const menu = $("run");
+  menu.parentNode.hidden = !chosen;
+  menu.replaceChildren(...state.runs.map((run, index) => el("option", {value: run.id, selected: run === chosen},
+    `${when(run.started)}, ${names[run.status]}${index ? "" : " (latest)"}`)));
+}
+let timer;
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    await load();
+    if (!state.stage) {
+      const wanted = state.graph.steps[location.hash.slice(1)];
+      const trouble = state.graph.stages.find(stage => ["failed", "running"].includes(stageRun(stage).status));
+      state.stage = wanted ? wanted.stage : (trouble || state.graph.stages[1]).id;
+      choose(state.stage, wanted ? location.hash.slice(1) : null);
+    } else draw();
+  } catch (error) {
+    $("summary").replaceChildren(el("h1", {}, "The run history could not be read"), el("p", {}, `${error.message}. The page tries again by itself.`));
+  }
+  timer = setTimeout(refresh, state.run && state.run.status === "running" ? 5000 : 60000);
+}
+async function start() {
+  try { state.graph = await get("api/graph"); }
+  catch (error) { $("summary").replaceChildren(el("h1", {}, "The page could not load the pipeline"), el("p", {}, `${error.message}. Reload to try again.`)); return; }
+  if (state.graph.dagster_url) { $("dagster").href = state.graph.dagster_url; $("dagster").hidden = false; }
+  $("run").addEventListener("change", event => { state.runId = event.target.value; refresh(); });
+  new ResizeObserver(() => { if (state.stage) { wireMap(); wireSteps(); } }).observe($("map"));
+  await refresh();
+}
+start();
+</script>
+</body>
+</html>

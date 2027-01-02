@@ -17,7 +17,7 @@ from .run_metrics import COUNT_KEYS, FLOW_METRIC_KEYS, compute_project_flow_metr
     ins={"project_run": AssetIn(["horizon_projects", "project_run"])},
     deps=[AssetKey(["horizon_gt_features", "persist_project_sources"]),
           AssetKey(["horizon_gt_features", "pipeline_run_completed"])],
-    group_name="12_project_metrics",
+    group_name="08_project_health",
     kinds={"python", "postgres"},
     owners=["team:innovateshah"],
     tags={"spec": "T5.5"},

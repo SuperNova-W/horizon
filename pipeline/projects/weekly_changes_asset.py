@@ -57,7 +57,7 @@ def load_project_states(connection, run_id: str) -> dict[str, ProjectState]:
 @asset(key=AssetKey(["horizon_projects", "project_weekly_changes"]),
        ins={"project_run": AssetIn(["horizon_projects", "project_run"]),
             "project_health": AssetIn(["horizon_projects", "project_health"])},
-       group_name="14_project_health", kinds={"python", "postgres"}, owners=["team:innovateshah"],
+       group_name="08_project_health", kinds={"python", "postgres"}, owners=["team:innovateshah"],
        tags={"spec": "T5.8"},
        description=("Compares each project with last week's published snapshot (health, SOW tasks, risk flags) "
                     "and its previous week of PR activity, and stores every comparison."),

@@ -24,7 +24,7 @@ from .project_risk_asset import (frozen_timeline_task_facts, latest_asof_overrid
        ins={"project_run":AssetIn(["horizon_projects","project_run"]),
             "project_risk_flags":AssetIn(["horizon_projects","project_risk_flags"]),
             "sow_findings":AssetIn(["horizon_projects","sow_findings"])},
-       group_name="14_project_health",kinds={"python","postgres"},owners=["team:innovateshah"],
+       group_name="08_project_health",kinds={"python","postgres"},owners=["team:innovateshah"],
        tags={"spec":"T5.8"},description=f"Computes project health (rubric {RUBRIC_VERSION}) from the run snapshot, risk findings, and prior public project state.",
        metadata={"table":"horizon_projects.project_health","privacy":"private"})
 def project_health(context:AssetExecutionContext,project_run:ProjectRun,project_risk_flags:ProjectRiskSnapshot,

@@ -179,7 +179,7 @@ def _assert_frozen_source_facts(connection, project_run: ProjectRun, payload: di
             "sow_findings":AssetIn(["horizon_projects","sow_findings"]),
             "project_health":AssetIn(["horizon_projects","project_health"])},
        deps=[AssetKey(["horizon_projects","project_weekly_changes"])],
-       group_name="15_project_publication",kinds={"python","postgres"},owners=["team:innovateshah"],
+       group_name="09_publish_projects",kinds={"python","postgres"},owners=["team:innovateshah"],
        tags={"spec":"T5.8"},description="Validates project read models and atomically publishes one immutable project snapshot.",
        metadata={"tables":"horizon_api.project_summaries,project_detail,project_sow_timeline,project_weekly_changes","privacy":"public"})
 def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,project_risk_flags:ProjectRiskSnapshot,

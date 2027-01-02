@@ -10,7 +10,8 @@ A systemd user timer starts `deploy/homelab/run-pipeline.sh` every night, and
 `pipeline/automation_schedule.py` lets the expensive part run only on the four-day dates. A
 day-of-month expression such as `*/4` would restart its interval each month. A run started before
 11:59 p.m. still belongs to the previous night's date. Server layout, logs and updates are in
-[`deploy/homelab/README.md`](../deploy/homelab/README.md). Disable the older
+[`deploy/homelab/README.md`](../deploy/homelab/README.md). To see what a run did, open the data flow page
+([`docs/data-flow.md`](data-flow.md)). Disable the older
 `weekly_sources_schedule` in any separately running Dagster daemon to avoid duplicate schedules.
 
 ## Two-stage execution

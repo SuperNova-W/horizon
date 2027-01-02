@@ -23,7 +23,7 @@ class SurveyExport:
     responses: tuple[dict[str, Any], ...]
 
 
-@asset(key_prefix=["horizon_gt_features"], group_name="01_sources", kinds={"peopleportal", "python"},
+@asset(key_prefix=["horizon_gt_features"], group_name="01_collect_club_data", kinds={"peopleportal", "python"},
        owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T3.4"}, retry_policy=RetryPolicy(max_retries=2, delay=5),
        description="Fetches the private, service-token-only People Portal survey export for one configured season.",
        metadata={"endpoint": "GET /api/horizon/survey-responses", "privacy": "private respondent-level source"})
@@ -46,7 +46,7 @@ def survey_responses(context: AssetExecutionContext, config: ProjectSourcesConfi
                         tuple(payload["rounds"]), tuple(payload["responses"]))
 
 
-@asset(key_prefix=["horizon_gt_features"], group_name="09_database", kinds={"postgres", "python"},
+@asset(key_prefix=["horizon_gt_features"], group_name="01_collect_club_data", kinds={"postgres", "python"},
        owners=["yash.ponnaganti@gmail.com"], tags={"spec": "T3.4"},
        ins={"survey_responses": AssetIn(["horizon_gt_features", "survey_responses"])},
        description="Validates and upserts survey rounds and answers, then records reconciled fetch proof in the same transaction.",

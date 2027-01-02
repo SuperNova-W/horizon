@@ -26,3 +26,6 @@ identity-aliases.json
 # Track 4 staging harness output and its generated database password.
 dev/t4-staging/out/
 dev/t4-staging/.pg-password
+
+# Dagster run history on a developer machine
+.dagster/

@@ -285,6 +285,14 @@ def execute_pipeline(definitions, postgres, instance, settings, resources=None) 
     return [{"phase": "pool", "run_id": pool["pool_run_id"]}, *signals]
 
 
+def _delete_old_runs(instance) -> None:
+    from .data_flow.data import delete_old_runs
+    try:
+        delete_old_runs(instance, days=90)
+    except Exception as error:  # Old history is never a reason to fail a finished run.
+        print(f"Old run history was not deleted ({type(error).__name__}).", flush=True)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -312,7 +320,9 @@ def main() -> int:
         if args.signals:
             os.environ["HORIZON_PIPELINE_STAGE"] = "signals"
         from .definitions import defs
-        with DagsterInstance.ephemeral() as instance:
+        # With DAGSTER_HOME set, runs are kept and can be read in the Dagster UI (docs/data-flow.md).
+        keep = bool(os.environ.get("DAGSTER_HOME"))
+        with DagsterInstance.get() if keep else DagsterInstance.ephemeral() as instance:
             if args.signals:
                 records = execute_signals(defs, resources["postgres"], instance, settings, resources)
             elif args.pool:
@@ -324,6 +334,8 @@ def main() -> int:
                 preflight(signal_settings, signal_resources, stage="signals")
                 records += execute_signals(defs, signal_resources["postgres"], instance,
                                            signal_settings, signal_resources)
+            if keep:
+                _delete_old_runs(instance)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             Path(summary).write_text("## Horizon pipeline completed\n\n"
                 + f"Completed {len(records)} phase records for {settings.season_type}-{settings.season_year}.\n",

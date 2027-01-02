@@ -77,7 +77,7 @@ def _compute(inputs, project_run: ProjectRun):
           AssetKey(["horizon_gt_features", "persist_blame_commit_summary"]),
           AssetKey(["horizon_gt_features", "persist_git_commit_history"]),
           AssetKey(["horizon_gt_features", "persist_pr_linked_commit_messages"])],
-    group_name="12_project_metrics",
+    group_name="08_project_health",
     kinds={"python", "postgres"},
     owners=["team:innovateshah"],
     tags={"spec": "T5.7"},

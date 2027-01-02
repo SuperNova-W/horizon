@@ -32,5 +32,25 @@ turn off with `sudo tailscale funnel --https=8443 off`. A copy of the web UI als
   manual run `./run-pipeline.sh --manual`; credentials check
   `docker compose --profile jobs run --rm pipeline pipeline.automation --check`.
 
+## Data flow pages
+
+Two read-only pages show the pipeline and its run history ([`docs/data-flow.md`](../../docs/data-flow.md)):
+
+| Page | On the host | On Yash's Tailscale network |
+|---|---|---|
+| Horizon data flow (`data-flow`) | `127.0.0.1:8062` | https://yash-server.tailb73983.ts.net:8444 |
+| Dagster (`dagster`) | `127.0.0.1:8063` | https://yash-server.tailb73983.ts.net:8445 |
+
+```bash
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8062
+sudo tailscale serve --bg --https=8445 http://127.0.0.1:8063
+echo 'HORIZON_DAGSTER_URL=https://yash-server.tailb73983.ts.net:8445' >> .env    # then: docker compose up -d
+```
+
+Use `serve`, never `funnel`: errors and logs can name members. The history is in the `dagster-home` volume. Deleting
+it loses only the history.
+
+## Update
+
 Update (after copying the new code into `src/`): `cd ~/apps/horizon && docker compose build && docker compose --profile jobs build && ./init-db.sh && docker compose up -d`
 Backup: `docker compose exec -T db pg_dump -U horizon -Fc horizon > backups/horizon-$(date +%F).dump`
