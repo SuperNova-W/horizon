@@ -18,6 +18,7 @@ ASSET_KEYS = {
     AssetKey(["horizon_gt_features", "authentik_users"]),
     AssetKey(["horizon_gt_features", "gitea_pull_request_reviews"]),
     AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]),
+    AssetKey(["horizon_gt_features", "gitea_pushed_commits"]),
     AssetKey(["horizon_gt_features", "blame_capture"]),
     AssetKey(["horizon_gt_features", "git_commit_history"]),
     AssetKey(["horizon_gt_features", "persist_git_commit_history"]),
@@ -101,6 +102,7 @@ def test_the_layers_depend_on_each_other_in_order():
     assert AssetKey(["horizon_gt_features", "member_repository_ownership"]) in deps_of("member_ownership")
     assert AssetKey(["horizon_gt_features", "blame_records"]) in deps_of("member_ownership")
     assert AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]) in deps_of("identity_clusters")
+    assert AssetKey(["horizon_gt_features", "gitea_pushed_commits"]) in deps_of("identity_clusters")
     assert AssetKey(["horizon_gt_features", "identity_clusters"]) in deps_of("pr_linked_commit_messages")
     ranking_deps = assets_by_key[AssetKey(["horizon_ranking", "ranking_run"])].asset_deps[
         AssetKey(["horizon_ranking", "ranking_run"])
@@ -251,7 +253,7 @@ def test_every_check_is_registered_against_its_asset():
         (AssetKey(["horizon_gt_features", "blame_records"]), "records_parse_completely"),
         (AssetKey(["horizon_gt_features", "persist_blame_commit_summary"]), "summary_matches_blame"),
         (AssetKey(["horizon_gt_features", "authentik_users"]), "roster_is_non_empty"),
-        (AssetKey(["horizon_gt_features", "identity_clusters"]), "git_identity_mappings_need_review"),
+        (AssetKey(["horizon_gt_features", "engineering_contribution"]), "identity_coverage"),
         (AssetKey(["horizon_gt_features", "member_pr_review_counts"]), "pr_reviewers_resolve_or_need_review"),
         (AssetKey(["horizon_gt_features", "peopleportal_projects"]), "projects_are_non_empty"),
         (AssetKey(["horizon_gt_features", "project_repositories"]), "project_orgs_have_repositories"),

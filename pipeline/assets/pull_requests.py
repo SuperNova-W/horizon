@@ -22,6 +22,7 @@ from ..resources import (
     PullRequestCommit,
     PullRequestReview,
     PullRequestReviewSnapshot,
+    PushedCommit,
     Repository,
 )
 
@@ -231,6 +232,25 @@ def gitea_pull_request_commits(
 
 
 @asset(
+    retry_policy=SOURCE_RETRY_POLICY,
+    group_name="01_sources",
+    kinds={"gitea"},
+    description="T1.3: reads which Gitea account pushed each commit first, to link personal commit emails to members.",
+    metadata={"endpoint": "GET /repos/{owner}/{repo}/activities/feeds", "pagination": "until an empty page",
+              "scope": "up to five commits per push, as Gitea lists them"},
+)
+def gitea_pushed_commits(
+    context: AssetExecutionContext,
+    gitea_repository: Repository,
+    gitea: GiteaClient,
+) -> list[PushedCommit]:
+    rows = gitea.get_pushed_commits(gitea_repository)
+    context.add_output_metadata({"dagster_run_id": context.run.run_id, "rows": len(rows),
+                                 "accounts": len({row.pushed_by_login for row in rows})})
+    return rows
+
+
+@asset(
     group_name="06_pr_metrics",
     kinds={"python"},
     description=(
@@ -281,6 +301,7 @@ __all__ = [
     "REVIEW_COUNT_SCHEMA",
     "gitea_pull_request_commits",
     "gitea_pull_request_reviews",
+    "gitea_pushed_commits",
     "member_pr_review_counts",
     "pr_linked_commit_messages",
 ]

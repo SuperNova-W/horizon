@@ -35,8 +35,9 @@ specs in `../../features/README.md` implement all of this; this page explains th
 
 ## Source data (Tracks 1 and 2)
 
-- T1.3: case-insensitive identity matching, Gitea no-reply addresses and manual aliases
-  (`identity_aliases`). Ambiguous matches are never guessed. No fuzzy name matching, ever.
+- T1.3: commits are linked to members with facts from Gitea only: club email, who pushed the
+  commits, who opened the pull request. No manual aliases and no name matching (Yash, 2027-01-01).
+  See [`docs/commit-authors.md`](../commit-authors.md).
 - T2.5: `blame_commit_summary`, with line-level `blame_records` kept only for each repository's
   latest run (the line table would otherwise outgrow Supabase's storage within the semester).
 - T2.6: default-branch commit history (`git_commits`, `git_commit_coauthors`) and the
