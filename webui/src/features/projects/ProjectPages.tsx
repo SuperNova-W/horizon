@@ -25,6 +25,7 @@ import { ReadApiError } from '../../api/client'
 import { percent, shortDate } from '../../format'
 import { SowTimeline } from './SowTimeline'
 import { HealthTile } from './HealthTile'
+import { hasProgressList } from './progress-list'
 import { FindingList, RiskFlagList, SeverityCounts } from './ProjectSignals'
 import './projects.css'
 
@@ -106,7 +107,9 @@ function ProjectPublication({
           onRefresh={() => void project.refetch()}
           isEmpty={() => false}
         >
-          {({ meta, data: { summary, detail } }) => (
+          {({ meta, data: { summary, detail } }) => {
+            const progressList = hasProgressList(detail.health)
+            return (
             <>
               <header className="page-intro">
                 <div>
@@ -118,28 +121,30 @@ function ProjectPublication({
                   </p>
                 </div>
               </header>
-              <div className="published-project-detail">
+              <div className={progressList ? 'published-project-detail' : 'published-project-detail no-rail'}>
                 <div className="project-main">
-                  <Card title="Project progress" icon={ListTodo} tone="blue">
-                    <dl className="project-totals">
-                      {Object.entries({
-                        Tasks: summary.tasksTotal,
-                        Due: summary.tasksDue,
-                        Done: summary.tasksDone,
-                        Partial: summary.tasksPartial,
-                        Unconfirmed: summary.tasksOverdue,
-                      }).map(([label, value]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd><CountUp value={value} /></dd>
+                  {progressList && (
+                    <Card title="Project progress" icon={ListTodo} tone="blue">
+                      <dl className="project-totals">
+                        {Object.entries({
+                          Tasks: summary.tasksTotal,
+                          Due: summary.tasksDue,
+                          Done: summary.tasksDone,
+                          Partial: summary.tasksPartial,
+                          Unconfirmed: summary.tasksOverdue,
+                        }).map(([label, value]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd><CountUp value={value} /></dd>
+                          </div>
+                        ))}
+                        <div>
+                          <dt>Confirmed</dt>
+                          <dd>{percent.format(summary.percentComplete)}</dd>
                         </div>
-                      ))}
-                      <div>
-                        <dt>Confirmed</dt>
-                        <dd>{percent.format(summary.percentComplete)}</dd>
-                      </div>
-                    </dl>
-                  </Card>
+                      </dl>
+                    </Card>
+                  )}
                   <Card title="Project health" icon={Activity} tone="blue">
                     <HealthTile health={detail.health} />
                   </Card>
@@ -194,37 +199,42 @@ function ProjectPublication({
                       })}
                     </dl>
                   </Card>
-                  <Card
-                    title="Findings"
-                    description="Suggestions for leads to review"
-                    icon={MessageSquareText}
-                    tone="amber"
-                    className="signal-card"
-                    action={<SeverityCounts items={detail.findings} />}
-                  >
-                    <FindingList
-                      findings={detail.findings}
-                      taskTitles={
-                        new Map(timeline.data?.data.tasks.map((task) => [task.taskKey, task.title]))
-                      }
-                    />
-                  </Card>
+                  {progressList && (
+                    <Card
+                      title="Findings"
+                      description="Suggestions for leads to review"
+                      icon={MessageSquareText}
+                      tone="amber"
+                      className="signal-card"
+                      action={<SeverityCounts items={detail.findings} />}
+                    >
+                      <FindingList
+                        findings={detail.findings}
+                        taskTitles={
+                          new Map(timeline.data?.data.tasks.map((task) => [task.taskKey, task.title]))
+                        }
+                      />
+                    </Card>
+                  )}
                 </div>
-                <aside className="project-rail" aria-label="SOW timeline">
-                  <QueryState
-                    available
-                    data={timeline.data}
-                    pending={timeline.isPending}
-                    error={timeline.error}
-                    onRefresh={() => void timeline.refetch()}
-                    isEmpty={() => false}
-                  >
-                    {({ data }) => <SowTimeline document={data} projectPk={projectPk} />}
-                  </QueryState>
-                </aside>
+                {progressList && (
+                  <aside className="project-rail" aria-label="SOW timeline">
+                    <QueryState
+                      available
+                      data={timeline.data}
+                      pending={timeline.isPending}
+                      error={timeline.error}
+                      onRefresh={() => void timeline.refetch()}
+                      isEmpty={() => false}
+                    >
+                      {({ data }) => <SowTimeline document={data} projectPk={projectPk} />}
+                    </QueryState>
+                  </aside>
+                )}
               </div>
             </>
-          )}
+            )
+          }}
         </QueryState>
       )}
     </>

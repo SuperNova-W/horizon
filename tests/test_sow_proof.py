@@ -83,6 +83,23 @@ def test_a_disagreement_gets_one_second_look():
     assert (verdicts["T1"]["verdict"], verdicts["T2"]["verdict"]) == ("none", "partly")
 
 
+def test_every_unproven_task_gets_its_own_second_look_until_something_proves_it(monkeypatch):
+    # Seen on 2027-01-01: a merged chat page was passed over because the first reading linked nothing to it.
+    tasks = [task("p", "T1"), task("p", "T2")]
+    install(monkeypatch, tasks, {"p": [pr("a", 1, title="Chat page")]}, {"p": []})
+    postgres = Postgres()
+    skimmed = Client(rule=lambda t, p: None, proof=lambda payload: _answer(
+        *(("proven", ("E1", "Chat page")) if len(payload["tasks"]) == 1 else ("none",)))(payload))
+    result, _ = run(skimmed, postgres)
+    assert [[t["task_key"] for t in call["tasks"]] for call in skimmed.proof_calls] == [["T1", "T2"], ["T1"], ["T2"]]
+    assert [p["completion"] for p in result["completion_proposals"]] == ["done", "done"]
+    # Both are proven now, so a later unrelated pull request costs one proof call, not three.
+    install(monkeypatch, tasks, {"p": [pr("a", 1, title="Chat page"), pr("a", 2, title="Bump packages")]}, {"p": []})
+    later = Client(rule=lambda t, p: None, proof=_answer("none"))
+    run(later, postgres)
+    assert len(later.proof_calls) == 1
+
+
 def test_missing_tasks_are_asked_again_in_smaller_groups():
     client = Client(proof=lambda payload: _answer("none")({"tasks": payload["tasks"][:1]}))
     verdicts, calls = proof.check(client, "m", [task("p", k) for k in ("T1", "T2", "T3")], [ITEM])

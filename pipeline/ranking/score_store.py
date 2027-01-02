@@ -109,7 +109,8 @@ def write_scores(
             [
                 (
                     ranking_run_id, user_pk, project_pk,
-                    Jsonb({key: {"score": bucket.score, "metricCoverage": bucket.metric_coverage}
+                    Jsonb({key: {"score": bucket.score, "metricCoverage": bucket.metric_coverage,
+                                 "weight": score.weights[key]}
                            for key, bucket in score.buckets.items()}),
                     score.overall_score, min(score.coverage, 1.0), score.status,
                     score.rank_in_group, score.ranked_in_group,

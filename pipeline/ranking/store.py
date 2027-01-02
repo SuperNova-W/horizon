@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ..academic_calendar import work_window
 from .file_type_evidence import collect_members_file_type_evidence
 from .members import ProjectMemberRow, ProjectRow, RankedMember
 from .metrics_code import (
@@ -75,6 +76,8 @@ def upsert_rubric(connection: psycopg.Connection, loaded: LoadedRubric) -> None:
 def read_season_projects(
     connection: psycopg.Connection, season_type: str, season_year: int
 ) -> list[ProjectRow]:
+    """The season's projects, each with a window that runs to the end of classes at least."""
+
     rows = connection.execute(
         """
         SELECT project_pk, season_type, season_year, name, friendly_name,
@@ -84,7 +87,10 @@ def read_season_projects(
         """,
         (season_type, season_year),
     ).fetchall()
-    return [ProjectRow(*row) for row in rows]
+    return [
+        ProjectRow(*row[:5], *work_window(season_type, season_year, row[5], row[6]), row[7])
+        for row in rows
+    ]
 
 
 def read_season_members(
@@ -358,14 +364,18 @@ def read_engineering_contribution(
 def read_blame_commit_summary(
     connection: psycopg.Connection, run_ids: Sequence[str]
 ) -> list[BlameCommitRow]:
-    """Eligible, resolved summary rows of the given runs (never blame_records)."""
+    """Eligible summary rows of the given runs (never blame_records).
+
+    Lines with no known author are included: they count towards a file's size.
+    """
 
     rows = connection.execute(
         """
         SELECT run_id, organization, repository, blamed_file_path, commit_sha,
-               authentik_user_pk, eligible, line_count
+               authentik_user_pk, eligible, line_count, authored_at,
+               reaches_history_boundary
         FROM horizon_gt_features.blame_commit_summary
-        WHERE run_id = ANY(%s) AND eligible AND authentik_user_pk IS NOT NULL
+        WHERE run_id = ANY(%s) AND eligible
         """,
         (list(run_ids),),
     ).fetchall()
@@ -375,7 +385,13 @@ def read_blame_commit_summary(
 def read_member_commit_activity(
     connection: psycopg.Connection, repositories: Sequence[Repository], as_of: datetime
 ) -> list[CommitActivityRow]:
-    """Latest-state activity, so it is filtered by date rather than run id."""
+    """Latest-state activity, so it is filtered by date rather than run id.
+
+    Work that was never merged is left out. A commit that is only on a pull request's
+    branch counts when that pull request was merged, which is how a squash merge keeps
+    the days the work was done on. The branch it was merged into does not matter: teams
+    collect pull requests on a shared branch before it goes to the default branch.
+    """
 
     rows = connection.execute(
         """
@@ -384,9 +400,16 @@ def read_member_commit_activity(
         FROM horizon_gt_features.member_commit_activity AS a
         JOIN unnest(%s::text[], %s::text[]) AS r(organization, repository)
             USING (organization, repository)
-        WHERE a.activity_at <= %s
+        WHERE a.activity_at <= %s AND (a.source = 'default_branch' OR EXISTS (
+            SELECT 1
+            FROM horizon_gt_features.pr_linked_commit_messages AS linked
+            JOIN horizon_gt_features.gitea_pull_requests AS pr
+                ON pr.organization = linked.organization AND pr.repository = linked.repository
+               AND pr.number = linked.pull_request_number
+            WHERE linked.organization = a.organization AND linked.repository = a.repository
+              AND linked.commit_sha = a.commit_sha AND pr.merged AND pr.merged_at <= %s))
         """,
-        (*_split_repositories(repositories), as_of),
+        (*_split_repositories(repositories), as_of, as_of),
     ).fetchall()
     return [CommitActivityRow(*row) for row in rows]
 
@@ -401,10 +424,18 @@ def read_git_commits(
     rows = connection.execute(
         """
         SELECT g.organization, g.repository, g.commit_sha, g.authentik_user_pk,
-               g.authored_at, g.eligible_lines_added, g.on_default_branch
+               g.authored_at, g.eligible_lines_added, g.on_default_branch,
+               cardinality(g.parent_shas) = 0 AS is_root, shared.co_author_pks
         FROM horizon_gt_features.git_commits AS g
         JOIN unnest(%s::text[], %s::text[]) AS r(organization, repository)
             USING (organization, repository)
+        CROSS JOIN LATERAL (
+            SELECT ARRAY(SELECT c.authentik_user_pk
+                         FROM horizon_gt_features.git_commit_coauthors AS c
+                         WHERE c.organization = g.organization AND c.repository = g.repository
+                           AND c.commit_sha = g.commit_sha AND c.authentik_user_pk IS NOT NULL
+            ) AS co_author_pks
+        ) AS shared
         WHERE g.on_default_branch AND g.authentik_user_pk IS NOT NULL
           AND g.authored_at >= %s::date - interval '1 day'
         """,

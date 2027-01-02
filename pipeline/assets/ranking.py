@@ -61,7 +61,7 @@ class RankingRunConfig(Config):
     season_type: str
     season_year: int
     as_of: Optional[str] = None
-    rubric_version: str = "v2"
+    rubric_version: str = "v3"
 
 
 @dataclass(frozen=True)
@@ -399,8 +399,9 @@ def review_and_rating_metrics(
     kinds={"postgres"},
     description=(
         "Computes delivery against the SOW for every ranked member of the run and "
-        "writes it to metric_values: the mean completion of the due SOW tasks each "
-        "engineer owns, and of all the project's due tasks for tech leads. Task "
+        "writes it to metric_values: each engineer's share of the finished SOW tasks "
+        "(the mean completion of their due tasks before rubric v3), and the mean "
+        "completion of all the project's due tasks for tech leads. Task "
         "status comes from the Track 5 project run recorded on the ranking run; "
         "with no published project run, every row is NULL with reason no_sow."
     ),
@@ -432,6 +433,7 @@ def delivery_metrics(
                 )
                 overrides = store.read_sow_task_overrides(connection, project_run_id)
                 matches = store.read_sow_task_matches(connection, project_run_id)
+            with_code = store.read_repositories_by_project(connection, *season)
             values = compute_run_delivery_metrics(
                 members,
                 rubric,
@@ -441,6 +443,7 @@ def delivery_metrics(
                 statuses,
                 overrides,
                 matches,
+                {member.project_pk for member in members} - set(with_code),
             )
             rows = store.replace_metric_values(
                 connection, run_id, DELIVERY_METRIC_KEYS, values

@@ -1,6 +1,6 @@
 """Scheduler boundaries and publication gates; no external API calls or live writes."""
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from types import SimpleNamespace
 
 from dagster import AssetKey
@@ -24,6 +24,18 @@ from pipeline.automation_schedule import is_due, scheduled_date
 ])
 def test_four_day_calendar(stamp, expected):
     assert is_due(datetime.fromisoformat(stamp)) is expected
+
+
+@pytest.mark.parametrize('stamp,last,expected', [
+    ('2026-12-31T23:59:00-05:00', '2026-12-27', True),
+    ('2027-01-01T23:59:00-05:00', '2026-12-27', True),   # Dec 31 was skipped: catch up
+    ('2027-01-02T23:59:00-05:00', '2027-01-01', False),  # caught up; wait for the next date
+    ('2027-01-04T23:59:00-05:00', '2027-01-01', True),   # the calendar does not shift
+    ('2027-01-05T04:59:00-05:00', '2027-01-04', False),  # a retry the same night does not repeat it
+    ('2026-12-03T23:59:00-05:00', '2026-12-01', False),
+])
+def test_missed_run_is_caught_up_the_next_night(stamp, last, expected):
+    assert is_due(datetime.fromisoformat(stamp), date.fromisoformat(last)) is expected
 
 
 def test_calendar_rejects_an_ambiguous_clock():

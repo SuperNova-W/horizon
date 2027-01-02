@@ -11,7 +11,7 @@ def test_a_project_without_repositories_reads_no_code_yet():
     dims = [{"key": key, "missingReason": "no_repository"} for key in ("flow", "quality", "ownership")]
     project = portfolio_project(_row(dims), "Fall 2026")
     assert project["status"] == "no_code"
-    assert project["summary"] == "No code yet: no repository in Gitea · No SOW yet"
+    assert project["summary"] == "No Gitea repository is linked to Horizon · No SOW yet"
 
 
 def test_projects_with_code_keep_their_health_status():
@@ -24,3 +24,11 @@ def test_a_project_without_a_sow_reads_no_sow_yet():
     dims = [{"key": "delivery", "missingReason": "no_sow"}, {"key": "risk", "missingReason": "no_sow"}]
     project = portfolio_project(_row(dims), "Fall 2026")
     assert project["status"] == "no_sow" and project["summary"].startswith("No SOW yet")
+
+
+def test_a_project_without_a_progress_list_is_not_asked_for_a_sow():
+    dims = [{"key": "delivery", "missingReason": "no_progress_list"}]
+    project = portfolio_project(_row(dims), "Fall 2026")
+    assert project["status"] == "no_progress_list" and project["summary"] == "Not tracked against a SOW"
+    scored = portfolio_project(_row(dims, score=80.0, status="on_track"), "Fall 2026")
+    assert scored["status"] == "clear" and "SOW" not in scored["summary"]

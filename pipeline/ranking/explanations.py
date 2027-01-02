@@ -29,8 +29,8 @@ from .members import RankedMember
 from .read_models import StoredMetric, StoredScore, comparison_group_label
 from .rubric import RoleRubric
 
-PROMPT_VERSION = "explain-v2"  # v2 (2026-12-25): plainer wording, rounded numbers, no raw codes
-PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v2.md"
+PROMPT_VERSION = "explain-v3"  # v3 (2027-01-01): nothing recorded can score 0
+PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v3.md"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 FALLBACK_MODEL = "deterministic-fallback"
 MAX_CONCURRENT = 8  # Gemini Flash's per-minute limits allow far more; 4 left the stage waiting
@@ -70,7 +70,10 @@ def explanation_input(
 ) -> dict[str, Any]:
     """Everything the model may see about one member, and nothing else."""
 
-    weights = role_rubric.effective_weights(member.excluded_buckets)
+    weights = {
+        key: score.weight(key, weight / 100)
+        for key, weight in role_rubric.effective_weights(member.excluded_buckets).items()
+    }
     return {
         "role": member.role,
         "comparison_group": comparison_group_label(member),
@@ -81,7 +84,7 @@ def explanation_input(
         "buckets": {
             bucket.key: {
                 "label": bucket.label,
-                "weight": weights[bucket.key] / 100,
+                "weight": weights[bucket.key],
                 "score": score.buckets.get(bucket.key, {}).get("score"),
                 "metrics": [
                     {"label": metric.label, "unit": metric.unit,
@@ -91,7 +94,8 @@ def explanation_input(
                     for metric in bucket.metrics
                 ],
             }
-            for bucket in role_rubric.buckets if bucket.key in weights
+            # A weight of 0 is a part nobody in the group has data for: not part of their score.
+            for bucket in role_rubric.buckets if weights.get(bucket.key)
         },
     }
 
@@ -109,7 +113,7 @@ def fallback(data: Mapping[str, Any]) -> dict[str, Any]:
     else:
         headline = f"Overall score {data['overall_score']:.0f} out of 100."
     summary = (f"{headline} Compared with {data['comparison_group']} ({data['comparison_group_size']} people), "
-               f"with data for {data['coverage']:.0%} of the rubric. Missing data is not counted as low performance.")
+               f"with data for {data['coverage']:.0%} of the rubric.")
     notes, gaps = {}, []
     for key, bucket in data["buckets"].items():
         notes[key] = (f"Scored {bucket['score']:.0f} out of 100." if bucket["score"] is not None

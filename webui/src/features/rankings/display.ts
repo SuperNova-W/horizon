@@ -1,9 +1,10 @@
+// Since rubric v3 every member is ranked; the other labels are for older runs.
 export const rankingStatus = {
   ranked: { label: 'Ranked', reason: 'The member has a published rank.' },
   unranked: { label: 'Unranked', reason: 'No rank was published for this member.' },
   insufficient_data: {
-    label: 'Insufficient data',
-    reason: 'Too little evidence was available to publish a score.',
+    label: 'No rank in this run',
+    reason: 'This run was published before every member was ranked.',
   },
   group_too_small: {
     label: 'Group too small',
@@ -63,11 +64,9 @@ export const bucketShortLabels: Record<string, string> = {
   delivery: 'SOW',
   consistency: 'Consistency',
   review_collaboration: 'Reviews',
-  peer_ratings: 'Lead rating',
   club_engagement: 'Club',
   team_delivery: 'Team SOW',
   review_unblocking: 'Reviews',
-  leadership_ratings: 'Ratings',
   team_consistency: 'Consistency',
   own_code: 'Own code',
 }

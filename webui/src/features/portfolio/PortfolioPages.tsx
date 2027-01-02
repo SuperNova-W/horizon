@@ -28,7 +28,15 @@ const matches = (project: PortfolioProject, filter: string) =>
   filter === 'all' ||
   project.status === filter ||
   (filter === 'attention' && ['watch', 'risk'].includes(project.status))
-const statuses: PortfolioStatus[] = ['clear', 'watch', 'risk', 'insufficient', 'no_code', 'no_sow']
+const statuses: PortfolioStatus[] = [
+  'clear',
+  'watch',
+  'risk',
+  'insufficient',
+  'no_code',
+  'no_sow',
+  'no_progress_list',
+]
 function emptyChangesMessage(
   state: 'computed' | 'no_baseline' | 'unavailable' | undefined,
 ): string {

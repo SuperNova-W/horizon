@@ -81,17 +81,18 @@ def commit_item(commit: dict[str, Any]) -> dict[str, Any]:
 def check(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[str, Any]],
           *, retriever: Retriever | None = None, expected: set[str] = frozenset(),
           project_note: str = "") -> tuple[dict[str, dict[str, Any]], int]:
-    """``_ask`` for every task, then once more for tasks the two readings disagree on.
+    """``_ask`` for every task, then once more, alone, for each unproven ``expected`` task.
 
-    ``expected`` are the tasks the matching call linked to anything. The model sometimes answers
-    "none" for a whole group it skimmed, so an unproven expected task gets one second look and
-    keeps the better answer. Its quotes are checked the same way.
+    The model sometimes answers "none" for a whole group it skimmed: judging five finished projects from
+    scratch, most mistakes were finished tasks it had passed over (2027-01-01). On its own a task gets the
+    whole call and its own best evidence. It keeps the better answer; quotes are checked the same way.
     """
     result, calls = _ask(client, model, tasks, items, retriever=retriever, project_note=project_note)
     doubted = [t for t in tasks if t["task_key"] in expected
                and result.get(t["task_key"], {}).get("verdict") in ("partly", "none")]
     if doubted:
-        again, extra = _ask(client, model, doubted, items, retriever=retriever, project_note=project_note)
+        again, extra = _ask(client, model, doubted, items, retriever=retriever, project_note=project_note,
+                             tasks_per_call=1)
         calls += extra
         rank = {"none": 0, "partly": 1, "proven": 2}
         for key, verdict in again.items():
@@ -115,7 +116,8 @@ def quoted(quote: str, item: dict[str, Any]) -> bool:
 
 
 def _ask(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[str, Any]],
-         *, retriever: Retriever | None = None, project_note: str = "") -> tuple[dict[str, dict[str, Any]], int]:
+         *, retriever: Retriever | None = None, project_note: str = "",
+         tasks_per_call: int = TASKS_PER_CALL) -> tuple[dict[str, dict[str, Any]], int]:
     """``{task_key: {"verdict", "proofs": {item index: reason}}}`` and the number of calls made.
 
     ``retriever`` picks the evidence, the leads and the past corrections each group sees; without
@@ -125,7 +127,7 @@ def _ask(client: Any, model: str, tasks: list[dict[str, Any]], items: list[dict[
     evidence = [{"item": f"E{index}", **item} for index, item in enumerate(items, 1)]
     by_id = {entry["item"]: index for index, entry in enumerate(evidence)}
     result: dict[str, dict[str, Any]] = {}
-    pending = [tasks[i:i + TASKS_PER_CALL] for i in range(0, len(tasks), TASKS_PER_CALL)] if items else []
+    pending = [tasks[i:i + tasks_per_call] for i in range(0, len(tasks), tasks_per_call)] if items else []
     calls = 0
     while pending:
         group = pending.pop(0)

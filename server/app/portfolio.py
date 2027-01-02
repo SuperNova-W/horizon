@@ -45,7 +45,7 @@ def portfolio_project(row: dict[str, Any], semester: str) -> dict[str, Any]:
     reasons = {d.get("missingReason") for d in health.get("dimensions") or []}
     if "no_repository" in reasons and score is None:
         status = "no_code"
-        parts = ["No code yet: no repository in Gitea"]
+        parts = ["No Gitea repository is linked to Horizon"]
     elif "no_sow" in reasons and score is None:
         status = "no_sow"
         parts = ["No SOW yet: upload one to score delivery"]
@@ -53,7 +53,11 @@ def portfolio_project(row: dict[str, Any], semester: str) -> dict[str, Any]:
         parts = [f"Health score {score:.0f}" if isinstance(score, (int, float)) else "No combined health score yet"]
         if isinstance(coverage, (int, float)):
             parts.append(f"{coverage * 100:.0f}% of the rubric has data")
-    if status != "no_sow":
+    if "no_progress_list" in reasons:
+        if status == "insufficient":
+            status = "no_progress_list"
+            parts = ["Not tracked against a SOW"]
+    elif status != "no_sow":
         parts.append("SOW tracked" if row["has_sow"] else "No SOW yet")
     review_hours = _latest(series, "median_time_to_first_review_hours")
     open_prs = _latest(series, "open_prs_end_of_week")

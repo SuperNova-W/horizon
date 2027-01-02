@@ -21,7 +21,8 @@ Rules:
   no_engineer_prs = no pull requests by engineers on the project; no_project_repositories =
   the project has no repository; no_eligible_lines = no eligible code was found.
 - A score of exactly 50 means level with the group; say that rather than calling it average.
-- Missing data is not low performance. Say briefly what is missing; do not guess why.
+- A part with no data scores 0 when others in the group have it. Say that nothing was recorded
+  for it, never that the work was poor or not done. Do not guess why it is missing.
 - Mention the comparison group by name once, for example "among Engineers on Project X".
 - Do not mention any other person, and do not add facts that are not in the input.
 

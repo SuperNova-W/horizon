@@ -35,7 +35,7 @@ def test_explanations_are_stored_and_published_into_the_document(ranking_postgre
         document = connection.execute(
             "SELECT document FROM horizon_api.ranking_member_detail WHERE authentik_user_pk = 'A'"
         ).fetchone()[0]
-    assert (model, version, len(sha)) == ("claude-test", "explain-v2", 64)
+    assert (model, version, len(sha)) == ("claude-test", "explain-v3", 64)
     assert document["explanation"] == {"summary": "Ada's numbers are in the middle of the group.",
                                        "dataGaps": ["No owned SOW tasks yet."], "model": "claude-test",
                                        "generated": True}

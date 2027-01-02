@@ -13,7 +13,7 @@ import { Card } from '../../components/ui/Card'
 import { QueryState } from '../../components/ui/QueryState'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { lazy, Suspense, type ReactNode } from 'react'
-import { explainDataGap, explainMissing } from '../../copy/missingReasons'
+import { explainDataGap, explainMissing, noRepositoryNote } from '../../copy/missingReasons'
 import { percent } from '../../format'
 import { rankingStatus, wholeScore } from './display'
 import { formatMetric } from './formatMetric'
@@ -90,6 +90,9 @@ function MemberProfile({
   const { member, overall, explanation, buckets, history } = document
   const engineer = member.role === 'engineer'
   const ranked = overall.status === 'ranked'
+  const noRepository = buckets.some((bucket) =>
+    bucket.metrics.some((metric) => metric.missingReason === 'no_project_repositories'),
+  )
   return (
     <div className="member-profile">
       <div className="page-intro">
@@ -123,6 +126,7 @@ function MemberProfile({
               <dd>{percent.format(overall.coverage)} of the rubric has data</dd>
             </div>
           </dl>
+          {ranked && noRepository && <p className="member-hero-note">{noRepositoryNote(member.projectName)}</p>}
           {!ranked && (
             <p className="member-hero-note">
               <span className="ranking-badge" data-status={overall.status}>
@@ -171,8 +175,12 @@ function MemberProfile({
             <section key={bucket.key} className="member-bucket" aria-label={bucket.label}>
               <header>
                 <h3>{bucket.label}</h3>
-                <span className="member-bucket-weight">{percent.format(bucket.weight)} of score</span>
-                {bucket.score === null ? (
+                <span className="member-bucket-weight">
+                  {bucket.weight === 0 ? 'Counts for nobody in this group' : `${percent.format(bucket.weight)} of score`}
+                </span>
+                {bucket.weight === 0 ? (
+                  <span className="member-bucket-missing">No data yet</span>
+                ) : bucket.score === null ? (
                   <span className="member-bucket-missing">{bucket.label} score unavailable</span>
                 ) : (
                   <ScoreBar label={`${bucket.label} score`} value={wholeScore(bucket.score)} maximum={100} />

@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from ..storage import PostgresResource
 from .analysis_contracts import (ProjectRiskSnapshot, SowFindingsSnapshot,
                                   risk_rows_digest, findings_rows_digest, canonical_json, canonical_sha256)
+from ..academic_calendar import work_window
 from .assets import ProjectRun, _selected_tasks
 from ..health_rubric import RUBRIC_VERSION
 from .run_metrics import NEW_YORK
@@ -353,7 +354,7 @@ def publish_projects(context:AssetExecutionContext,project_run:ProjectRun,projec
                     (r[1] for r in flags),local_today=local_today)
                 total=progress["tasks_total"]; done=progress["tasks_done"]
                 partial=progress["tasks_partial"]; overdue=progress["tasks_overdue"]
-                summary_doc={"run_id":project_run.run_id,"season_type":run[0],"season_year":run[1],"as_of":run[2],"project_pk":pk,"friendly_name":friendly,"window_start":start,"window_end":end,"has_sow":bool(sow),**progress,"member_pks":member_pks,"leadership_pks":leadership,"health_score":hrow[3],"health_status":hrow[4],"health_coverage":hrow[5],"rubric_version":hrow[1]}
+                summary_doc={"run_id":project_run.run_id,"season_type":run[0],"season_year":run[1],"as_of":run[2],"project_pk":pk,"friendly_name":friendly,"window_start":start,"window_end":work_window(season_type,season_year,start,end)[1],"has_sow":bool(sow),**progress,"member_pks":member_pks,"leadership_pks":leadership,"health_score":hrow[3],"health_status":hrow[4],"health_coverage":hrow[5],"rubric_version":hrow[1]}
                 if (any(type(summary_doc[key]) is not int or summary_doc[key] < 0 for key in
                         ("tasks_total","tasks_due","tasks_done","tasks_partial","tasks_overdue"))
                     or summary_doc["tasks_done"]+summary_doc["tasks_partial"]>summary_doc["tasks_total"]

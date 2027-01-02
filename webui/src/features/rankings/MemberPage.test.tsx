@@ -146,12 +146,24 @@ describe('member ranking detail', () => {
       within(screen.getByRole('region', { name: 'Overall ranking' })).queryByRole('meter'),
     ).not.toBeInTheDocument()
     expect(
-      screen.getByText('Too little evidence was available to publish a score.'),
+      screen.getByText('This run was published before every member was ranked.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Summary' })).toBeInTheDocument()
     expect(screen.getByText('Written automatically from the numbers below.')).toBeInTheDocument()
     expect(screen.getByText('No eligible peer ratings were recorded.')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks a part nobody on the team has data for', async () => {
+    const noTeamData = {
+      ...otherDocument,
+      buckets: [{ ...otherDocument.buckets[0], weight: 0, metrics: [{ ...reviewMissing, rawValue: 0, missingReason: 'no_team_data' }] }],
+    }
+    show(path.replace('beacon', 'atlas'), { data: [noTeamData], meta: { runId: currentRun.rankingRunId, asOf: document.asOf, publishedAt: document.asOf, isFinal: false, stale: false } })
+    const part = await screen.findByRole('region', { name: 'Review' })
+    expect(within(part).getByText('No data yet')).toBeInTheDocument()
+    expect(within(part).getByText('Counts for nobody in this group')).toBeInTheDocument()
+    expect(within(part).getByText('The team has too little of this data yet to compare people.')).toBeInTheDocument()
   })
 
   it('canonicalizes alias runs from the published response for project switches and back links', async () => {

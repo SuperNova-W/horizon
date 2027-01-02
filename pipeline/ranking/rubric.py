@@ -7,6 +7,16 @@ whose bucket weights per role, or metric shares per bucket, do not each sum to
 A bucket may name a ``team_setting``; when a project turns that setting off,
 the bucket is excluded and its weight is split equally over the role's other
 buckets (``RoleRubric.effective_weights``).
+
+From v3 a rubric can also say what to do when data is missing:
+
+- ``optional`` bucket: when too little of it was recorded for a comparison group,
+  nobody in the group is scored on it and its weight moves to the other buckets.
+- ``rank_everyone``: no member is left without a rank. A bucket nobody in the group has a
+  score in is set aside like an optional one; anyone else missing it scores 0 there.
+- ``rank_whole_scores``: the overall score is a whole number made from whole bucket scores, so
+  people who look the same on the page share a rank.
+- ``zero_scores_zero``: a value of 0 scores 0 when higher is better, however many tie at it.
 """
 
 from __future__ import annotations
@@ -27,7 +37,7 @@ _SUM_TOLERANCE = 1e-9
 
 Unit = Literal[
     "lines", "files", "commits", "PRs", "hours", "days", "ratio", "rating_1_3",
-    "semesters",
+    "semesters", "tasks",
 ]
 Direction = Literal["higher_is_better", "lower_is_better"]
 RankedRole = Literal["engineer", "tech_lead"]
@@ -59,6 +69,7 @@ class Bucket(_Strict):
     label: str = Field(min_length=1)
     weight: float = Field(gt=0, le=100)
     team_setting: TeamSetting | None = None
+    optional: bool = False
     metrics: tuple[Metric, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -91,8 +102,8 @@ class RoleRubric(_Strict):
             # A club-wide group mixes projects, so its members would be scored
             # with different weights.
             raise ValueError("team_setting buckets need comparison_group 'project'")
-        if len(toggled) == len(self.buckets):
-            raise ValueError("at least one bucket must not depend on a team setting")
+        if all(bucket.team_setting or bucket.optional for bucket in self.buckets):
+            raise ValueError("at least one bucket must not depend on a team setting or be optional")
         return self
 
     def excluded_buckets(self, team_settings: Mapping[str, bool]) -> tuple[str, ...]:
@@ -122,6 +133,10 @@ class RoleRubric(_Strict):
 class RubricRules(_Strict):
     min_coverage: float = Field(ge=0, le=1)
     min_group_size: int = Field(ge=2)
+    # A tie at 0 shares the average of the ranks it covers, so 0 tasks could score 25.
+    zero_scores_zero: bool = False
+    rank_everyone: bool = False
+    rank_whole_scores: bool = False
 
 
 class Rubric(_Strict):

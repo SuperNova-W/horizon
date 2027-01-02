@@ -179,11 +179,12 @@ def trailing_window_inputs(weeks: list[Any], metric: Any, *,
     }
 
 
-def compute_delivery(*, tasks: list[dict[str, Any]], has_sow: bool) -> dict[str, Any]:
+def compute_delivery(*, tasks: list[dict[str, Any]], has_sow: bool,
+                     no_sow_reason: str = "no_sow") -> dict[str, Any]:
     due = [t for t in tasks if t.get("due_date") is not None and t["due_date"] <= t["today"]]
     past = [t for t in tasks if t.get("due_date") is not None and t["due_date"] < t["today"]]
     if not has_sow or not due:
-        reason = "no_sow" if not has_sow else "no_tasks_due"
+        reason = no_sow_reason if not has_sow else "no_tasks_due"
         measures = [Measure("supported_share", "higher", None, skipped_reason=reason),
                     Measure("evidence_gap_past_due", "lower", None, skipped_reason=reason)]
         return _dimension("delivery", measures, reason)
@@ -288,10 +289,11 @@ def risk_count(severities: Iterable[str]) -> int:
 
 
 def compute_risk(*, delta: int | None, current_finding_rows_exist: bool,
-                 previous_published_count_exists: bool, current_finding_state: str = "complete") -> dict[str, Any]:
+                 previous_published_count_exists: bool, current_finding_state: str = "complete",
+                 no_sow_reason: str = "no_sow") -> dict[str, Any]:
     reason = None
     if not current_finding_rows_exist:
-        reason = "no_sow" if current_finding_state == "no_sow" else "no_current_findings"
+        reason = no_sow_reason if current_finding_state == "no_sow" else "no_current_findings"
     elif not previous_published_count_exists:
         reason = "no_previous_published_run"
     measure = (Measure("risk_delta", "lower", None, skipped_reason=reason or "source_unavailable")

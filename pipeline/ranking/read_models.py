@@ -120,6 +120,12 @@ class StoredScore:
     ranked_in_group: int | None
     explanation: Mapping[str, Any] | None = None
 
+    def weight(self, bucket_key: str, default: float) -> float:
+        """The bucket's weight (0-1) this member was scored with; runs before v3 did not store it."""
+
+        stored = self.buckets.get(bucket_key, {}).get("weight")
+        return default if stored is None else stored
+
 
 def comparison_group_label(member: RankedMember) -> str:
     if member.role == "tech_lead":
@@ -183,7 +189,7 @@ def build_document(
             continue
         stored = score.buckets.get(bucket.key, {})
         buckets.append({
-            "key": bucket.key, "label": bucket.label, "weight": weights[bucket.key] / 100,
+            "key": bucket.key, "label": bucket.label, "weight": score.weight(bucket.key, weights[bucket.key] / 100),
             "score": stored.get("score"), "metricCoverage": stored.get("metricCoverage", 0.0),
             "note": notes.get(bucket.key),
             "metrics": [

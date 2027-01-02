@@ -272,6 +272,12 @@
   gap: 0.6rem;
 }
 
+.ranking-group-note {
+  margin: 0.35rem 0 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
 .ranking-group-head small,
 .ranking-member small,
 .ranking-score small {

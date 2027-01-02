@@ -221,9 +221,9 @@ describe('T6.4 rankings page', () => {
       .map((link) => link.textContent)
     expect(names).toEqual(['Ari Ranked', 'Zed Unranked'])
     expect(screen.getByRole('region', { name: 'Project B engineers rankings' })).toBeInTheDocument()
-    expect(within(projectA).getByText('Insufficient data')).toHaveAttribute(
+    expect(within(projectA).getByText('No rank in this run')).toHaveAttribute(
       'title',
-      expect.stringContaining('Too little evidence'),
+      expect.stringContaining('before every member was ranked'),
     )
     const memberLink = within(projectA).getByRole('link', { name: 'Ari Ranked' })
     expect(memberLink).toHaveAttribute(
@@ -284,7 +284,6 @@ describe('T6.4 rankings page', () => {
     })
     expect(await screen.findByText('No members match these filters.')).toBeInTheDocument()
     expect(screen.getByText('Final')).toBeInTheDocument()
-    expect(screen.getByText('Rubric v1')).toBeInTheDocument()
     expect(screen.getByText(/This information may be out of date/)).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     queryClient.clear()
@@ -401,15 +400,22 @@ describe('T6.4 rankings page', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
-    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency', 'Reviews', 'Lead rating', 'Club'])
+    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency', 'Reviews', 'Club'])
     const rowsInTable = within(table).getAllByRole('row')
-    expect(within(rowsInTable[1]!).getByLabelText(/Code ownership: 91/)).toHaveTextContent('91')
+    expect(within(rowsInTable[1]!).getByLabelText('Code: 91 · Weight 60%')).toHaveTextContent('91')
     expect(within(rowsInTable[1]!).getByLabelText(/Delivery against the SOW: 72/)).toHaveTextContent('72')
     expect(
-      within(rowsInTable[2]!).getByLabelText('Code ownership: No data · Weight 30%'),
+      within(rowsInTable[2]!).getByLabelText('Code: No data · Weight 60%'),
     ).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No data · Weight 20%')).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(9)
+    expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No data · Weight 40%')).toBeInTheDocument()
+    expect(within(rowsInTable[2]!).getByLabelText(/^Review and collaboration: Counts for nobody/)).toHaveTextContent('—')
+    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(8)
+    queryClient.clear()
+  })
+
+  it('says when no Gitea repository is linked to a project', async () => {
+    const { queryClient } = setup(undefined, { rows: [row({ statusReason: 'no_project_repositories' })] })
+    expect(await screen.findByText(/^No Gitea repository is linked to Horizon for Project A\./)).toBeInTheDocument()
     queryClient.clear()
   })
 

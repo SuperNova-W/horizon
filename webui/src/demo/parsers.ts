@@ -46,7 +46,8 @@ export function parsePortfolio(value: unknown): PortfolioSnapshot {
         status !== 'risk' &&
         status !== 'insufficient' &&
         status !== 'no_code' &&
-        status !== 'no_sow'
+        status !== 'no_sow' &&
+        status !== 'no_progress_list'
       )
         throw new Error('Invalid portfolio status')
       return {

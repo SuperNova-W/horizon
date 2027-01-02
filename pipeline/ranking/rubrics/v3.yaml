@@ -1,0 +1,175 @@
+# Ranking rubric v3 (Fall 2026).
+#
+# The same parts as v2, and the same weights for engineers. What changed:
+#
+# - Keeping the project on pace is a tech lead's job, so team delivery is 60% of their
+#   score (40% in v2).
+# - Code counts only this semester's work, and counts code written as well as code
+#   still there. Shared commits are split over the people who wrote them.
+# - Delivery is a share of the finished SOW tasks: one point per task, split over the
+#   people who did it. v2 used the average completion of a member's own tasks, which
+#   was 100% for almost everyone.
+# - Review and collaboration is optional: when a team recorded too little of it, nobody
+#   on the team is scored on it and its weight moves to the other parts.
+# - Everyone is ranked. A part nobody in the group has data for is set aside for the whole
+#   group; a part only some members are missing scores 0 for them.
+# - Scores are whole numbers, and equal scores share a rank: 1, 2, 2, 4.
+# - Having none of something scores 0. In v2 a tie at 0 could score 25 or more.
+#
+# Surveys are still not counted. When they are live, add them in a v4 file. Do not edit
+# a published version.
+
+version: v3
+
+rules:
+  min_coverage: 0
+  min_group_size: 2
+  zero_scores_zero: true
+  rank_everyone: true
+  rank_whole_scores: true
+
+roles:
+  engineer:
+    comparison_group: project
+    buckets:
+      - key: code_ownership
+        label: Code
+        weight: 33
+        metrics:
+          - key: lines_written
+            label: Lines written this semester
+            unit: lines
+            share: 30
+            direction: higher_is_better
+          - key: lines_kept
+            label: Lines written this semester and still there
+            unit: lines
+            share: 30
+            direction: higher_is_better
+          - key: files_led
+            label: Files mostly written by them
+            unit: files
+            share: 25
+            direction: higher_is_better
+          - key: commits_kept
+            label: Commits with code still there
+            unit: commits
+            share: 15
+            direction: higher_is_better
+      - key: delivery
+        label: Delivery against the SOW
+        weight: 22
+        metrics:
+          - key: task_credit
+            label: Finished SOW tasks (shared tasks are split)
+            unit: tasks
+            share: 100
+            direction: higher_is_better
+      - key: consistency
+        label: Consistency
+        weight: 17
+        metrics:
+          - key: active_week_ratio
+            label: Weeks with commits
+            unit: ratio
+            share: 60
+            direction: higher_is_better
+          - key: longest_inactive_stretch
+            label: Longest inactive stretch
+            unit: days
+            share: 40
+            direction: lower_is_better
+      - key: review_collaboration
+        label: Review and collaboration
+        weight: 17
+        team_setting: engineers_review_prs
+        optional: true
+        metrics:
+          - key: prs_reviewed
+            label: Teammate PRs reviewed
+            unit: PRs
+            share: 40
+            direction: higher_is_better
+          - key: review_turnaround_hours
+            label: Median time to review once assigned
+            unit: hours
+            share: 30
+            direction: lower_is_better
+          - key: collaborative_prs
+            label: PRs with multiple contributors
+            unit: PRs
+            share: 30
+            direction: higher_is_better
+      - key: club_engagement
+        label: Club engagement
+        weight: 11
+        metrics:
+          - key: tenure_semesters
+            label: Semesters in AppDev
+            unit: semesters
+            share: 100
+            direction: higher_is_better
+
+  tech_lead:
+    comparison_group: club
+    buckets:
+      - key: team_delivery
+        label: Team delivery against the SOW
+        weight: 60
+        metrics:
+          - key: team_verified_completion
+            label: Team verified task completion
+            unit: ratio
+            share: 100
+            direction: higher_is_better
+      - key: review_unblocking
+        label: Review and unblocking
+        weight: 20
+        metrics:
+          - key: team_prs_reviewed
+            label: Team PRs reviewed
+            unit: PRs
+            share: 35
+            direction: higher_is_better
+          - key: review_turnaround_hours
+            label: Median time to review once assigned
+            unit: hours
+            share: 35
+            direction: lower_is_better
+          - key: review_spread
+            label: Engineers whose PRs were reviewed
+            unit: ratio
+            share: 30
+            direction: higher_is_better
+      - key: team_consistency
+        label: Team consistency
+        weight: 10
+        metrics:
+          - key: team_end_loading
+            label: Share of team code added in the final three weeks
+            unit: ratio
+            share: 100
+            direction: lower_is_better
+      - key: own_code
+        label: Own code
+        weight: 5
+        metrics:
+          - key: lines_written
+            label: Lines written this semester
+            unit: lines
+            share: 50
+            direction: higher_is_better
+          - key: lines_kept
+            label: Lines written this semester and still there
+            unit: lines
+            share: 50
+            direction: higher_is_better
+      - key: club_engagement
+        label: Club engagement
+        weight: 5
+        metrics:
+          - key: tenure_semesters
+            label: Semesters in AppDev
+            unit: semesters
+            share: 100
+            direction: higher_is_better

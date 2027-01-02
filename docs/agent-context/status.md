@@ -2,6 +2,30 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Project switches, missed runs and new SOWs — 2027-01-01
+
+- **Projects can be left out** (`pipeline/project_settings.yaml`). `in_horizon: false` stores the project as archived when the pool reads the roster, and every later stage already skips archived projects: no collection, no model calls, no page, no ranking. Enosys AI and Structora are off because neither has a repository on Gitea (Yash).
+- **Projects without a progress list.** `progress_list: false` drops any SOW before it is stored, and the site no longer asks for one. IonQ is set this way: it is a research project with its own process (Yash). Its members are still ranked, and its tech leads score 0 for delivery.
+- **Missed runs are caught up.** The December 31 run was skipped because Authentik did not answer one check, and the next date was four days away. `run-pipeline.sh` now asks again twice, 20 minutes apart, and a date that did not publish stays due every night until one run does (`last-complete`).
+- **A new SOW needs no hand-written note.** Horizon drafts a glossary for a project that has none, and every unproven task gets a second look on its own. Measured in [`docs/sow-matching.md`](../sow-matching.md): 63 of 70 answers match the hand-tuned ones, up from 58, and the other 7 show too little credit. Stored judgments did not change.
+
+## Ranking rubric v3 — 2027-01-01
+
+How it works: [`docs/member-ranking.md`](../member-ranking.md). Engineer weights are the same as v2. Tech leads are now 60% team delivery, 20% reviews, 10% consistency, 5% own code, 5% club engagement (Yash: keeping the project on pace is their job).
+
+- **Dates.** Two projects had a team end date three days after they started, so their consistency and review numbers were empty. Ranking now runs every project to the last day of classes at least, as SOW matching already did (`academic_calendar.work_window`). The project page shows the corrected end date.
+- **Code** counts only this semester, and counts code written as well as code still there. Shared commits are split between co-authors. Merge commits count for nobody: history leaves them out, so their lines used to be "still there" without ever being "written".
+- **Delivery** for engineers is their share of the finished tasks. The old number was 100% for almost everyone.
+- **Ties.** Scores are whole numbers and equal scores share a rank (1, 2, 2, 4), like US News.
+- **Reviews** show a dash and count for nobody on a team that recorded too little. This Fall that is every team: only tech leads and project leads reviewed.
+- **Only merged work counts.** Consistency used to count commits from open and closed PRs. They now count only when the PR was merged, into any branch: one team collects its PRs on a shared branch that later goes to main.
+- **No repository.** Checked on Gitea 2027-01-01: two Fall projects have an organization with no repositories. Both are now left out of Horizon (see above). A project with an empty organization that is not left out says that no Gitea repository is linked to Horizon.
+- **Everyone is ranked** (Yash, 2027-01-01). A part nobody in the group has data for is set aside; a part only some are missing scores 0 for them. So a project without a repository is ranked on club engagement alone, and a tech lead without a SOW scores 0 for delivery.
+- **Zero scores zero.** A tie at 0 used to score up to half the points.
+- **Without a repository** SOW completion is now missing, not 0, because nothing could be checked.
+- **No schema change.** Update the API and the pipeline together.
+- **Known gap:** merged experiment configs and results are not source code, so research work like that is not credited.
+
 ## Commits are linked to members with Gitea push records (T1.3) — 2027-01-01
 
 - **Rules** (`pipeline/identity.py`, [`docs/commit-authors.md`](../commit-authors.md)): club email, then the Gitea account that first pushed the commits, then the pull request author. Names are never compared and nobody links authors by hand.

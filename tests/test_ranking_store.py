@@ -81,7 +81,8 @@ def test_metric_steps_own_disjoint_rubric_keys_and_cover_the_rubric():
     steps = [CODE_METRIC_KEYS, REVIEW_METRIC_KEYS, RATING_METRIC_KEYS, DELIVERY_METRIC_KEYS]
     rubric_keys = {
         metric.key
-        for role in load_rubric("v1").rubric.roles.values()
+        for version in ("v1", "v3")
+        for role in load_rubric(version).rubric.roles.values()
         for bucket in role.buckets
         for metric in bucket.metrics
     }

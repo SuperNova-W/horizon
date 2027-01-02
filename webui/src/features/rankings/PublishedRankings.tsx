@@ -22,7 +22,8 @@ import { QueryState } from '../../components/ui/QueryState'
 import { Pagination } from '../../components/ui/Pagination'
 import { motionAllowed, moveFrom } from '../../components/ui/motion'
 import { ScoreBar } from '../../components/ui/ScoreBar'
-import { rubricV1 } from '../../rubric'
+import { groupWeights, rankingRubric } from '../../rubric'
+import { noRepositoryNote } from '../../copy/missingReasons'
 import { percent } from '../../format'
 import {
   bucketShortLabels,
@@ -60,6 +61,8 @@ function groupedRows(rows: DraftT62Ranking[], engineers: boolean) {
   return groups
 }
 
+const hasNoRepository = (row: DraftT62Ranking) => row.statusReason === 'no_project_repositories'
+
 function memberUrl(row: DraftT62Ranking, season: string, runId: string, returnTo: string) {
   return {
     pathname: `/rankings/members/${encodeURIComponent(row.userPk)}`,
@@ -75,9 +78,9 @@ function rankingsBackUrl(params: URLSearchParams, runId: string) {
 
 function bucketKeys(rows: readonly DraftT62Ranking[]) {
   const role = rows[0]?.role ?? 'engineer'
-  const rubricKeys = Object.keys(rubricV1[role])
+  const rubricKeys = Object.keys(rankingRubric[role])
   const unknownKeys = new Set(
-    rows.flatMap((row) => Object.keys(row.bucketScores)).filter((key) => !(key in rubricV1[role])),
+    rows.flatMap((row) => Object.keys(row.bucketScores)).filter((key) => !(key in rankingRubric[role])),
   )
   return [...rubricKeys, ...[...unknownKeys].sort((a, b) => a.localeCompare(b))]
 }
@@ -101,6 +104,8 @@ function columns(
 ): TableColumn<DraftT62Ranking>[] {
   // Engineers are grouped by project, so project and role would repeat on every row.
   const mixedProjects = new Set(rowSet.map((row) => row.projectPk)).size > 1
+  const weights = groupWeights(rowSet)
+  const anyRanked = rowSet.some((row) => row.status === 'ranked')
   return [
     {
       id: 'rank',
@@ -133,7 +138,12 @@ function columns(
           >
             {row.name}
           </Link>
-          {mixedProjects && <small>{row.projectName}</small>}
+          {mixedProjects && (
+            <small>
+              {row.projectName}
+              {hasNoRepository(row) && ' · No Gitea repository linked'}
+            </small>
+          )}
         </span>
       ),
     },
@@ -167,15 +177,18 @@ function columns(
     },
     ...bucketKeys(rowSet).map((key): TableColumn<DraftT62Ranking> => {
       const role = rowSet[0]?.role ?? 'engineer'
-      const rubric = rubricV1[role][key]
+      const rubric = rankingRubric[role][key]
       const label = rubric?.label ?? key.replaceAll('_', ' ')
+      const noTeamData = anyRanked && rubric !== undefined && weights[key] === undefined
       return {
         id: `bucket-${key}`,
         heading: bucketShortLabels[key] ?? label,
         align: 'right',
         render: (row) => {
           const score = row.bucketScores[key] ?? null
-          const wording = `${label}: ${score === null ? 'No data' : wholeScore(score)}${rubric ? ` · Weight ${rubric.weight}%` : ''}`
+          const wording = noTeamData
+            ? `${label}: Counts for nobody in this group`
+            : `${label}: ${score === null ? 'No data' : wholeScore(score)}${weights[key] ? ` · Weight ${weights[key]}%` : ''}`
           if (row.status !== 'ranked' || score === null)
             return (
               <span className="bucket-score" data-empty title={wording} aria-label={wording}>
@@ -197,7 +210,7 @@ function bucketLegend(rows: readonly DraftT62Ranking[]) {
   const role = rows[0]?.role ?? 'engineer'
   return bucketKeys(rows)
     .map((key) => {
-      const rubric = rubricV1[role][key]
+      const rubric = rankingRubric[role][key]
       return rubric ? `${bucketShortLabels[key] ?? rubric.label} = ${rubric.label} (${rubric.weight}%)` : null
     })
     .filter(Boolean)
@@ -460,7 +473,6 @@ export function PublishedRankings() {
               <div ref={tables}>
                 <p className="ranking-publication">
                   <span className="ranking-badge">{meta.isFinal ? 'Final' : 'Provisional'}</span>
-                  <span>Rubric v1</span>
                   <span>
                     Data as of <time dateTime={meta.asOf}>{clubDate(meta.asOf)}</time> · published{' '}
                     <time dateTime={meta.publishedAt}>{clubDateTime(meta.publishedAt)}</time>
@@ -468,8 +480,9 @@ export function PublishedRankings() {
                 </p>
                 {data.length > 0 && (
                   <p className="ranking-legend">
-                    Scores run 0–100 within each comparison group. — means no data for that part of
-                    the rubric: it lowers the member's data share but never counts as a low score.
+                    Scores run 0–100 within each comparison group. A part with nothing recorded for a
+                    member scores 0. When a whole group has nothing recorded for a part, it shows — and
+                    its weight moves to the other parts.
                     <br />
                     <span>{bucketLegend(data)}</span>
                   </p>
@@ -485,6 +498,9 @@ export function PublishedRankings() {
                           {group.rows.length}
                         </small>
                       </div>
+                    )}
+                    {key && group.rows.every(hasNoRepository) && (
+                      <p className="ranking-group-note">{noRepositoryNote(group.rows[0]!.projectName)}</p>
                     )}
                     <DataTable
                       caption={

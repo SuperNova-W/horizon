@@ -312,6 +312,31 @@ describe('published project health presentation', () => {
     expect(health).toHaveTextContent('Active contributorsOwnership data was unavailable.No dataContext')
     expect(health).not.toHaveTextContent(/Active contributors.*\b0\b/)
   })
+
+  it('leaves out the progress list, findings and SOW prompt when the project has no progress list', async () => {
+    const untracked = {
+      ...detail,
+      health: {
+        ...detail.health, score: null, status: 'insufficient_data',
+        dimensions: detail.health.dimensions.map((dimension) => dimension.key === 'delivery'
+          ? { ...dimension, score: null, missingReason: 'no_progress_list' } : dimension),
+      },
+    }
+    renderReadPage('/projects/beacon?season=FALL-2026', <Routes>
+      <Route path="/projects/:projectPk" element={<ProjectPage />} />
+    </Routes>, (url) => {
+      if (url.pathname.endsWith('/semesters'))
+        return { data: [{ season: 'FALL-2026', seasonType: 'FALL', seasonYear: 2026, domains: ['projects'] }] }
+      if (url.pathname.endsWith('/sow-timeline')) return { meta, data: { ...timeline, sow: null, tasks: [] } }
+      return { meta, data: { summary, detail: untracked } }
+    }, true)
+    const health = await screen.findByRole('region', { name: 'Project health' })
+    expect(health).toHaveTextContent('No progress list')
+    expect(health).toHaveTextContent('Not scored: This project is not tracked against a SOW')
+    expect(screen.queryByRole('region', { name: 'Project progress' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Findings' })).not.toBeInTheDocument()
+    expect(screen.queryByText('No SOW yet')).not.toBeInTheDocument()
+  })
 })
 
 describe('SOW timeline', () => {
