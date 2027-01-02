@@ -68,7 +68,6 @@ export interface PublishedMemberDocument {
     rankedInGroup: number | null
     comparisonGroup: string
     comparisonGroupLabel: string
-    statusReason?: string | null
   }
   buckets: Array<{
     key: string
@@ -166,7 +165,6 @@ function parsePublishedMemberDocument(value: unknown): PublishedMemberDocument {
       status: status(), score: boundedScore(overall.score), coverage: ratio(overall.coverage), rankInGroup: rankValue(overall.rankInGroup),
       rankedInGroup: countValue(overall.rankedInGroup), comparisonGroup: string(overall.comparisonGroup),
       comparisonGroupLabel: string(overall.comparisonGroupLabel),
-      statusReason: typeof overall.statusReason === 'string' ? overall.statusReason : null,
     }, buckets, explanation,
     history: array(doc.history, (value) => {
       const item = object(value)

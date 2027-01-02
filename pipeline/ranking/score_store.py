@@ -103,8 +103,8 @@ def write_scores(
             """
             INSERT INTO horizon_ranking.member_scores (
                 ranking_run_id, authentik_user_pk, project_pk, buckets, overall_score,
-                coverage, status, rank_in_group, ranked_in_group, status_reason
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                coverage, status, rank_in_group, ranked_in_group
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             [
                 (
@@ -113,7 +113,7 @@ def write_scores(
                                  "weight": score.weights[key]}
                            for key, bucket in score.buckets.items()}),
                     score.overall_score, min(score.coverage, 1.0), score.status,
-                    score.rank_in_group, score.ranked_in_group, score.status_reason,
+                    score.rank_in_group, score.ranked_in_group,
                 )
                 for (user_pk, project_pk), score in scores.items()
             ],
@@ -125,7 +125,7 @@ def read_scores(connection: psycopg.Connection, ranking_run_id: str) -> dict[Mem
     rows = connection.execute(
         """
         SELECT authentik_user_pk, project_pk, buckets, overall_score, coverage, status,
-               rank_in_group, ranked_in_group, explanation, status_reason
+               rank_in_group, ranked_in_group, explanation
         FROM horizon_ranking.member_scores WHERE ranking_run_id = %s
         """,
         (ranking_run_id,),

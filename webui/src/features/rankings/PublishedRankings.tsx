@@ -174,12 +174,12 @@ function columns(
       const noTeamData = anyRanked && rubric !== undefined && weights[key] === undefined
       return {
         id: `bucket-${key}`,
-        heading: `${bucketShortLabels[key] ?? label}${noTeamData ? ' (no data yet)' : ''}`,
+        heading: bucketShortLabels[key] ?? label,
         align: 'right',
         render: (row) => {
           const score = row.bucketScores[key] ?? null
           const wording = noTeamData
-            ? `${label}: No data yet, so it counts for nobody in this group`
+            ? `${label}: Counts for nobody in this group`
             : `${label}: ${score === null ? 'No data' : wholeScore(score)}${weights[key] ? ` · Weight ${weights[key]}%` : ''}`
           if (row.status !== 'ranked' || score === null)
             return (
@@ -472,9 +472,9 @@ export function PublishedRankings() {
                 </p>
                 {data.length > 0 && (
                   <p className="ranking-legend">
-                    Scores run 0–100 within each comparison group. — means no data for that part of
-                    the rubric: it lowers the member's data share but never counts as a low score.
-                    When a whole group has no data for a part, its weight moves to the other parts.
+                    Scores run 0–100 within each comparison group. A part with nothing recorded for a
+                    member scores 0. When a whole group has nothing recorded for a part, it shows — and
+                    its weight moves to the other parts.
                     <br />
                     <span>{bucketLegend(data)}</span>
                   </p>

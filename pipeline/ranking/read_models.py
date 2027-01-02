@@ -46,7 +46,6 @@ class DocumentOverall(_Contract):
     ranked_in_group: int | None = Field(alias="rankedInGroup", ge=1)
     comparison_group: str = Field(alias="comparisonGroup")
     comparison_group_label: str = Field(alias="comparisonGroupLabel")
-    status_reason: str | None = Field(default=None, alias="statusReason")
 
 
 class DocumentMetric(_Contract):
@@ -120,7 +119,6 @@ class StoredScore:
     rank_in_group: int | None
     ranked_in_group: int | None
     explanation: Mapping[str, Any] | None = None
-    status_reason: str | None = None
 
     def weight(self, bucket_key: str, default: float) -> float:
         """The bucket's weight (0-1) this member was scored with; runs before v3 did not store it."""
@@ -221,7 +219,6 @@ def build_document(
             "rankInGroup": score.rank_in_group, "rankedInGroup": score.ranked_in_group,
             "comparisonGroup": member.comparison_group,
             "comparisonGroupLabel": comparison_group_label(member),
-            "statusReason": score.status_reason,
         },
         "buckets": buckets,
         "explanation": explanation,

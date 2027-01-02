@@ -1,9 +1,10 @@
+// Since rubric v3 every member is ranked; the other labels are for older runs.
 export const rankingStatus = {
   ranked: { label: 'Ranked', reason: 'The member has a published rank.' },
   unranked: { label: 'Unranked', reason: 'No rank was published for this member.' },
   insufficient_data: {
-    label: 'Insufficient data',
-    reason: 'Too little evidence was available to publish a score.',
+    label: 'No rank in this run',
+    reason: 'This run was published before every member was ranked.',
   },
   group_too_small: {
     label: 'Group too small',
@@ -19,19 +20,6 @@ const unrankedReasons: Record<string, { label: string; reason: string }> = {
   no_resolved_git_identity: {
     label: 'No linked commits',
     reason: 'No commits on this project are linked to this member. They may commit under another name or email.',
-  },
-  no_merged_code: {
-    label: 'No merged code',
-    reason:
-      'No source code of theirs was merged this semester, and no finished SOW task is linked to them. Open PRs, config files and experiment results are not counted.',
-  },
-  no_sow: {
-    label: 'No SOW yet',
-    reason: 'Team delivery is the largest part of a tech lead’s score, and this project has no SOW to measure it.',
-  },
-  no_due_tasks: {
-    label: 'No SOW tasks due yet',
-    reason: 'Team delivery is the largest part of a tech lead’s score, and no SOW task is due yet.',
   },
 }
 

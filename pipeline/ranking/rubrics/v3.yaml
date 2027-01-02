@@ -9,9 +9,9 @@
 #   was 100% for almost everyone.
 # - Review and collaboration is optional: when a team recorded too little of it, nobody
 #   on the team is scored on it and its weight moves to the other parts.
-# - An engineer with no merged code and no finished task is not ranked.
+# - Everyone is ranked. A part nobody in the group has data for is set aside for the whole
+#   group; a part only some members are missing scores 0 for them.
 # - Having none of something scores 0. In v2 a tie at 0 could score 25 or more.
-# - A tech lead whose project has no SOW is not ranked: 40% of their score is missing.
 #
 # Surveys are still not counted. When they are live, add them in a v4 file. Do not edit
 # a published version.
@@ -19,14 +19,14 @@
 version: v3
 
 rules:
-  min_coverage: 0.60
+  min_coverage: 0
   min_group_size: 2
   zero_scores_zero: true
+  rank_everyone: true
 
 roles:
   engineer:
     comparison_group: project
-    needs_any_of: [lines_written, task_credit]
     buckets:
       - key: code_ownership
         label: Code
@@ -112,7 +112,6 @@ roles:
       - key: team_delivery
         label: Team delivery against the SOW
         weight: 40
-        required: true
         metrics:
           - key: team_verified_completion
             label: Team verified task completion

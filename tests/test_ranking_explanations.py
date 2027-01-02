@@ -108,8 +108,6 @@ def test_fallback_for_an_unranked_member():
     result = explanations.fallback(data)
     assert result["summary"].startswith("No overall score: the status is insufficient data.")
     assert result["bucket_notes"]["delivery"] == "No score yet: none of its measures has data."
-    result = explanations.fallback({**data, "status_reason": "no_sow"})
-    assert result["summary"].startswith("Not ranked: the project has no SOW.")
 
 
 @pytest.mark.parametrize("words", [120])

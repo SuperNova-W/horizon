@@ -146,7 +146,7 @@ describe('member ranking detail', () => {
       within(screen.getByRole('region', { name: 'Overall ranking' })).queryByRole('meter'),
     ).not.toBeInTheDocument()
     expect(
-      screen.getByText('Too little evidence was available to publish a score.'),
+      screen.getByText('This run was published before every member was ranked.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Summary' })).toBeInTheDocument()
     expect(screen.getByText('Written automatically from the numbers below.')).toBeInTheDocument()
@@ -154,15 +154,13 @@ describe('member ranking detail', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
-  it('says why a member is not ranked and marks a part nobody on the team has data for', async () => {
-    const unranked = {
+  it('marks a part nobody on the team has data for', async () => {
+    const noTeamData = {
       ...otherDocument,
-      overall: { ...otherDocument.overall, statusReason: 'no_merged_code' },
       buckets: [{ ...otherDocument.buckets[0], weight: 0, metrics: [{ ...reviewMissing, rawValue: 0, missingReason: 'no_team_data' }] }],
     }
-    show(path.replace('beacon', 'atlas'), { data: [unranked], meta: { runId: currentRun.rankingRunId, asOf: document.asOf, publishedAt: document.asOf, isFinal: false, stale: false } })
-    expect(await screen.findByText('No merged code')).toBeInTheDocument()
-    const part = screen.getByRole('region', { name: 'Review' })
+    show(path.replace('beacon', 'atlas'), { data: [noTeamData], meta: { runId: currentRun.rankingRunId, asOf: document.asOf, publishedAt: document.asOf, isFinal: false, stale: false } })
+    const part = await screen.findByRole('region', { name: 'Review' })
     expect(within(part).getByText('No data yet')).toBeInTheDocument()
     expect(within(part).getByText('Counts for nobody in this group')).toBeInTheDocument()
     expect(within(part).getByText('The team has too little of this data yet to compare people.')).toBeInTheDocument()

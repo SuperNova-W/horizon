@@ -15,7 +15,7 @@ import { ScoreBar } from '../../components/ui/ScoreBar'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { explainDataGap, explainMissing } from '../../copy/missingReasons'
 import { percent } from '../../format'
-import { rankingStatus, unrankedStatus, wholeScore } from './display'
+import { rankingStatus, wholeScore } from './display'
 import { formatMetric } from './formatMetric'
 import './rankings.css'
 
@@ -126,9 +126,9 @@ function MemberProfile({
           {!ranked && (
             <p className="member-hero-note">
               <span className="ranking-badge" data-status={overall.status}>
-                {unrankedStatus(overall).label}
+                {rankingStatus[overall.status].label}
               </span>{' '}
-              <span>{unrankedStatus(overall).reason}</span>
+              <span>{rankingStatus[overall.status].reason}</span>
             </p>
           )}
         </div>

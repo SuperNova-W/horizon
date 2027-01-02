@@ -1622,17 +1622,6 @@
           "comparisonGroupLabel": {
             "type": "string",
             "title": "Comparisongrouplabel"
-          },
-          "statusReason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Statusreason"
           }
         },
         "additionalProperties": false,

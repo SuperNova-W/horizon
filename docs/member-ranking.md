@@ -32,20 +32,19 @@ How Horizon finds the author of a commit: [`commit-authors.md`](commit-authors.m
 
 ## When data is missing
 
-- **Nobody on the team has it.** If a team recorded too little review activity, the part shows
-  "No data yet", counts for nobody on that team, and its weight moves to the other parts.
-- **One person does not have it.** That part is left out for them. They are ranked when at least
-  60% of their score could be measured.
-- **Having none of something is not missing data.** No finished tasks scores 0 for that part.
+Everyone is ranked. There is no "not ranked" label.
 
-A member who is not ranked gets one of these labels:
+- **Nobody in the group has it.** The part shows a dash, counts for nobody, and its weight
+  moves to the other parts. Reviews also do this when a team recorded too few to compare.
+- **Only some people are missing it.** They score 0 for that part. This is what happens to an
+  engineer with no linked commits, and to a tech lead whose project has no SOW.
+- **Having none of something** also scores 0.
 
-| Label | Meaning | What to do |
-|---|---|---|
-| No code repository | The project has no repository in Gitea | Move the code to Gitea, or leave the project unranked |
-| No linked commits | No commit could be traced to this member | Check that they push with their own Gitea account |
-| No merged code | No source code of theirs was merged this semester and no finished task is linked to them | Merge their open PRs |
-| No SOW yet | A tech lead's project has no SOW, so 40% of their score is missing | Add the SOW |
+The page shows how much of the rubric has data for each member. When that is low, the rank says
+little: a project without a repository is ranked on club engagement alone.
+
+To give someone a fair score: move the code to Gitea, push with their own Gitea account, merge open
+PRs, or add the project's SOW.
 
 ## Changing the rules
 

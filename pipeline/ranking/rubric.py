@@ -12,8 +12,8 @@ From v3 a rubric can also say what to do when data is missing:
 
 - ``optional`` bucket: when too little of it was recorded for a comparison group,
   nobody in the group is scored on it and its weight moves to the other buckets.
-- ``required`` bucket: a member without a score in it is not ranked.
-- ``needs_any_of``: a member is ranked only when one of these metrics is above 0.
+- ``rank_everyone``: no member is left without a rank. A bucket nobody in the group has a
+  score in is set aside like an optional one; anyone else missing it scores 0 there.
 - ``zero_scores_zero``: a value of 0 scores 0 when higher is better, however many tie at it.
 """
 
@@ -68,13 +68,10 @@ class Bucket(_Strict):
     weight: float = Field(gt=0, le=100)
     team_setting: TeamSetting | None = None
     optional: bool = False
-    required: bool = False
     metrics: tuple[Metric, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _shares_sum_to_100(self) -> Bucket:
-        if self.optional and self.required:
-            raise ValueError(f"bucket {self.key!r} cannot be both optional and required")
         total = sum(metric.share for metric in self.metrics)
         if not math.isclose(total, 100, abs_tol=_SUM_TOLERANCE):
             raise ValueError(
@@ -85,7 +82,6 @@ class Bucket(_Strict):
 
 class RoleRubric(_Strict):
     comparison_group: Literal["project", "club"]
-    needs_any_of: tuple[str, ...] = ()
     buckets: tuple[Bucket, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -106,9 +102,6 @@ class RoleRubric(_Strict):
             raise ValueError("team_setting buckets need comparison_group 'project'")
         if all(bucket.team_setting or bucket.optional for bucket in self.buckets):
             raise ValueError("at least one bucket must not depend on a team setting or be optional")
-        unknown = set(self.needs_any_of) - set(metric_keys)
-        if unknown:
-            raise ValueError(f"needs_any_of names unknown metric(s): {sorted(unknown)}")
         return self
 
     def excluded_buckets(self, team_settings: Mapping[str, bool]) -> tuple[str, ...]:
@@ -140,6 +133,7 @@ class RubricRules(_Strict):
     min_group_size: int = Field(ge=2)
     # A tie at 0 shares the average of the ranks it covers, so 0 tasks could score 25.
     zero_scores_zero: bool = False
+    rank_everyone: bool = False
 
 
 class Rubric(_Strict):

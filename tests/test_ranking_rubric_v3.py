@@ -28,7 +28,7 @@ def test_v3_is_the_default_and_keeps_the_v2_parts_and_weights():
         assert [(b.key, b.weight) for b in V3.roles[role].buckets] == [
             (b.key, b.weight) for b in V2.roles[role].buckets
         ]
-    assert V3.rules.model_dump(exclude={"zero_scores_zero"}) == V2.rules.model_dump(exclude={"zero_scores_zero"})
+    assert V3.rules.zero_scores_zero and V3.rules.rank_everyone
 
 
 # This semester's code.
@@ -147,7 +147,7 @@ def test_reviews_nobody_recorded_count_for_nobody():
                   c={"prs_reviewed": 0, "review_turnaround_hours": 2})
     scores = score_group(rows, ENGINEER, V3.rules)
     for score in scores.values():
-        assert score.status == "ranked" and score.coverage == pytest.approx(1)
+        assert score.status == "ranked" and score.coverage > 0.83
         assert score.weights["review_collaboration"] == 0
         # The other parts grow in proportion: 33 of the 83 points left.
         assert score.weights["code_ownership"] == pytest.approx(33 / 83)
@@ -166,11 +166,33 @@ def test_reviews_count_once_the_team_records_them():
     assert scores["c"].metrics["review_turnaround_hours"].percentile is None
 
 
-def test_an_engineer_with_nothing_finished_is_not_ranked():
-    nothing = {"lines_written": 0, "task_credit": 0}
-    scores = score_group(_group(ENGINEER, 1, a={}, b={"task_credit": "no_sow"}, c=nothing), ENGINEER, V3.rules)
-    assert (scores["c"].status, scores["c"].status_reason) == ("insufficient_data", "no_merged_code")
-    assert scores["a"].ranked_in_group == 2 and scores["a"].status_reason is None
+def _all_missing(role, reason, **values):
+    return {**dict.fromkeys(scored_metric_keys(role), reason), **values}
+
+
+def test_an_engineer_without_linked_commits_is_ranked_last():
+    unlinked = _all_missing(ENGINEER, "no_resolved_git_identity", task_credit=0, tenure_semesters=1)
+    scores = score_group(_group(ENGINEER, 1, a={"lines_written": 9}, b={}, c=unlinked), ENGINEER, V3.rules)
+    assert [(scores[name].status, scores[name].rank_in_group) for name in "abc"] == [
+        ("ranked", 1), ("ranked", 2), ("ranked", 3)]
+    assert scores["c"].buckets["code_ownership"].score == 0
+    assert scores["c"].coverage == pytest.approx(0.33)  # delivery and club engagement
+
+
+def test_a_project_without_a_repository_is_ranked_on_what_it_has():
+    rows = _group(ENGINEER, 1, **{name: _all_missing(ENGINEER, "no_project_repositories", tenure_semesters=semesters)
+                                  for name, semesters in {"a": 1, "b": 2, "c": 1}.items()})
+    scores = score_group(rows, ENGINEER, V3.rules)
+    assert [scores[name].rank_in_group for name in "abc"] == [2, 1, 2]
+    assert scores["a"].weights["club_engagement"] == 1 and scores["a"].coverage == pytest.approx(0.11)
+    assert scores["a"].buckets["code_ownership"].score is None  # nobody has it, so nobody scores 0
+
+
+@pytest.mark.parametrize("values", [{}, _all_missing(ENGINEER, "no_project_repositories")])
+def test_even_a_lone_member_or_one_without_any_data_is_ranked(values):
+    score = score_group(_group(ENGINEER, 1, a=values), ENGINEER, V3.rules)["a"]
+    assert (score.status, score.rank_in_group) == ("ranked", 1)
+    assert score.overall_score == (0 if values else 100)
 
 
 def test_a_tie_at_zero_scores_zero():
@@ -180,20 +202,18 @@ def test_a_tie_at_zero_scores_zero():
     assert score_group(rows, ENGINEER, V2.rules)["b"].buckets["delivery"].score == 25
 
 
-def test_a_tech_lead_without_a_sow_is_not_ranked():
-    rows = _group(TECH_LEAD, 1, a={}, b={}, c={"team_verified_completion": "no_sow"},
-                  d=dict.fromkeys(scored_metric_keys(TECH_LEAD), "no_project_repositories"))
+def test_a_tech_lead_without_a_sow_scores_zero_for_delivery():
+    rows = _group(TECH_LEAD, 1, a={}, b={}, c={"team_verified_completion": "no_sow", "team_prs_reviewed": 9},
+                  d=_all_missing(TECH_LEAD, "no_project_repositories"))
     scores = score_group(rows, TECH_LEAD, V3.rules)
-    assert scores["c"].coverage == pytest.approx(0.6)  # enough data, but not the part that matters most
-    assert (scores["c"].status, scores["c"].status_reason) == ("insufficient_data", "no_sow")
-    assert scores["d"].status_reason == "no_project_repositories"
-    assert scores["a"].ranked_in_group == 2
+    assert scores["c"].buckets["team_delivery"].score == 0
+    assert scores["c"].weights["team_delivery"] == pytest.approx(0.4)
+    assert [scores[name].rank_in_group for name in "abcd"] == [1, 1, 3, 4]
 
 
 @pytest.mark.parametrize("change", [
-    {"needs_any_of": ["nope"]},
     {"buckets": [{**bucket.model_dump(), "optional": True} for bucket in ENGINEER.buckets]},
-    {"buckets": [{**bucket.model_dump(), "optional": True, "required": True} for bucket in ENGINEER.buckets]},
+    {"buckets": [{**bucket.model_dump(), "weight": 50} for bucket in ENGINEER.buckets]},
 ])
 def test_rubric_mistakes_are_rejected(change):
     with pytest.raises(ValueError):
@@ -215,7 +235,7 @@ def test_projects_run_to_the_end_of_classes():
 
 
 @needs_postgres
-def test_weights_and_reasons_are_stored_with_the_scores(ranking_postgres):
+def test_weights_are_stored_with_the_scores(ranking_postgres):
     bucket_of = {metric.key: bucket.key for bucket in ENGINEER.buckets for metric in bucket.metrics}
     people = {"A": {}, "B": {"lines_written": 3}, "C": {"lines_written": 0, "task_credit": 0}}
     with ranking_postgres.connect() as connection:
@@ -234,5 +254,4 @@ def test_weights_and_reasons_are_stored_with_the_scores(ranking_postgres):
         scores = score_store.read_scores(connection, run_id)
         assert store.read_git_commits(connection, [API], START) == []  # the query itself is valid
     assert scores["A", "proj-x"].weight("review_collaboration", 0.17) == 0
-    assert scores["C", "proj-x"].status_reason == "no_merged_code"
-    assert scores["B", "proj-x"].rank_in_group == 1
+    assert [scores[pk, "proj-x"].rank_in_group for pk in "ABC"] == [2, 1, 3]

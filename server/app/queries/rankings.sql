@@ -5,9 +5,8 @@ SELECT l.authentik_user_pk AS "userPk", l.display_name AS name,
        l.rank_in_group AS "rankInGroup", l.ranked_in_group AS "rankedInGroup",
        l.tenure_semesters AS "tenureSemesters", l.bucket_scores AS "bucketScores",
        CASE WHEN l.status='insufficient_data' THEN (
-         SELECT COALESCE(max(d.document#>>'{overall,statusReason}'), -- stored from rubric v3 on
-                CASE WHEN bool_or(metric->>'missingReason'='no_project_repositories') THEN 'no_project_repositories'
-                     WHEN bool_or(metric->>'missingReason'='no_resolved_git_identity') THEN 'no_resolved_git_identity' END)
+         SELECT CASE WHEN bool_or(metric->>'missingReason'='no_project_repositories') THEN 'no_project_repositories'
+                     WHEN bool_or(metric->>'missingReason'='no_resolved_git_identity') THEN 'no_resolved_git_identity' END
            FROM horizon_api.ranking_member_detail d,
                 jsonb_array_elements(d.document->'buckets') bucket, jsonb_array_elements(bucket->'metrics') metric
           WHERE (d.ranking_run_id,d.authentik_user_pk,d.project_pk)=(l.ranking_run_id,l.authentik_user_pk,l.project_pk))

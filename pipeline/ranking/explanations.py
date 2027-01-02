@@ -29,7 +29,7 @@ from .members import RankedMember
 from .read_models import StoredMetric, StoredScore, comparison_group_label
 from .rubric import RoleRubric
 
-PROMPT_VERSION = "explain-v3"  # v3 (2027-01-01): says why a member is not ranked
+PROMPT_VERSION = "explain-v3"  # v3 (2027-01-01): nothing recorded can score 0
 PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v3.md"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 FALLBACK_MODEL = "deterministic-fallback"
@@ -79,7 +79,6 @@ def explanation_input(
         "comparison_group": comparison_group_label(member),
         "comparison_group_size": group_size,
         "status": score.status,
-        "status_reason": score.status_reason,
         "overall_score": score.overall_score,
         "coverage": score.coverage,
         "buckets": {
@@ -106,26 +105,15 @@ def input_sha256(data: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-_NOT_RANKED = {
-    "no_project_repositories": "the project has no code on the club Gitea",
-    "no_resolved_git_identity": "no commits on this project are linked to them",
-    "no_merged_code": "no source code of theirs was merged this semester and no finished SOW task is linked to them",
-    "no_sow": "the project has no SOW",
-    "no_due_tasks": "no SOW task is due yet",
-}
-
-
 def fallback(data: Mapping[str, Any]) -> dict[str, Any]:
     """An explanation that only restates the numbers."""
 
     if data["overall_score"] is None:
-        reason = _NOT_RANKED.get(data.get("status_reason") or "")
-        headline = (f"Not ranked: {reason}." if reason
-                    else f"No overall score: the status is {data['status'].replace('_', ' ')}.")
+        headline = f"No overall score: the status is {data['status'].replace('_', ' ')}."
     else:
         headline = f"Overall score {data['overall_score']:.0f} out of 100."
     summary = (f"{headline} Compared with {data['comparison_group']} ({data['comparison_group_size']} people), "
-               f"with data for {data['coverage']:.0%} of the rubric. Missing data is not counted as low performance.")
+               f"with data for {data['coverage']:.0%} of the rubric.")
     notes, gaps = {}, []
     for key, bucket in data["buckets"].items():
         notes[key] = (f"Scored {bucket['score']:.0f} out of 100." if bucket["score"] is not None

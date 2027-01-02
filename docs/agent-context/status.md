@@ -10,10 +10,10 @@ How it works: [`docs/member-ranking.md`](../member-ranking.md). Weights are the 
 - **Code** counts only this semester, and counts code written as well as code still there. Shared commits are split between co-authors. Merge commits count for nobody: history leaves them out, so their lines used to be "still there" without ever being "written".
 - **Delivery** for engineers is their share of the finished tasks. The old number was 100% for almost everyone.
 - **Reviews** show "No data yet" and count for nobody on a team that recorded too little. This Fall that is every team: only tech leads and project leads reviewed.
-- **Not ranked any more:** engineers with no merged source code and no finished task, and tech leads without a SOW. The reason is stored in `member_scores.status_reason` and published in the member document.
+- **Everyone is ranked** (Yash, 2027-01-01). A part nobody in the group has data for is set aside; a part only some are missing scores 0 for them. So a project without a repository is ranked on club engagement alone, and a tech lead without a SOW scores 0 for delivery.
 - **Zero scores zero.** A tie at 0 used to score up to half the points.
 - **Without a repository** SOW completion is now missing, not 0, because nothing could be checked.
-- **Schema, additive:** `horizon_ranking.member_scores.status_reason`. Run `init-db.sh` when deploying, and update the API and the pipeline together.
+- **No schema change.** Update the API and the pipeline together.
 - **Known gap:** merged experiment configs and results are not source code, so research work like that is not credited.
 
 ## Commits are linked to members with Gitea push records (T1.3) — 2027-01-01

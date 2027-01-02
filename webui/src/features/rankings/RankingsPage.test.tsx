@@ -221,9 +221,9 @@ describe('T6.4 rankings page', () => {
       .map((link) => link.textContent)
     expect(names).toEqual(['Ari Ranked', 'Zed Unranked'])
     expect(screen.getByRole('region', { name: 'Project B engineers rankings' })).toBeInTheDocument()
-    expect(within(projectA).getByText('Insufficient data')).toHaveAttribute(
+    expect(within(projectA).getByText('No rank in this run')).toHaveAttribute(
       'title',
-      expect.stringContaining('Too little evidence'),
+      expect.stringContaining('before every member was ranked'),
     )
     const memberLink = within(projectA).getByRole('link', { name: 'Ari Ranked' })
     expect(memberLink).toHaveAttribute(
@@ -400,7 +400,7 @@ describe('T6.4 rankings page', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
-    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency (no data yet)', 'Reviews (no data yet)', 'Club (no data yet)'])
+    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency', 'Reviews', 'Club'])
     const rowsInTable = within(table).getAllByRole('row')
     expect(within(rowsInTable[1]!).getByLabelText('Code: 91 · Weight 60%')).toHaveTextContent('91')
     expect(within(rowsInTable[1]!).getByLabelText(/Delivery against the SOW: 72/)).toHaveTextContent('72')
@@ -408,7 +408,7 @@ describe('T6.4 rankings page', () => {
       within(rowsInTable[2]!).getByLabelText('Code: No data · Weight 60%'),
     ).toBeInTheDocument()
     expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No data · Weight 40%')).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).getByLabelText(/^Review and collaboration: No data yet/)).toHaveTextContent('—')
+    expect(within(rowsInTable[2]!).getByLabelText(/^Review and collaboration: Counts for nobody/)).toHaveTextContent('—')
     expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(8)
     queryClient.clear()
   })
