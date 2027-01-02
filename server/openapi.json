@@ -1257,6 +1257,397 @@
         ],
         "title": "AppliedOverride"
       },
+      "DocumentBucket": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "metricCoverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Metriccoverage"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentMetric"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "weight",
+          "score",
+          "metricCoverage",
+          "note",
+          "metrics"
+        ],
+        "title": "DocumentBucket"
+      },
+      "DocumentExplanation": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "dataGaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Datagaps"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "generated": {
+            "type": "boolean",
+            "title": "Generated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "dataGaps",
+          "model",
+          "generated"
+        ],
+        "title": "DocumentExplanation"
+      },
+      "DocumentHistory": {
+        "properties": {
+          "rankingRunId": {
+            "type": "string",
+            "title": "Rankingrunid"
+          },
+          "asOf": {
+            "type": "string",
+            "title": "Asof"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
+          },
+          "overallScore": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overallscore"
+          },
+          "rankInGroup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingroup"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rankingRunId",
+          "asOf",
+          "status",
+          "overallScore",
+          "rankInGroup"
+        ],
+        "title": "DocumentHistory"
+      },
+      "DocumentMember": {
+        "properties": {
+          "userPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Userpk"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "engineer",
+              "tech_lead"
+            ],
+            "title": "Role"
+          },
+          "roleTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roletitle"
+          },
+          "projectPk": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Projectpk"
+          },
+          "projectName": {
+            "type": "string",
+            "title": "Projectname"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userPk",
+          "name",
+          "role",
+          "roleTitle",
+          "projectPk",
+          "projectName"
+        ],
+        "title": "DocumentMember"
+      },
+      "DocumentMetric": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "higher_is_better",
+              "lower_is_better"
+            ],
+            "title": "Direction"
+          },
+          "share": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share"
+          },
+          "rawValue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rawvalue"
+          },
+          "percentile": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentile"
+          },
+          "groupSize": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupsize"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "unit",
+          "direction",
+          "share",
+          "rawValue",
+          "percentile",
+          "groupSize",
+          "missingReason",
+          "evidence"
+        ],
+        "title": "DocumentMetric"
+      },
+      "DocumentOverall": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ranked",
+              "insufficient_data",
+              "group_too_small"
+            ],
+            "title": "Status"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "coverage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Coverage"
+          },
+          "rankInGroup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingroup"
+          },
+          "rankedInGroup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankedingroup"
+          },
+          "comparisonGroup": {
+            "type": "string",
+            "title": "Comparisongroup"
+          },
+          "comparisonGroupLabel": {
+            "type": "string",
+            "title": "Comparisongrouplabel"
+          },
+          "statusReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statusreason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "score",
+          "coverage",
+          "rankInGroup",
+          "rankedInGroup",
+          "comparisonGroup",
+          "comparisonGroupLabel"
+        ],
+        "title": "DocumentOverall"
+      },
       "Envelope_list_RunOption__": {
         "properties": {
           "data": {
@@ -1685,6 +2076,73 @@
           "setAt"
         ],
         "title": "PendingOverride"
+      },
+      "ProjectActivity": {
+        "properties": {
+          "openPrs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openprs"
+          },
+          "oldestPrDays": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldestprdays"
+          },
+          "branchesAhead": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branchesahead"
+          },
+          "openIssues": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openissues"
+          },
+          "sourceAsOf": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceasof"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProjectActivity"
       },
       "ProjectDetail": {
         "properties": {
@@ -2377,73 +2835,6 @@
         ],
         "title": "Publication[TimelineResponse]"
       },
-      "RankingBucket": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "weight": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Weight"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          },
-          "metricCoverage": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Metriccoverage"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "metrics": {
-            "items": {
-              "$ref": "#/components/schemas/RankingMetric"
-            },
-            "type": "array",
-            "title": "Metrics"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "key",
-          "label",
-          "weight",
-          "score",
-          "metricCoverage",
-          "note",
-          "metrics"
-        ],
-        "title": "RankingBucket"
-      },
       "RankingDocument": {
         "properties": {
           "rankingRunId": {
@@ -2461,14 +2852,14 @@
             "title": "Rubricversion"
           },
           "member": {
-            "$ref": "#/components/schemas/RankingMember"
+            "$ref": "#/components/schemas/DocumentMember"
           },
           "overall": {
-            "$ref": "#/components/schemas/RankingOverall"
+            "$ref": "#/components/schemas/DocumentOverall"
           },
           "buckets": {
             "items": {
-              "$ref": "#/components/schemas/RankingBucket"
+              "$ref": "#/components/schemas/DocumentBucket"
             },
             "type": "array",
             "title": "Buckets"
@@ -2476,7 +2867,7 @@
           "explanation": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RankingExplanation"
+                "$ref": "#/components/schemas/DocumentExplanation"
               },
               {
                 "type": "null"
@@ -2485,7 +2876,7 @@
           },
           "history": {
             "items": {
-              "$ref": "#/components/schemas/RankingHistory"
+              "$ref": "#/components/schemas/DocumentHistory"
             },
             "type": "array",
             "title": "History"
@@ -2504,318 +2895,6 @@
           "history"
         ],
         "title": "RankingDocument"
-      },
-      "RankingExplanation": {
-        "properties": {
-          "summary": {
-            "type": "string",
-            "title": "Summary"
-          },
-          "dataGaps": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Datagaps"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "generated": {
-            "type": "boolean",
-            "title": "Generated"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "summary",
-          "dataGaps",
-          "model",
-          "generated"
-        ],
-        "title": "RankingExplanation"
-      },
-      "RankingHistory": {
-        "properties": {
-          "rankingRunId": {
-            "type": "string",
-            "title": "Rankingrunid"
-          },
-          "asOf": {
-            "type": "string",
-            "title": "Asof"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "ranked",
-              "insufficient_data",
-              "group_too_small"
-            ],
-            "title": "Status"
-          },
-          "overallScore": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Overallscore"
-          },
-          "rankInGroup": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rankingroup"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "rankingRunId",
-          "asOf",
-          "status",
-          "overallScore",
-          "rankInGroup"
-        ],
-        "title": "RankingHistory"
-      },
-      "RankingMember": {
-        "properties": {
-          "userPk": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Userpk"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "engineer",
-              "tech_lead"
-            ],
-            "title": "Role"
-          },
-          "roleTitle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roletitle"
-          },
-          "projectPk": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Projectpk"
-          },
-          "projectName": {
-            "type": "string",
-            "title": "Projectname"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "userPk",
-          "name",
-          "role",
-          "roleTitle",
-          "projectPk",
-          "projectName"
-        ],
-        "title": "RankingMember"
-      },
-      "RankingMetric": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "unit": {
-            "type": "string",
-            "title": "Unit"
-          },
-          "direction": {
-            "type": "string",
-            "enum": [
-              "higher_is_better",
-              "lower_is_better"
-            ],
-            "title": "Direction"
-          },
-          "share": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Share"
-          },
-          "rawValue": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rawvalue"
-          },
-          "percentile": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percentile"
-          },
-          "groupSize": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Groupsize"
-          },
-          "missingReason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Missingreason"
-          },
-          "evidence": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Evidence"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "key",
-          "label",
-          "unit",
-          "direction",
-          "share",
-          "rawValue",
-          "percentile",
-          "groupSize",
-          "missingReason"
-        ],
-        "title": "RankingMetric"
-      },
-      "RankingOverall": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ranked",
-              "insufficient_data",
-              "group_too_small"
-            ],
-            "title": "Status"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          },
-          "coverage": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Coverage"
-          },
-          "rankInGroup": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rankingroup"
-          },
-          "rankedInGroup": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rankedingroup"
-          },
-          "comparisonGroup": {
-            "type": "string",
-            "title": "Comparisongroup"
-          },
-          "comparisonGroupLabel": {
-            "type": "string",
-            "title": "Comparisongrouplabel"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "status",
-          "score",
-          "coverage",
-          "rankInGroup",
-          "rankedInGroup",
-          "comparisonGroup",
-          "comparisonGroupLabel"
-        ],
-        "title": "RankingOverall"
       },
       "RankingResponse": {
         "properties": {
@@ -3178,6 +3257,7 @@
             "enum": [
               "stated",
               "inferred",
+              "recommended",
               "none"
             ],
             "title": "Duedatesource"
@@ -3337,73 +3417,6 @@
           "type"
         ],
         "title": "ValidationError"
-      },
-      "ProjectActivity": {
-        "properties": {
-          "openPrs": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Openprs"
-          },
-          "oldestPrDays": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Oldestprdays"
-          },
-          "branchesAhead": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branchesahead"
-          },
-          "openIssues": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Openissues"
-          },
-          "sourceAsOf": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sourceasof"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "ProjectActivity"
       }
     }
   }

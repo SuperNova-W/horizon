@@ -8,6 +8,7 @@ const missingReasons: Record<string, string> = {
   no_peer_ratings: 'No eligible peer ratings were recorded.',
   no_ratings: 'No eligible ratings were recorded.',
   missing_roster: 'Semester membership data was unavailable.',
+  no_team_data: 'The team has too little of this data yet to compare people.',
   group_too_small: 'Too few teammates had this data to compare against.',
   no_owned_tasks: 'No SOW tasks are linked to this member yet.',
   no_eligible_lines: 'No eligible lines of code were found.',

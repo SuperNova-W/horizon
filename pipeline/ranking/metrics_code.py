@@ -5,6 +5,9 @@ Each metric follows the formula in the T4.2 spec. Blame-based inputs
 pipeline run recorded per repository in ``ranking_runs.source_runs``; commit
 history (``member_commit_activity``, ``git_commits``) is latest-state, so it is
 filtered by date instead. Missing data is a NULL value with a reason, never 0.
+
+Rubric v3 counts only this semester's code (``SemesterCode``), and splits a
+commit's lines over everyone who wrote it together.
 """
 
 from __future__ import annotations
@@ -30,10 +33,13 @@ NO_PROJECT_REPOSITORIES = "no_project_repositories"
 END_LOADING_DAYS = 21
 
 OWN_CODE_METRICS = ("files_majority_owned", "non_boundary_lines", "surviving_commits")
+SEMESTER_CODE_METRICS = ("lines_written", "lines_kept", "files_led", "commits_kept")
 ACTIVITY_METRICS = ("active_week_ratio", "longest_inactive_stretch")
 # Every metric this module writes. Re-running replaces only these keys, so the
 # rows of other Track 4 metric steps in the same run are left alone.
-METRIC_KEYS = (*OWN_CODE_METRICS, *ACTIVITY_METRICS, "team_end_loading", "tenure_semesters")
+METRIC_KEYS = (
+    *OWN_CODE_METRICS, *SEMESTER_CODE_METRICS, *ACTIVITY_METRICS, "team_end_loading", "tenure_semesters",
+)
 
 Repository = tuple[str, str]
 
@@ -62,6 +68,8 @@ class BlameCommitRow:
     authentik_user_pk: str | None
     eligible: bool
     line_count: int
+    authored_at: datetime | None = None
+    reaches_history_boundary: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,6 +97,8 @@ class GitCommitRow:
     authored_at: datetime
     eligible_lines_added: int
     on_default_branch: bool
+    is_root: bool = False  # no parents: a repository's first commit, often imported code
+    co_author_pks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -240,6 +250,86 @@ def surviving_commits(
     )
 
 
+# This semester's code (rubric v3).
+
+
+@dataclass(frozen=True)
+class SemesterCode:
+    """What each person wrote on one project this semester, as metric -> pk -> Counter by repository."""
+
+    counts: Mapping[str, Mapping[str, Counter]]
+
+    def measure(self, metric_key: str, member_pk: str) -> Measurement:
+        per_repository = self.counts[metric_key].get(member_pk, Counter())
+        return Measurement(
+            sum(per_repository.values()), evidence={"per_repository": dict(per_repository)}
+        )
+
+
+def semester_code(
+    project: ProjectContext,
+    window_start: date,
+    commits: Iterable[GitCommitRow],
+    blame_rows: Iterable[BlameCommitRow],
+) -> SemesterCode:
+    """Count code authored from window_start to the semester's end on P's repositories.
+
+    - ``lines_written``: lines the member added on the default branch.
+    - ``lines_kept``: those of their lines still there in the source run.
+    - ``files_led``: files where commits they worked on hold at least half of all the
+      file's lines, so a one-line edit to an older file does not count. A file with
+      several such people is split over them.
+    - ``commits_kept``: their commits with lines still there.
+
+    A commit's lines are split evenly over its author and co-authors. A repository's
+    first commit is left out: it is usually a template or code copied from elsewhere.
+    """
+
+    def this_semester(moment: datetime | None) -> bool:
+        return moment is not None and window_start <= local_date(moment) <= project.semester_end
+
+    counts: dict[str, dict[str, Counter]] = {
+        key: defaultdict(Counter) for key in SEMESTER_CODE_METRICS
+    }
+    writers: dict[tuple[str, str, str], frozenset[str]] = {}
+    for commit in commits:
+        if not project.has_repository(commit.organization, commit.repository):
+            continue
+        people = frozenset({commit.authentik_user_pk, *commit.co_author_pks} - {None})
+        writers[commit.organization, commit.repository, commit.commit_sha] = people
+        if commit.on_default_branch and not commit.is_root and this_semester(commit.authored_at):
+            for pk in people:
+                counts["lines_written"][pk][f"{commit.organization}/{commit.repository}"] += (
+                    commit.eligible_lines_added / len(people)
+                )
+
+    file_lines: Counter = Counter()
+    member_file_lines: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    kept_commits: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for row in blame_rows:
+        if not row.eligible or not project.is_source_run(row.organization, row.repository, row.run_id):
+            continue
+        repository = f"{row.organization}/{row.repository}"
+        file_lines[repository, row.blamed_file_path] += row.line_count
+        if row.reaches_history_boundary or not this_semester(row.authored_at):
+            continue
+        people = writers.get(
+            (row.organization, row.repository, row.commit_sha),
+            frozenset({row.authentik_user_pk} - {None}),
+        )
+        for pk in people:
+            counts["lines_kept"][pk][repository] += row.line_count / len(people)
+            member_file_lines[repository, row.blamed_file_path][pk] += row.line_count
+            kept_commits[pk].add((repository, row.commit_sha))
+    for (repository, path), lines_by_member in member_file_lines.items():
+        leads = [pk for pk, lines in lines_by_member.items() if lines * 2 >= file_lines[repository, path]]
+        for pk in leads:
+            counts["files_led"][pk][repository] += 1 / len(leads)
+    for pk, kept in kept_commits.items():
+        counts["commits_kept"][pk].update(repository for repository, _sha in kept)
+    return SemesterCode(counts)
+
+
 # Activity metrics, from latest-state commit history filtered by date.
 
 
@@ -376,6 +466,7 @@ def compute_member_metrics(
     blame_rows: Sequence[BlameCommitRow],
     activity: Sequence[CommitActivityRow],
     commits: Sequence[GitCommitRow],
+    code: SemesterCode | None = None,
 ) -> list[MetricValue]:
     """The member's rows for every metric of their role rubric that this module owns.
 
@@ -406,6 +497,10 @@ def compute_member_metrics(
             return team_end_loading(project, window_start, as_of, commits)
         if not has_git_identity:
             return _missing(NO_RESOLVED_GIT_IDENTITY, {})
+        if metric_key in SEMESTER_CODE_METRICS:
+            return (code or semester_code(project, window_start, commits, blame_rows)).measure(
+                metric_key, pk
+            )
         if metric_key == "files_majority_owned":
             return files_majority_owned(pk, project, contributions)
         if metric_key == "non_boundary_lines":
@@ -482,9 +577,14 @@ def compute_run_metrics(
     contributions_by_member = _group_by_member(contributions)
     blame_by_member = _group_by_member(blame_rows)
     activity_by_member = _group_by_member(activity)
+    code: dict[str, SemesterCode] = {}
     values = []
     for member in members:
         pk = member.authentik_user_pk
+        if member.project_pk not in code:
+            code[member.project_pk] = semester_code(
+                projects[member.project_pk], member.window_start, commits, blame_rows
+            )
         values.extend(
             compute_member_metrics(
                 member,
@@ -495,6 +595,7 @@ def compute_run_metrics(
                 blame_rows=blame_by_member.get(pk, []),
                 activity=activity_by_member.get(pk, []),
                 commits=commits,
+                code=code[member.project_pk],
             )
         )
     return values

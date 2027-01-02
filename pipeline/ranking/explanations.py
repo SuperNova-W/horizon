@@ -29,8 +29,8 @@ from .members import RankedMember
 from .read_models import StoredMetric, StoredScore, comparison_group_label
 from .rubric import RoleRubric
 
-PROMPT_VERSION = "explain-v2"  # v2 (2026-12-25): plainer wording, rounded numbers, no raw codes
-PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v2.md"
+PROMPT_VERSION = "explain-v3"  # v3 (2027-01-01): says why a member is not ranked
+PROMPT_PATH = Path(__file__).parent / "prompts" / "explain_v3.md"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 FALLBACK_MODEL = "deterministic-fallback"
 MAX_CONCURRENT = 8  # Gemini Flash's per-minute limits allow far more; 4 left the stage waiting
@@ -70,18 +70,22 @@ def explanation_input(
 ) -> dict[str, Any]:
     """Everything the model may see about one member, and nothing else."""
 
-    weights = role_rubric.effective_weights(member.excluded_buckets)
+    weights = {
+        key: score.weight(key, weight / 100)
+        for key, weight in role_rubric.effective_weights(member.excluded_buckets).items()
+    }
     return {
         "role": member.role,
         "comparison_group": comparison_group_label(member),
         "comparison_group_size": group_size,
         "status": score.status,
+        "status_reason": score.status_reason,
         "overall_score": score.overall_score,
         "coverage": score.coverage,
         "buckets": {
             bucket.key: {
                 "label": bucket.label,
-                "weight": weights[bucket.key] / 100,
+                "weight": weights[bucket.key],
                 "score": score.buckets.get(bucket.key, {}).get("score"),
                 "metrics": [
                     {"label": metric.label, "unit": metric.unit,
@@ -91,7 +95,8 @@ def explanation_input(
                     for metric in bucket.metrics
                 ],
             }
-            for bucket in role_rubric.buckets if bucket.key in weights
+            # A weight of 0 is a part nobody in the group has data for: not part of their score.
+            for bucket in role_rubric.buckets if weights.get(bucket.key)
         },
     }
 
@@ -101,11 +106,22 @@ def input_sha256(data: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+_NOT_RANKED = {
+    "no_project_repositories": "the project has no code on the club Gitea",
+    "no_resolved_git_identity": "no commits on this project are linked to them",
+    "no_merged_code": "no source code of theirs was merged this semester and no finished SOW task is linked to them",
+    "no_sow": "the project has no SOW",
+    "no_due_tasks": "no SOW task is due yet",
+}
+
+
 def fallback(data: Mapping[str, Any]) -> dict[str, Any]:
     """An explanation that only restates the numbers."""
 
     if data["overall_score"] is None:
-        headline = f"No overall score: the status is {data['status'].replace('_', ' ')}."
+        reason = _NOT_RANKED.get(data.get("status_reason") or "")
+        headline = (f"Not ranked: {reason}." if reason
+                    else f"No overall score: the status is {data['status'].replace('_', ' ')}.")
     else:
         headline = f"Overall score {data['overall_score']:.0f} out of 100."
     summary = (f"{headline} Compared with {data['comparison_group']} ({data['comparison_group_size']} people), "

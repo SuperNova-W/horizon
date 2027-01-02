@@ -111,7 +111,7 @@ def test_snapshot_freezes_reconciled_source_lines_and_survives_source_retention(
         conn.execute("""INSERT INTO horizon_ranking.ranking_runs
             (ranking_run_id,dagster_run_id,season_type,season_year,as_of,rubric_version,role_mapping_version,
              source_runs,selection_evidence,status,snapshot_complete)
-            VALUES (%s,%s,'FALL',2099,%s,'v2','t69-fixture-v1',%s,'{}','running',false)""",
+            VALUES (%s,%s,'FALL',2099,%s,'v3','t69-fixture-v1',%s,'{}','running',false)""",
             (empty_ranking, f"dagster-empty-{suffix}", as_of, Jsonb({f"org/repo-empty-{suffix}": empty_source})))
         empty_member = RankedMember(user, empty_project, "engineer", "Fixture Person", None, "Empty Project",
                                    f"project:{empty_project}:engineer", 1, date(2026,8,1), date(2026,12,1))
@@ -131,7 +131,7 @@ def test_snapshot_freezes_reconciled_source_lines_and_survives_source_retention(
         conn.execute("""INSERT INTO horizon_ranking.ranking_runs
             (ranking_run_id,dagster_run_id,season_type,season_year,as_of,rubric_version,role_mapping_version,
              source_runs,selection_evidence,status,snapshot_complete)
-            VALUES (%s,%s,'FALL',2099,%s,'v2','t69-fixture-v1',%s,'{}','running',false)""",
+            VALUES (%s,%s,'FALL',2099,%s,'v3','t69-fixture-v1',%s,'{}','running',false)""",
             (mismatch_ranking, f"dagster-mismatch-{suffix}", as_of, Jsonb({f"org/repo-mismatch-{suffix}": mismatch_source})))
         mismatch_member = RankedMember(user, mismatch_project, "engineer", "Fixture Person", None, "Mismatch Project",
                                        f"project:{mismatch_project}:engineer", 1, date(2026,8,1), date(2026,12,1))

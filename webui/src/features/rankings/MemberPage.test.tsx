@@ -154,6 +154,20 @@ describe('member ranking detail', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it('says why a member is not ranked and marks a part nobody on the team has data for', async () => {
+    const unranked = {
+      ...otherDocument,
+      overall: { ...otherDocument.overall, statusReason: 'no_merged_code' },
+      buckets: [{ ...otherDocument.buckets[0], weight: 0, metrics: [{ ...reviewMissing, rawValue: 0, missingReason: 'no_team_data' }] }],
+    }
+    show(path.replace('beacon', 'atlas'), { data: [unranked], meta: { runId: currentRun.rankingRunId, asOf: document.asOf, publishedAt: document.asOf, isFinal: false, stale: false } })
+    expect(await screen.findByText('No merged code')).toBeInTheDocument()
+    const part = screen.getByRole('region', { name: 'Review' })
+    expect(within(part).getByText('No data yet')).toBeInTheDocument()
+    expect(within(part).getByText('Counts for nobody in this group')).toBeInTheDocument()
+    expect(within(part).getByText('The team has too little of this data yet to compare people.')).toBeInTheDocument()
+  })
+
   it('canonicalizes alias runs from the published response for project switches and back links', async () => {
     const user = userEvent.setup()
     const rankingRunId = 'resolved-ranking-uuid'

@@ -46,6 +46,7 @@ class DocumentOverall(_Contract):
     ranked_in_group: int | None = Field(alias="rankedInGroup", ge=1)
     comparison_group: str = Field(alias="comparisonGroup")
     comparison_group_label: str = Field(alias="comparisonGroupLabel")
+    status_reason: str | None = Field(default=None, alias="statusReason")
 
 
 class DocumentMetric(_Contract):
@@ -119,6 +120,13 @@ class StoredScore:
     rank_in_group: int | None
     ranked_in_group: int | None
     explanation: Mapping[str, Any] | None = None
+    status_reason: str | None = None
+
+    def weight(self, bucket_key: str, default: float) -> float:
+        """The bucket's weight (0-1) this member was scored with; runs before v3 did not store it."""
+
+        stored = self.buckets.get(bucket_key, {}).get("weight")
+        return default if stored is None else stored
 
 
 def comparison_group_label(member: RankedMember) -> str:
@@ -183,7 +191,7 @@ def build_document(
             continue
         stored = score.buckets.get(bucket.key, {})
         buckets.append({
-            "key": bucket.key, "label": bucket.label, "weight": weights[bucket.key] / 100,
+            "key": bucket.key, "label": bucket.label, "weight": score.weight(bucket.key, weights[bucket.key] / 100),
             "score": stored.get("score"), "metricCoverage": stored.get("metricCoverage", 0.0),
             "note": notes.get(bucket.key),
             "metrics": [
@@ -213,6 +221,7 @@ def build_document(
             "rankInGroup": score.rank_in_group, "rankedInGroup": score.ranked_in_group,
             "comparisonGroup": member.comparison_group,
             "comparisonGroupLabel": comparison_group_label(member),
+            "statusReason": score.status_reason,
         },
         "buckets": buckets,
         "explanation": explanation,

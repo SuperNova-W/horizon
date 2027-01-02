@@ -1,6 +1,5 @@
 from datetime import date, datetime, timezone
 
-from pipeline.assets.ranking import RankingRunConfig
 from pipeline.assets.ranking_scores import _score_run
 from pipeline.ranking import score_store
 from pipeline.ranking.members import RankedMember
@@ -26,8 +25,7 @@ def test_v2_is_v1_without_the_survey_buckets():
     assert V2.rules == V1.rules
 
 
-def test_v2_is_the_default_and_writes_no_survey_rows():
-    assert RankingRunConfig(season_type="FALL", season_year=2026).rubric_version == "v2"
+def test_v2_writes_no_survey_rows():
     member = RankedMember("42", "p", "engineer", "Ada", None, "P", "project:p:engineer", 1,
                           date(2026, 8, 31), date(2026, 12, 11))
     as_of = datetime(2026, 11, 8, tzinfo=timezone.utc)

@@ -2,22 +2,36 @@ import type { DraftT62Ranking } from './api/contracts/provisional/t62'
 
 type RankingRole = DraftT62Ranking['role']
 
-// Bucket labels and shares from the pilot Track 4 rubric v1 proposal.
-export const rubricV1: Record<RankingRole, Record<string, { label: string; weight: number }>> = {
+/** Labels and weights of rubric v3 (pipeline/ranking/rubrics/v3.yaml). */
+export const rankingRubric: Record<
+  RankingRole,
+  Record<string, { label: string; weight: number }>
+> = {
   engineer: {
-    code_ownership: { label: 'Code ownership', weight: 30 },
-    delivery: { label: 'Delivery against the SOW', weight: 20 },
-    consistency: { label: 'Consistency', weight: 15 },
-    review_collaboration: { label: 'Review and collaboration', weight: 15 },
-    peer_ratings: { label: 'Tech lead ratings', weight: 10 },
-    club_engagement: { label: 'Club engagement', weight: 10 },
+    code_ownership: { label: 'Code', weight: 33 },
+    delivery: { label: 'Delivery against the SOW', weight: 22 },
+    consistency: { label: 'Consistency', weight: 17 },
+    review_collaboration: { label: 'Review and collaboration', weight: 17 },
+    club_engagement: { label: 'Club engagement', weight: 11 },
   },
   tech_lead: {
-    team_delivery: { label: 'Team delivery against the SOW', weight: 30 },
-    review_unblocking: { label: 'Review and unblocking', weight: 25 },
-    leadership_ratings: { label: 'Leadership ratings', weight: 25 },
-    team_consistency: { label: 'Team consistency', weight: 10 },
-    own_code: { label: 'Own code', weight: 5 },
-    club_engagement: { label: 'Club engagement', weight: 5 },
+    team_delivery: { label: 'Team delivery against the SOW', weight: 40 },
+    review_unblocking: { label: 'Review and unblocking', weight: 33 },
+    team_consistency: { label: 'Team consistency', weight: 13 },
+    own_code: { label: 'Own code', weight: 7 },
+    club_engagement: { label: 'Club engagement', weight: 7 },
   },
+}
+
+/** The weight each part really had in one comparison group: a part nobody has data for passes its weight on. */
+export function groupWeights(rows: readonly DraftT62Ranking[]): Record<string, number> {
+  const parts = Object.entries(rankingRubric[rows[0]?.role ?? 'engineer'])
+  const ranked = rows.filter((row) => row.status === 'ranked')
+  const counted = parts.filter(([key]) =>
+    ranked.some((row) => typeof row.bucketScores[key] === 'number'),
+  )
+  const total = counted.reduce((sum, [, { weight }]) => sum + weight, 0)
+  return Object.fromEntries(
+    counted.map(([key, { weight }]) => [key, Math.round((weight / total) * 100)]),
+  )
 }

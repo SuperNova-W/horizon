@@ -4,18 +4,21 @@ Task status comes from Track 5's project run recorded in
 ``ranking_runs.project_run_id`` (T5.4's ``sow_task_status``), with the latest
 ``sow_task_overrides`` row set by the ranking run's as_of applied on top.
 Owners are already resolved Authentik pks, so nothing is matched here.
+
+Rubric v3 scores engineers on ``task_credit`` instead of ``verified_completion``:
+each finished task is worth one point, split evenly over the people who did it.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from statistics import fmean
 
 from .members import RankedMember
-from .metrics_code import Measurement, MetricValue, local_date
+from .metrics_code import NO_PROJECT_REPOSITORIES, Measurement, MetricValue, local_date
 from .metrics_reviews import rubric_rows
 from .rubric import RoleRubric, Rubric
 
@@ -26,7 +29,7 @@ NO_DUE_TASKS = "no_due_tasks"
 # T5.4's mapping from a task's completion to its value.
 COMPLETION_VALUES = {"done": 1.0, "partial": 0.5, "not_done": 0.0}
 
-METRIC_KEYS = ("verified_completion", "team_verified_completion")
+METRIC_KEYS = ("verified_completion", "team_verified_completion", "task_credit")
 
 
 @dataclass(frozen=True)
@@ -170,6 +173,23 @@ def team_verified_completion(due: Sequence[TaskState], today: date) -> Measureme
     return _measured(due, NO_DUE_TASKS, today)
 
 
+def task_credit(member_pk: str, tasks: Sequence[TaskState], today: date) -> Measurement:
+    """Points for finished SOW work: done = 1, partial = 0.5, split over the task's owners.
+
+    Counts every finished task, due or not. A member with none has 0, not missing data:
+    the project's SOW was checked and none of its finished work is theirs.
+    """
+
+    finished = [task for task in tasks if member_pk in task.owner_pks and task.completion_value > 0]
+    return Measurement(
+        sum(task.completion_value / len(task.owner_pks) for task in finished),
+        evidence={
+            "today": today.isoformat(),
+            "tasks": [{**task.evidence(), "shared_by": len(task.owner_pks)} for task in finished],
+        },
+    )
+
+
 def compute_member_delivery_metrics(
     member: RankedMember,
     role_rubric: RoleRubric,
@@ -178,14 +198,23 @@ def compute_member_delivery_metrics(
     project_run_id: str | None,
     today: date,
     semester_end: date,
+    has_code: bool = True,
 ) -> list[MetricValue]:
-    """``tasks`` are the member's project's tasks in the project run."""
+    """``tasks`` are the member's project's tasks in the project run.
+
+    Tasks are verified against code, so without a repository nothing could be
+    verified: the value is missing, not 0, unless someone set a task by hand.
+    """
 
     def measure(key: str) -> Measurement:
         if project_run_id is None or not tasks:
             return Measurement(None, NO_SOW, {"project_run_id": project_run_id})
+        if not has_code and not any(task.overridden for task in tasks):
+            return Measurement(None, NO_PROJECT_REPOSITORIES, {"project_run_id": project_run_id})
         due = due_tasks(tasks, today, semester_end)
-        if key == "verified_completion":
+        if key == "task_credit":
+            measured = task_credit(member.authentik_user_pk, tasks, today)
+        elif key == "verified_completion":
             measured = verified_completion(member.authentik_user_pk, due, today)
         else:
             measured = team_verified_completion(due, today)
@@ -204,9 +233,10 @@ def compute_run_delivery_metrics(
     statuses: Iterable[TaskStatusRow],
     overrides: Iterable[TaskOverrideRow],
     matches: Iterable[TaskMatchRow],
+    projects_without_code: Collection[str] = (),
 ) -> list[MetricValue]:
-    """``semester_ends`` is each project's real ``projects.window_end``, not the
-    member's window end capped at as_of."""
+    """``semester_ends`` is each project's real window end, not the member's
+    window end capped at as_of."""
 
     by_project: dict[str, list[TaskState]] = defaultdict(list)
     for task in apply_overrides(statuses, overrides, as_of, matches):
@@ -222,5 +252,6 @@ def compute_run_delivery_metrics(
             project_run_id=project_run_id,
             today=today,
             semester_end=semester_ends[member.project_pk],
+            has_code=member.project_pk not in projects_without_code,
         )
     ]

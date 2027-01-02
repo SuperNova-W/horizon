@@ -284,7 +284,6 @@ describe('T6.4 rankings page', () => {
     })
     expect(await screen.findByText('No members match these filters.')).toBeInTheDocument()
     expect(screen.getByText('Final')).toBeInTheDocument()
-    expect(screen.getByText('Rubric v1')).toBeInTheDocument()
     expect(screen.getByText(/This information may be out of date/)).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     queryClient.clear()
@@ -401,15 +400,16 @@ describe('T6.4 rankings page', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
-    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency', 'Reviews', 'Lead rating', 'Club'])
+    ).toEqual(['Rank', 'Member', 'Score', 'Code', 'SOW', 'Consistency (no data yet)', 'Reviews (no data yet)', 'Club (no data yet)'])
     const rowsInTable = within(table).getAllByRole('row')
-    expect(within(rowsInTable[1]!).getByLabelText(/Code ownership: 91/)).toHaveTextContent('91')
+    expect(within(rowsInTable[1]!).getByLabelText('Code: 91 · Weight 60%')).toHaveTextContent('91')
     expect(within(rowsInTable[1]!).getByLabelText(/Delivery against the SOW: 72/)).toHaveTextContent('72')
     expect(
-      within(rowsInTable[2]!).getByLabelText('Code ownership: No data · Weight 30%'),
+      within(rowsInTable[2]!).getByLabelText('Code: No data · Weight 60%'),
     ).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No data · Weight 20%')).toBeInTheDocument()
-    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(9)
+    expect(within(rowsInTable[2]!).getByLabelText('Delivery against the SOW: No data · Weight 40%')).toBeInTheDocument()
+    expect(within(rowsInTable[2]!).getByLabelText(/^Review and collaboration: No data yet/)).toHaveTextContent('—')
+    expect(within(rowsInTable[2]!).queryAllByRole('cell')).toHaveLength(8)
     queryClient.clear()
   })
 

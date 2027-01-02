@@ -819,6 +819,8 @@ CREATE INDEX IF NOT EXISTS member_scores_member_history
 ALTER TABLE horizon_ranking.member_scores ADD COLUMN IF NOT EXISTS explanation_model TEXT;
 ALTER TABLE horizon_ranking.member_scores ADD COLUMN IF NOT EXISTS prompt_version TEXT;
 ALTER TABLE horizon_ranking.member_scores ADD COLUMN IF NOT EXISTS input_sha256 TEXT;
+-- Why a member with insufficient_data is not ranked (rubric v3), e.g. no_sow or no_merged_code.
+ALTER TABLE horizon_ranking.member_scores ADD COLUMN IF NOT EXISTS status_reason TEXT;
 CREATE INDEX IF NOT EXISTS member_scores_explanation_cache
     ON horizon_ranking.member_scores (input_sha256, prompt_version);
 

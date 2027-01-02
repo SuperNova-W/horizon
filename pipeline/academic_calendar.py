@@ -87,6 +87,18 @@ def schedule_window(term: Semester, team_start: date | None) -> tuple[date, date
     return start, term.last_day
 
 
+def work_window(season_type: str, season_year: int, window_start, window_end):
+    """The project's window, ending no earlier than UMD's last day of classes.
+
+    Roster team end dates are sometimes wrong (two Fall 2026 projects say Sep 11, three days
+    after they start); a semester-long project's work runs to the end of classes.
+    """
+    term = semester(season_type, season_year)
+    if term is None or window_end is None:
+        return window_start, window_end
+    return window_start, max(window_end, term.last_day)
+
+
 def to_teaching_day(term: Semester, day: date, window: tuple[date, date]) -> date:
     """Move a date onto a teaching day inside the window: back to the latest earlier one,
     or forward when none exists (so nothing lands on a weekend, a break or past classes)."""

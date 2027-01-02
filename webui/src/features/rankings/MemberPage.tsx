@@ -15,7 +15,7 @@ import { ScoreBar } from '../../components/ui/ScoreBar'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { explainDataGap, explainMissing } from '../../copy/missingReasons'
 import { percent } from '../../format'
-import { rankingStatus, wholeScore } from './display'
+import { rankingStatus, unrankedStatus, wholeScore } from './display'
 import { formatMetric } from './formatMetric'
 import './rankings.css'
 
@@ -126,9 +126,9 @@ function MemberProfile({
           {!ranked && (
             <p className="member-hero-note">
               <span className="ranking-badge" data-status={overall.status}>
-                {rankingStatus[overall.status].label}
+                {unrankedStatus(overall).label}
               </span>{' '}
-              <span>{rankingStatus[overall.status].reason}</span>
+              <span>{unrankedStatus(overall).reason}</span>
             </p>
           )}
         </div>
@@ -171,8 +171,12 @@ function MemberProfile({
             <section key={bucket.key} className="member-bucket" aria-label={bucket.label}>
               <header>
                 <h3>{bucket.label}</h3>
-                <span className="member-bucket-weight">{percent.format(bucket.weight)} of score</span>
-                {bucket.score === null ? (
+                <span className="member-bucket-weight">
+                  {bucket.weight === 0 ? 'Counts for nobody in this group' : `${percent.format(bucket.weight)} of score`}
+                </span>
+                {bucket.weight === 0 ? (
+                  <span className="member-bucket-missing">No data yet</span>
+                ) : bucket.score === null ? (
                   <span className="member-bucket-missing">{bucket.label} score unavailable</span>
                 ) : (
                   <ScoreBar label={`${bucket.label} score`} value={wholeScore(bucket.score)} maximum={100} />

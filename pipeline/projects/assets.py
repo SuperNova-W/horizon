@@ -21,7 +21,7 @@ from ..resources import PeoplePortalClient, PeoplePortalError, SowBreakdownClien
 from ..source_fetches import lock_source_fetch_scope, record_complete_source_fetch
 from ..llm import is_unavailable, output_budget, thinking
 from ..storage import PostgresResource
-from ..academic_calendar import schedule_window, teaching_weeks
+from ..academic_calendar import schedule_window, teaching_weeks, work_window
 from ..academic_calendar import semester as academic_semester
 from .sow_breakdown import schedule_tasks
 from .sow_breakdown import (
@@ -852,18 +852,6 @@ def _validated_status_input(payload: Any, project_run: ProjectRun, tasks: list[d
 
 def _canonical_proposals(proposals: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
     return sorted((p["task_id"], p["completion"], p["rationale"]) for p in proposals)
-
-
-def work_window(season_type: str, season_year: int, window_start, window_end):
-    """The project's window, ending no earlier than UMD's last day of classes.
-
-    Roster team end dates are sometimes wrong (two Fall 2026 projects say Sep 11, three days
-    after they start); a semester-long project's work runs to the end of classes.
-    """
-    term = academic_semester(season_type, season_year)
-    if term is None or window_end is None:
-        return window_start, window_end
-    return window_start, max(window_end, term.last_day)
 
 
 def _candidate_prs(connection, project_run: ProjectRun, project_pk: str) -> list[dict[str, Any]]:

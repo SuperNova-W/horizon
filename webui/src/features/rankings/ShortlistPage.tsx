@@ -13,7 +13,7 @@ import {
   usePublishedShortlistProjectChoices,
 } from '../../api/contracts/provisional/hooks'
 import type { DraftT62Ranking } from '../../api/contracts/provisional/t62'
-import { rubricV1 } from '../../rubric'
+import { rankingRubric } from '../../rubric'
 import { percent, shortDate } from '../../format'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { downloadShortlistCsv, serializeShortlistCsv, shortlistFilename } from './shortlist-csv'
@@ -48,8 +48,8 @@ function parseMinimum(value: string | null, maximum: number, integer = false) {
 
 function bucketKeys(rows: readonly DraftT62Ranking[]) {
   const role = rows[0]?.role ?? 'engineer'
-  const known = Object.keys(rubricV1[role])
-  const unknown = new Set(rows.flatMap((row) => Object.keys(row.bucketScores)).filter((key) => !(key in rubricV1[role])))
+  const known = Object.keys(rankingRubric[role])
+  const unknown = new Set(rows.flatMap((row) => Object.keys(row.bucketScores)).filter((key) => !(key in rankingRubric[role])))
   return [...known, ...[...unknown].sort(stableCompare)]
 }
 
@@ -97,7 +97,7 @@ function getColumns(
   for (const key of bucketKeys(rows)) {
     columns.push({
       id: `bucket-${key}`,
-      heading: rubricV1[rows[0]?.role ?? 'engineer'][key]?.label ?? key.replaceAll('_', ' '),
+      heading: rankingRubric[rows[0]?.role ?? 'engineer'][key]?.label ?? key.replaceAll('_', ' '),
       align: 'right',
       render: (row) => row.bucketScores[key] === null || row.bucketScores[key] === undefined ? '—' : row.bucketScores[key]!.toFixed(1),
     })

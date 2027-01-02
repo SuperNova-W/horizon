@@ -20,6 +20,19 @@ const unrankedReasons: Record<string, { label: string; reason: string }> = {
     label: 'No linked commits',
     reason: 'No commits on this project are linked to this member. They may commit under another name or email.',
   },
+  no_merged_code: {
+    label: 'No merged code',
+    reason:
+      'No source code of theirs was merged this semester, and no finished SOW task is linked to them. Open PRs, config files and experiment results are not counted.',
+  },
+  no_sow: {
+    label: 'No SOW yet',
+    reason: 'Team delivery is the largest part of a tech lead’s score, and this project has no SOW to measure it.',
+  },
+  no_due_tasks: {
+    label: 'No SOW tasks due yet',
+    reason: 'Team delivery is the largest part of a tech lead’s score, and no SOW task is due yet.',
+  },
 }
 
 export function unrankedStatus(row: { status: keyof typeof rankingStatus; statusReason?: string | null }) {
@@ -63,11 +76,9 @@ export const bucketShortLabels: Record<string, string> = {
   delivery: 'SOW',
   consistency: 'Consistency',
   review_collaboration: 'Reviews',
-  peer_ratings: 'Lead rating',
   club_engagement: 'Club',
   team_delivery: 'Team SOW',
   review_unblocking: 'Reviews',
-  leadership_ratings: 'Ratings',
   team_consistency: 'Consistency',
   own_code: 'Own code',
 }
