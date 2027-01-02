@@ -8,7 +8,7 @@ add up to the score. The exact rules are in `pipeline/ranking/rubrics/v3.yaml`.
 |---|---|---|
 | Code | 33% | Lines written this semester, lines still there, files mostly theirs, commits with code still there |
 | Delivery against the SOW | 22% | Finished SOW tasks. Each task is one point, split over the people who did it |
-| Consistency | 17% | Weeks with commits, longest inactive stretch |
+| Consistency | 17% | Weeks with merged commits, longest inactive stretch |
 | Review and collaboration | 17% | Teammate PRs reviewed, time to review, PRs with several authors |
 | Club engagement | 11% | Semesters in AppDev |
 
@@ -27,6 +27,8 @@ in the US News college rankings. So two people with the same number for every pa
 
 - Only source code on the default branch, written between the project's start and the last day of
   classes. Config files, experiment results, generated files and open PRs do not count.
+- Work that was never merged counts for nothing, in any part of the score. Commits of a merged PR keep
+  the days they were made on, even after a squash merge.
 - A commit with co-authors is split evenly between them.
 - Merge commits do not count, not even lines changed to resolve a conflict. The merged commits do.
 - A repository's first commit does not count. It is usually a template or copied code.

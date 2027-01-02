@@ -13,7 +13,7 @@ import { Card } from '../../components/ui/Card'
 import { QueryState } from '../../components/ui/QueryState'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { lazy, Suspense, type ReactNode } from 'react'
-import { explainDataGap, explainMissing } from '../../copy/missingReasons'
+import { explainDataGap, explainMissing, noRepositoryNote } from '../../copy/missingReasons'
 import { percent } from '../../format'
 import { rankingStatus, wholeScore } from './display'
 import { formatMetric } from './formatMetric'
@@ -90,6 +90,9 @@ function MemberProfile({
   const { member, overall, explanation, buckets, history } = document
   const engineer = member.role === 'engineer'
   const ranked = overall.status === 'ranked'
+  const noRepository = buckets.some((bucket) =>
+    bucket.metrics.some((metric) => metric.missingReason === 'no_project_repositories'),
+  )
   return (
     <div className="member-profile">
       <div className="page-intro">
@@ -123,6 +126,7 @@ function MemberProfile({
               <dd>{percent.format(overall.coverage)} of the rubric has data</dd>
             </div>
           </dl>
+          {ranked && noRepository && <p className="member-hero-note">{noRepositoryNote(member.projectName)}</p>}
           {!ranked && (
             <p className="member-hero-note">
               <span className="ranking-badge" data-status={overall.status}>

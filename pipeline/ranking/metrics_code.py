@@ -339,7 +339,7 @@ def _counted_activity(
     measured_until: date,
     activity: Iterable[CommitActivityRow],
 ) -> list[CommitActivityRow]:
-    """The rows counted in A(m). pr_branch rows always count; default_branch
+    """The rows counted in A(m). pr_branch rows (commits of a merged PR) always count; default_branch
     rows only when they changed eligible lines (a lockfile-only commit does not).
     """
 

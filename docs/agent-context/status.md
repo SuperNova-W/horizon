@@ -11,6 +11,8 @@ How it works: [`docs/member-ranking.md`](../member-ranking.md). Engineer weights
 - **Delivery** for engineers is their share of the finished tasks. The old number was 100% for almost everyone.
 - **Ties.** Scores are whole numbers and equal scores share a rank (1, 2, 2, 4), like US News.
 - **Reviews** show a dash and count for nobody on a team that recorded too little. This Fall that is every team: only tech leads and project leads reviewed.
+- **Only merged work counts.** Consistency used to count commits from open and closed PRs. They now count only when the PR was merged, into any branch: one team collects its PRs on a shared branch that later goes to main.
+- **No repository.** Checked on Gitea 2027-01-01: two Fall projects have an organization with no repositories. The rankings and member pages now say that no Gitea repository is linked to Horizon.
 - **Everyone is ranked** (Yash, 2027-01-01). A part nobody in the group has data for is set aside; a part only some are missing scores 0 for them. So a project without a repository is ranked on club engagement alone, and a tech lead without a SOW scores 0 for delivery.
 - **Zero scores zero.** A tie at 0 used to score up to half the points.
 - **Without a repository** SOW completion is now missing, not 0, because nothing could be checked.

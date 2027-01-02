@@ -13,9 +13,13 @@ const missingReasons: Record<string, string> = {
   no_owned_tasks: 'No SOW tasks are linked to this member yet.',
   no_eligible_lines: 'No eligible lines of code were found.',
   no_engineer_prs: 'No pull requests by engineers on this project.',
-  no_project_repositories: 'The project has no repository yet.',
+  no_project_repositories: 'No Gitea repository is linked to Horizon for this project.',
   no_resolved_git_identity: 'Their Git commits are not linked to their club account yet.',
 }
+
+/** For a project whose members can only be ranked on their semesters in the club. */
+export const noRepositoryNote = (projectName: string) =>
+  `No Gitea repository is linked to Horizon for ${projectName}. Until one is, its members are ranked on semesters in the club alone.`
 
 export function explainMissing(reason: string) {
   return (

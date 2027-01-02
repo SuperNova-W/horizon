@@ -1,10 +1,12 @@
 import os
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
 from psycopg import connect
 
 from pipeline.fixture_t26 import run_t26_history_fixture
+from pipeline.ranking.store import read_member_commit_activity
 
 
 @pytest.mark.skipif(not os.environ.get("HORIZON_TEST_DATABASE_URL"), reason="requires local Postgres 16")
@@ -25,6 +27,20 @@ def test_force_push_latest_state_and_member_activity_view():
              WHERE organization=%s AND repository=%s AND authentik_user_pk='t26-author'
              GROUP BY commit_sha,source ORDER BY commit_sha""", (org, repo)).fetchall()
         assert set(activity) == {(current, "default_branch", 1), (old, "pr_branch", 1)}
+        # Ranking counts a pull request's commits only once it was merged.
+        db.execute("""INSERT INTO horizon_gt_features.gitea_pull_requests
+            (organization,repository,number,title,body,author_login,state,merged,created_at,base_branch,html_url,retrieved_at)
+            VALUES (%s,%s,1,'t','','a','closed',false,now(),'main','u',now())""", (org, repo))
+
+        def counted():
+            rows = read_member_commit_activity(db, [(org, repo)], datetime.now(timezone.utc) + timedelta(days=1))
+            return {row.commit_sha for row in rows if row.authentik_user_pk == "t26-author"}
+
+        assert counted() == {current}
+        db.execute("""UPDATE horizon_gt_features.gitea_pull_requests SET merged=true,merged_at=now()
+            WHERE organization=%s AND repository=%s""", (org, repo))
+        assert counted() == {current, old}
+        db.execute("DELETE FROM horizon_gt_features.gitea_pull_requests WHERE organization=%s", (org,))
         counts = db.execute("SELECT persisted_counts FROM horizon_gt_features.pipeline_runs WHERE run_id=%s", (run_id,)).fetchone()[0]
         actual_commits = db.execute("SELECT count(*) FROM horizon_gt_features.git_commits WHERE last_seen_run_id=%s", (run_id,)).fetchone()[0]
         actual_coauthors = db.execute("""SELECT count(*) FROM horizon_gt_features.git_commit_coauthors c
@@ -36,7 +52,6 @@ def test_force_push_latest_state_and_member_activity_view():
 
 @pytest.mark.skipif(not os.environ.get("HORIZON_TEST_DATABASE_URL"), reason="requires local Postgres 16")
 def test_history_writer_rolls_back_invalid_coauthor_resolution():
-    from datetime import datetime, timezone
     from psycopg.errors import CheckViolation
     from pipeline.assets.commit_history import ResolvedCommit, ResolvedCoauthor
     from pipeline.commit_log_parser import GitCommit

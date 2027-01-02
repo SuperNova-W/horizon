@@ -385,7 +385,13 @@ def read_blame_commit_summary(
 def read_member_commit_activity(
     connection: psycopg.Connection, repositories: Sequence[Repository], as_of: datetime
 ) -> list[CommitActivityRow]:
-    """Latest-state activity, so it is filtered by date rather than run id."""
+    """Latest-state activity, so it is filtered by date rather than run id.
+
+    Work that was never merged is left out. A commit that is only on a pull request's
+    branch counts when that pull request was merged, which is how a squash merge keeps
+    the days the work was done on. The branch it was merged into does not matter: teams
+    collect pull requests on a shared branch before it goes to the default branch.
+    """
 
     rows = connection.execute(
         """
@@ -394,9 +400,16 @@ def read_member_commit_activity(
         FROM horizon_gt_features.member_commit_activity AS a
         JOIN unnest(%s::text[], %s::text[]) AS r(organization, repository)
             USING (organization, repository)
-        WHERE a.activity_at <= %s
+        WHERE a.activity_at <= %s AND (a.source = 'default_branch' OR EXISTS (
+            SELECT 1
+            FROM horizon_gt_features.pr_linked_commit_messages AS linked
+            JOIN horizon_gt_features.gitea_pull_requests AS pr
+                ON pr.organization = linked.organization AND pr.repository = linked.repository
+               AND pr.number = linked.pull_request_number
+            WHERE linked.organization = a.organization AND linked.repository = a.repository
+              AND linked.commit_sha = a.commit_sha AND pr.merged AND pr.merged_at <= %s))
         """,
-        (*_split_repositories(repositories), as_of),
+        (*_split_repositories(repositories), as_of, as_of),
     ).fetchall()
     return [CommitActivityRow(*row) for row in rows]
 

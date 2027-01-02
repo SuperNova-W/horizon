@@ -413,6 +413,12 @@ describe('T6.4 rankings page', () => {
     queryClient.clear()
   })
 
+  it('says when no Gitea repository is linked to a project', async () => {
+    const { queryClient } = setup(undefined, { rows: [row({ statusReason: 'no_project_repositories' })] })
+    expect(await screen.findByText(/^No Gitea repository is linked to Horizon for Project A\./)).toBeInTheDocument()
+    queryClient.clear()
+  })
+
   it('keeps two project contexts for the same tech lead as distinct rows', async () => {
     const rows = [
       row({

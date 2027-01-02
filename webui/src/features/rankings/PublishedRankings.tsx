@@ -23,6 +23,7 @@ import { Pagination } from '../../components/ui/Pagination'
 import { motionAllowed, moveFrom } from '../../components/ui/motion'
 import { ScoreBar } from '../../components/ui/ScoreBar'
 import { groupWeights, rankingRubric } from '../../rubric'
+import { noRepositoryNote } from '../../copy/missingReasons'
 import { percent } from '../../format'
 import {
   bucketShortLabels,
@@ -59,6 +60,8 @@ function groupedRows(rows: DraftT62Ranking[], engineers: boolean) {
   }
   return groups
 }
+
+const hasNoRepository = (row: DraftT62Ranking) => row.statusReason === 'no_project_repositories'
 
 function memberUrl(row: DraftT62Ranking, season: string, runId: string, returnTo: string) {
   return {
@@ -135,7 +138,12 @@ function columns(
           >
             {row.name}
           </Link>
-          {mixedProjects && <small>{row.projectName}</small>}
+          {mixedProjects && (
+            <small>
+              {row.projectName}
+              {hasNoRepository(row) && ' · No Gitea repository linked'}
+            </small>
+          )}
         </span>
       ),
     },
@@ -490,6 +498,9 @@ export function PublishedRankings() {
                           {group.rows.length}
                         </small>
                       </div>
+                    )}
+                    {key && group.rows.every(hasNoRepository) && (
+                      <p className="ranking-group-note">{noRepositoryNote(group.rows[0]!.projectName)}</p>
                     )}
                     <DataTable
                       caption={

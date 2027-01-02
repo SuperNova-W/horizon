@@ -11,7 +11,7 @@ def test_a_project_without_repositories_reads_no_code_yet():
     dims = [{"key": key, "missingReason": "no_repository"} for key in ("flow", "quality", "ownership")]
     project = portfolio_project(_row(dims), "Fall 2026")
     assert project["status"] == "no_code"
-    assert project["summary"] == "No code yet: no repository in Gitea · No SOW yet"
+    assert project["summary"] == "No Gitea repository is linked to Horizon · No SOW yet"
 
 
 def test_projects_with_code_keep_their_health_status():

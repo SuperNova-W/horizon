@@ -176,7 +176,7 @@ function ScoreRing({ score, status }: { score: number | null; status: string }) 
 function healthLabel(health: ProjectHealthData) {
   if (health.score === null) {
     const reasons = new Set(health.dimensions.map((dimension) => dimension.missingReason))
-    if (reasons.has('no_repository')) return 'No code yet'
+    if (reasons.has('no_repository')) return 'No Gitea repository linked'
     if (reasons.has('no_sow')) return 'No SOW yet'
   }
   return STATUS_LABELS[health.status] ?? health.status
