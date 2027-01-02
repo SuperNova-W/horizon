@@ -14,11 +14,14 @@ add up to the score. The exact rules are in `pipeline/ranking/rubrics/v3.yaml`.
 
 | Tech leads | Weight | Measured by |
 |---|---|---|
-| Team delivery against the SOW | 40% | Share of the project's due tasks that are finished |
-| Review and unblocking | 33% | Team PRs reviewed, time to review, share of engineers reviewed |
-| Team consistency | 13% | Share of the team's code added in the last three weeks (less is better) |
-| Own code | 7% | Lines written this semester, lines still there |
-| Club engagement | 7% | Semesters in AppDev |
+| Team delivery against the SOW | 60% | Share of the project's due tasks that are finished |
+| Review and unblocking | 20% | Team PRs reviewed, time to review, share of engineers reviewed |
+| Team consistency | 10% | Share of the team's code added in the last three weeks (less is better) |
+| Own code | 5% | Lines written this semester, lines still there |
+| Club engagement | 5% | Semesters in AppDev |
+
+Scores are whole numbers. Equal scores share a rank and the next ranks are skipped (1, 2, 2, 4), as
+in the US News college rankings. So two people with the same number for every part always tie.
 
 ## What counts as code
 

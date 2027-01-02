@@ -14,6 +14,8 @@ From v3 a rubric can also say what to do when data is missing:
   nobody in the group is scored on it and its weight moves to the other buckets.
 - ``rank_everyone``: no member is left without a rank. A bucket nobody in the group has a
   score in is set aside like an optional one; anyone else missing it scores 0 there.
+- ``rank_whole_scores``: the overall score is a whole number made from whole bucket scores, so
+  people who look the same on the page share a rank.
 - ``zero_scores_zero``: a value of 0 scores 0 when higher is better, however many tie at it.
 """
 
@@ -134,6 +136,7 @@ class RubricRules(_Strict):
     # A tie at 0 shares the average of the ranks it covers, so 0 tasks could score 25.
     zero_scores_zero: bool = False
     rank_everyone: bool = False
+    rank_whole_scores: bool = False
 
 
 class Rubric(_Strict):

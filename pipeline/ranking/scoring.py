@@ -1,7 +1,8 @@
 """T4.5 scoring: percentiles, bucket scores, overall scores and ranks.
 
 Pure functions over one comparison group. Every intermediate value stays an
-unrounded float; rounding is for display only and never happens before ranking.
+unrounded float. Nothing is rounded before ranking, except with ``rank_whole_scores``
+(rubric v3): the overall score is then made from the whole numbers the page shows.
 
 A bucket the run excluded for a group (``RoleRubric.excluded_buckets``) has no
 metric rows and is left out of that group's scores; its weight is split equally
@@ -107,6 +108,12 @@ def competition_ranks(scores: Mapping[str, float]) -> dict[str, int]:
         key: 1 + sum(other > score + RANK_EPSILON for other in scores.values())
         for key, score in scores.items()
     }
+
+
+def whole(score: float) -> int:
+    """Round a score the way the web app does: half goes up."""
+
+    return math.floor(score + 0.5)
 
 
 def _append_reason(reason: str | None, extra: str) -> str:
@@ -236,11 +243,14 @@ def score_group(
     status: dict[str, str] = {}
     for key, per_bucket in bucket_scores.items():
         coverage[key] = sum(covered[b] * value.metric_coverage for b, value in per_bucket.items())
-        present = [(weights[b], value.score) for b, value in per_bucket.items() if value.score is not None]
+        present = [(weights[b], whole(value.score) if rules.rank_whole_scores else value.score)
+                   for b, value in per_bucket.items() if value.score is not None]
         overall[key] = (
             sum(weight * score for weight, score in present) / sum(weight for weight, _ in present)
             if present else None
         )
+        if rules.rank_whole_scores and overall[key] is not None:
+            overall[key] = float(whole(round(overall[key], 9)))  # 36.5 must not depend on float noise
         if rules.rank_everyone:
             status[key] = "ranked"
         elif len(members) < rules.min_group_size:

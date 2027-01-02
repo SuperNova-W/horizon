@@ -15,11 +15,11 @@ export const rankingRubric: Record<
     club_engagement: { label: 'Club engagement', weight: 11 },
   },
   tech_lead: {
-    team_delivery: { label: 'Team delivery against the SOW', weight: 40 },
-    review_unblocking: { label: 'Review and unblocking', weight: 33 },
-    team_consistency: { label: 'Team consistency', weight: 13 },
-    own_code: { label: 'Own code', weight: 7 },
-    club_engagement: { label: 'Club engagement', weight: 7 },
+    team_delivery: { label: 'Team delivery against the SOW', weight: 60 },
+    review_unblocking: { label: 'Review and unblocking', weight: 20 },
+    team_consistency: { label: 'Team consistency', weight: 10 },
+    own_code: { label: 'Own code', weight: 5 },
+    club_engagement: { label: 'Club engagement', weight: 5 },
   },
 }
 

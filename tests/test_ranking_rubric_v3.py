@@ -22,12 +22,11 @@ PROJECT = ProjectContext("p1", (API,), {"SpaceApp/api": "run"}, END, frozenset("
 AS_OF = datetime(2027, 1, 2, tzinfo=timezone.utc)
 
 
-def test_v3_is_the_default_and_keeps_the_v2_parts_and_weights():
+def test_v3_is_the_default_and_changes_only_the_tech_lead_weights():
     assert RankingRunConfig(season_type="FALL", season_year=2026).rubric_version == "v3"
-    for role in ("engineer", "tech_lead"):
-        assert [(b.key, b.weight) for b in V3.roles[role].buckets] == [
-            (b.key, b.weight) for b in V2.roles[role].buckets
-        ]
+    assert [(b.key, b.weight) for b in ENGINEER.buckets] == [(b.key, b.weight) for b in V2.roles["engineer"].buckets]
+    assert [b.key for b in TECH_LEAD.buckets] == [b.key for b in V2.roles["tech_lead"].buckets]
+    assert [b.weight for b in TECH_LEAD.buckets] == [60, 20, 10, 5, 5]
     assert V3.rules.zero_scores_zero and V3.rules.rank_everyone
 
 
@@ -202,12 +201,26 @@ def test_a_tie_at_zero_scores_zero():
     assert score_group(rows, ENGINEER, V2.rules)["b"].buckets["delivery"].score == 25
 
 
+def test_people_with_the_same_whole_scores_share_a_rank():
+    # b and c differ only in a detail too small to show: 9 and 8 lines written, in a large group.
+    others = {f"m{n:03}": {"lines_written": n, "tenure_semesters": 0} for n in range(10, 400)}
+    rows = _group(ENGINEER, 1, a={"lines_written": 999, "task_credit": 5}, b={"lines_written": 9},
+                  c={"lines_written": 8}, d={"lines_written": 7, "tenure_semesters": 0}, **others)
+    scores = score_group(rows, ENGINEER, V3.rules)
+    exact = score_group(rows, ENGINEER, V3.rules.model_copy(update={"rank_whole_scores": False}))
+    assert exact["b"].rank_in_group < exact["c"].rank_in_group
+    assert scores["b"].rank_in_group == scores["c"].rank_in_group
+    assert all(score.overall_score == int(score.overall_score) for score in scores.values())
+    for score in scores.values():  # the ranks a tie uses up are skipped: 1, 2, 2, 4
+        assert score.rank_in_group == 1 + sum(s.overall_score > score.overall_score for s in scores.values())
+
+
 def test_a_tech_lead_without_a_sow_scores_zero_for_delivery():
     rows = _group(TECH_LEAD, 1, a={}, b={}, c={"team_verified_completion": "no_sow", "team_prs_reviewed": 9},
                   d=_all_missing(TECH_LEAD, "no_project_repositories"))
     scores = score_group(rows, TECH_LEAD, V3.rules)
     assert scores["c"].buckets["team_delivery"].score == 0
-    assert scores["c"].weights["team_delivery"] == pytest.approx(0.4)
+    assert scores["c"].weights["team_delivery"] == pytest.approx(0.6)
     assert [scores[name].rank_in_group for name in "abcd"] == [1, 1, 3, 4]
 
 

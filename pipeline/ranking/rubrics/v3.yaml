@@ -1,7 +1,9 @@
 # Ranking rubric v3 (Fall 2026).
 #
-# The same parts and weights as v2. What changed:
+# The same parts as v2, and the same weights for engineers. What changed:
 #
+# - Keeping the project on pace is a tech lead's job, so team delivery is 60% of their
+#   score (40% in v2).
 # - Code counts only this semester's work, and counts code written as well as code
 #   still there. Shared commits are split over the people who wrote them.
 # - Delivery is a share of the finished SOW tasks: one point per task, split over the
@@ -11,6 +13,7 @@
 #   on the team is scored on it and its weight moves to the other parts.
 # - Everyone is ranked. A part nobody in the group has data for is set aside for the whole
 #   group; a part only some members are missing scores 0 for them.
+# - Scores are whole numbers, and equal scores share a rank: 1, 2, 2, 4.
 # - Having none of something scores 0. In v2 a tie at 0 could score 25 or more.
 #
 # Surveys are still not counted. When they are live, add them in a v4 file. Do not edit
@@ -23,6 +26,7 @@ rules:
   min_group_size: 2
   zero_scores_zero: true
   rank_everyone: true
+  rank_whole_scores: true
 
 roles:
   engineer:
@@ -111,7 +115,7 @@ roles:
     buckets:
       - key: team_delivery
         label: Team delivery against the SOW
-        weight: 40
+        weight: 60
         metrics:
           - key: team_verified_completion
             label: Team verified task completion
@@ -120,7 +124,7 @@ roles:
             direction: higher_is_better
       - key: review_unblocking
         label: Review and unblocking
-        weight: 33
+        weight: 20
         metrics:
           - key: team_prs_reviewed
             label: Team PRs reviewed
@@ -139,7 +143,7 @@ roles:
             direction: higher_is_better
       - key: team_consistency
         label: Team consistency
-        weight: 13
+        weight: 10
         metrics:
           - key: team_end_loading
             label: Share of team code added in the final three weeks
@@ -148,7 +152,7 @@ roles:
             direction: lower_is_better
       - key: own_code
         label: Own code
-        weight: 7
+        weight: 5
         metrics:
           - key: lines_written
             label: Lines written this semester
@@ -162,7 +166,7 @@ roles:
             direction: higher_is_better
       - key: club_engagement
         label: Club engagement
-        weight: 7
+        weight: 5
         metrics:
           - key: tenure_semesters
             label: Semesters in AppDev
