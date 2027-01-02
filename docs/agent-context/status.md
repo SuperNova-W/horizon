@@ -7,7 +7,7 @@
 How it works: [`docs/member-ranking.md`](../member-ranking.md). Weights are the same as v2.
 
 - **Dates.** Two projects had a team end date three days after they started, so their consistency and review numbers were empty. Ranking now runs every project to the last day of classes at least, as SOW matching already did (`academic_calendar.work_window`). The project page shows the corrected end date.
-- **Code** counts only this semester, and counts code written as well as code still there. Shared commits are split between co-authors.
+- **Code** counts only this semester, and counts code written as well as code still there. Shared commits are split between co-authors. Merge commits count for nobody: history leaves them out, so their lines used to be "still there" without ever being "written".
 - **Delivery** for engineers is their share of the finished tasks. The old number was 100% for almost everyone.
 - **Reviews** show "No data yet" and count for nobody on a team that recorded too little. This Fall that is every team: only tech leads and project leads reviewed.
 - **Not ranked any more:** engineers with no merged source code and no finished task, and tech leads without a SOW. The reason is stored in `member_scores.status_reason` and published in the member document.

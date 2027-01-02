@@ -25,6 +25,7 @@ add up to the score. The exact rules are in `pipeline/ranking/rubrics/v3.yaml`.
 - Only source code on the default branch, written between the project's start and the last day of
   classes. Config files, experiment results, generated files and open PRs do not count.
 - A commit with co-authors is split evenly between them.
+- Merge commits do not count, not even lines changed to resolve a conflict. The merged commits do.
 - A repository's first commit does not count. It is usually a template or copied code.
 
 How Horizon finds the author of a commit: [`commit-authors.md`](commit-authors.md).

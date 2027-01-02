@@ -78,6 +78,15 @@ def test_a_shared_commit_is_split_over_its_writers():
         assert _measured(commits, blame, "files_led", pk) == pytest.approx(1 / 3)
 
 
+def test_a_merge_commit_counts_neither_as_written_nor_as_still_there():
+    commits = [_commit("fall", "a", "2026-10-02", 40)]  # commit history has no merge commits
+    blame = [_blame("new.py", "fall", "a", 10, "2026-10-02"), _blame("new.py", "merge", "b", 30, "2026-10-03")]
+    for metric in ("lines_written", "lines_kept", "files_led", "commits_kept"):
+        assert _measured(commits, blame, metric, "b") == 0
+    assert _measured(commits, blame, "lines_kept", "a") == 10
+    assert _measured(commits, blame, "files_led", "a") == 0  # the merged lines are still part of the file
+
+
 def test_a_small_edit_to_an_older_file_does_not_lead_it():
     blame = [
         _blame("old.py", "spring", None, 500, "2026-03-01"),  # its author is unknown, its lines still count

@@ -283,6 +283,8 @@ def semester_code(
 
     A commit's lines are split evenly over its author and co-authors. A repository's
     first commit is left out: it is usually a template or code copied from elsewhere.
+    So are merge commits, which commit history does not have but blame does: they
+    combine work that already counts, and would be kept lines nobody had written.
     """
 
     def this_semester(moment: datetime | None) -> bool:
@@ -313,10 +315,7 @@ def semester_code(
         file_lines[repository, row.blamed_file_path] += row.line_count
         if row.reaches_history_boundary or not this_semester(row.authored_at):
             continue
-        people = writers.get(
-            (row.organization, row.repository, row.commit_sha),
-            frozenset({row.authentik_user_pk} - {None}),
-        )
+        people = writers.get((row.organization, row.repository, row.commit_sha), frozenset())
         for pk in people:
             counts["lines_kept"][pk][repository] += row.line_count / len(people)
             member_file_lines[repository, row.blamed_file_path][pk] += row.line_count
