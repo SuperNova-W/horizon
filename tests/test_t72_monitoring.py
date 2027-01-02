@@ -30,6 +30,7 @@ def test_source_retry_policy_is_disabled_to_avoid_repeating_source_load():
         AssetKey(["horizon_gt_features", "project_repositories"]),
         AssetKey(["horizon_gt_features", "gitea_pull_requests"]),
         AssetKey(["horizon_gt_features", "gitea_pull_request_reviews"]), AssetKey(["horizon_gt_features", "gitea_pull_request_commits"]),
+        AssetKey(["horizon_gt_features", "gitea_pushed_commits"]),
     )
     for key in network_assets:
         assert asset_defs[key].node_def.retry_policy == SOURCE_RETRY_POLICY

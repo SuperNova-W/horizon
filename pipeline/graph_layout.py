@@ -21,6 +21,7 @@ LAYOUT = {
     "authentik_users": ("03_repository_sources", "T1.2", "Fetch the canonical roster used by the shared identity resolver."),
     "gitea_pull_request_reviews": ("03_repository_sources", "T2.3", "Fetch repository review activity for deterministic collaboration counts."),
     "gitea_pull_request_commits": ("03_repository_sources", "T2.4", "Fetch PR-linked commits so squash merges retain contribution evidence."),
+    "gitea_pushed_commits": ("03_repository_sources", "T1.3", "Fetch who pushed each commit first, so commits made with a personal email find their author."),
     "blame_capture": ("04_capture_and_parse", "T2.1", "Clone the selected repository and capture tracked files, blame output and default-branch history."),
     "blame_records": ("04_capture_and_parse", "T2.1", "Parse captured blame into auditable surviving-line records."),
     "git_commit_history": ("06_blame_and_history", "T2.6", "Parse default-branch commits and resolve authors through the shared roster."),

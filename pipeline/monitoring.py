@@ -23,6 +23,7 @@ _JOB_CONTEXTS = {
 _STEP_CONTEXTS = {
     "gitea_repository", "authentik_users", "peopleportal_projects", "project_repositories",
     "gitea_pull_requests", "gitea_pull_request_reviews", "gitea_pull_request_commits",
+    "gitea_pushed_commits",
     "blame_capture", "blame_records", "file_ownership", "member_repository_ownership",
     "member_ownership", "identity_clusters", "eligible_file_ownership",
     "engineering_contribution", "member_pr_review_counts", "pr_linked_commit_messages",

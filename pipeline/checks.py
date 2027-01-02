@@ -10,6 +10,7 @@ data.
 # No `from __future__ import annotations` in this module: Dagster resolves the
 # context and asset-input annotations at decoration time, and PEP 563 turns them
 # into strings it then refuses.
+from collections import Counter
 from datetime import datetime, timezone
 
 from dagster import AssetCheckExecutionContext, AssetCheckResult, AssetCheckSeverity, AssetIn, AssetKey, asset_check
@@ -24,7 +25,7 @@ from .assets import (
     authentik_users,
     blame_capture,
     blame_records,
-    identity_clusters,
+    engineering_contribution,
     member_pr_review_counts,
     persist_project_sources,
 )
@@ -47,6 +48,8 @@ from .monitoring import (
 from .projects.assets import sow_task_matches, sow_task_status
 from .projects.assets import ProjectRun, SowDocumentRef, project_run as project_run_asset, sow_documents, sow_tasks
 from .projects.sow_breakdown import PROMPT_VERSION
+
+MAX_UNLINKED_CODE_SHARE = 0.10
 
 
 @asset_check(
@@ -137,32 +140,22 @@ def roster_is_non_empty(authentik_users: AuthentikRoster) -> AssetCheckResult:
 
 
 @asset_check(
-    asset=identity_clusters,
-    description=(
-        "Unmatched and ambiguous Git author emails stay visible for human review."
-    ),
+    asset=engineering_contribution,
+    description="T1.3: warns when nobody is credited for more than 10% of a repository's code.",
 )
-def git_identity_mappings_need_review(
-    identity_clusters: list[IdentityCluster],
-) -> AssetCheckResult:
-    unresolved = [row for row in identity_clusters if row.authentik_user_pk is None]
-    unmatched = sum(row.match_method == "unmatched" for row in unresolved)
-    ambiguous = sum(row.match_method == "ambiguous_email" for row in unresolved)
-    passed = bool(identity_clusters) and not unresolved
+def identity_coverage(engineering_contribution: list[EngineeringContribution]) -> AssetCheckResult:
+    total = sum(row.eligible_source_lines for row in engineering_contribution)
+    unlinked = Counter()
+    for row in engineering_contribution:
+        if row.authentik_user_pk is None:
+            names = {str(identity["author_name"]) for identity in row.raw_author_identities_json}
+            unlinked[", ".join(sorted(names))] += row.eligible_source_lines
+    share = unlinked.total() / total if total else 0.0
     return AssetCheckResult(
-        passed=passed,
+        passed=share <= MAX_UNLINKED_CODE_SHARE,
         severity=AssetCheckSeverity.WARN,
-        description=(
-            f"All {len(identity_clusters)} Git identities resolve to one roster PK."
-            if passed
-            else f"{unmatched} unmatched and {ambiguous} ambiguous Git identity(ies) need review."
-        ),
-        metadata={
-            "identities": len(identity_clusters),
-            "resolved": len(identity_clusters) - len(unresolved),
-            "unmatched": unmatched,
-            "ambiguous": ambiguous,
-        },
+        description=f"{share:.0%} of the code has no known author.",
+        metadata={"lines": total, "unlinked_lines": unlinked.total(), "largest_unlinked_authors": dict(unlinked.most_common(5))},
     )
 
 

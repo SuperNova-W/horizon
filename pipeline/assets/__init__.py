@@ -28,6 +28,7 @@ from .identity import identity_clusters
 from .parse import blame_records
 from .pull_requests import (
     gitea_pull_request_commits,
+    gitea_pushed_commits,
     gitea_pull_request_reviews,
     member_pr_review_counts,
     pr_linked_commit_messages,
@@ -116,6 +117,7 @@ __all__ = [
     "prune_blame_lines",
     "file_ownership",
     "gitea_pull_request_commits",
+    "gitea_pushed_commits",
     "gitea_pull_request_reviews",
     "gitea_repository",
     "identity_clusters",

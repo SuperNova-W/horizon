@@ -2,6 +2,14 @@
 > [`handoff-2026-12-04.md`](handoff-2026-12-04.md). The Authentik roster + database SOW plan is
 > built, the Actions Authentik secret works, and scheduled runs are split into `pool` and `signals`.
 
+## Commits are linked to members with Gitea push records (T1.3) — 2027-01-01
+
+- **Rules** (`pipeline/identity.py`, [`docs/commit-authors.md`](../commit-authors.md)): club email, then the Gitea account that first pushed the commits, then the pull request author. Names are never compared and nobody links authors by hand.
+- **New:** asset `gitea_pushed_commits` (`GET /repos/{owner}/{repo}/activities/feeds`) and check `identity_coverage`, which warns when more than 10% of a repository's code has no known author. It replaces `git_identity_mappings_need_review`, which warned about every single unlinked author.
+- **Checked on prod Gitea, read-only:** all 658 commits of Fall 2026 are linked. The push rule agreed with all 38 authors it could be compared with by full name.
+- **Known gap:** work committed before a repository moved to Gitea has no push record. In one project, about a quarter of the surviving code stays unlinked for that reason.
+- No schema change and no new setting. It takes effect at the next pool run after deploying.
+
 ## GitHub workflows removed; the homelab runs the pipeline — 2026-12-28
 
 - Yash decided that LLM signals and snapshots are generated only on the homelab. `.github/workflows/pipeline.yml` and `ci.yml` were deleted, so pull requests no longer run tests automatically. Run the commands in the README's Test section before merging.

@@ -1,5 +1,6 @@
 """T1.1: Gitea organization repositories, pull requests, reviews and review requests."""
 
+import json
 from datetime import datetime, timezone
 
 import httpx
@@ -120,3 +121,43 @@ def test_open_pr_with_unresolvable_revision_still_fails(monkeypatch):
     use_transport(monkeypatch, _commit_handler("open", 500))
     with pytest.raises(GiteaError, match="cannot resolve the revision range"):
         GiteaClient(base_url="https://git.example").get_pull_request_commits(repo)
+
+
+def _push(event_id, created, login, *commits, op_type="commit_repo"):
+    content = json.dumps({"Commits": [{"Sha1": sha, "AuthorEmail": email} for sha, email in commits]}) if commits else ""
+    return {"id": event_id, "op_type": op_type, "created": created, "act_user": {"login": login}, "content": content}
+
+
+def _pushed_commits(monkeypatch, pages):
+    from pipeline.resources import Repository
+
+    def handler(request):
+        assert request.url.path.endswith("/repos/Atlas/app/activities/feeds")
+        answer = pages.get(int(request.url.params["page"]), [])
+        return answer if isinstance(answer, httpx.Response) else httpx.Response(200, json=answer)
+
+    use_transport(monkeypatch, handler)
+    repo = Repository(org="Atlas", name="app", ssh_url="git@git.example:Atlas/app.git", default_branch="main")
+    return GiteaClient(base_url="https://git.example").get_pushed_commits(repo)
+
+
+def test_pushed_commits_keep_the_first_push_across_pages(monkeypatch):
+    rows = _pushed_commits(monkeypatch, {
+        1: [_push(9, "2026-10-03T10:00:00-04:00", "lead", ("a" * 40, "nick@x.test"), ("b" * 40, "amy@x.test")),
+            _push(8, "2026-10-02T10:00:00-04:00", "amy"),                                  # a new branch: no commits
+            _push(7, "2026-10-02T09:00:00-04:00", "amy", ("c" * 40, "c@x.test"), op_type="merge_pull_request")],
+        2: [_push(5, "2026-10-01T10:00:00-04:00", "nick", ("a" * 40, "nick@x.test"))],
+    })
+    assert {(row.commit_sha[0], row.author_email, row.pushed_by_login) for row in rows} == {
+        ("a", "nick@x.test", "nick"), ("b", "amy@x.test", "lead")}
+    assert min(row.pushed_at for row in rows) == datetime(2026, 10, 1, 14, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(403, json={"message": "no"}), httpx.Response(200, json={"not": "a list"}),
+    httpx.Response(200, text="<html>"), [_push(1, "2026-10-01T10:00:00Z", "amy", ("a" * 40, "a@x.test")) | {"content": "{"}],
+    [_push(1, "2026-10-01T10:00:00Z", "amy", ("a" * 40, "a@x.test")) | {"act_user": None}],
+])
+def test_unreadable_push_records_fail_instead_of_dropping_credit(monkeypatch, answer):
+    with pytest.raises(GiteaError):
+        _pushed_commits(monkeypatch, {1: answer})

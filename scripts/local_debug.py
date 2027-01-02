@@ -443,6 +443,9 @@ def run_pipeline(*, live_gitea: bool = False, run_id: str | None = None) -> int:
                 for index, (sha, name, email, committed_at, message) in enumerate(mock_commits)
             ]
 
+        def get_pushed_commits(self, repository: Repository) -> list:
+            return []
+
     from tempfile import TemporaryDirectory
 
     with TemporaryDirectory(prefix="horizon-debug-fixture-") as scratch:
